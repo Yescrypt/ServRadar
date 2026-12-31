@@ -33,6 +33,7 @@ type fakeData struct {
 	dates   map[string]feeds.ReleaseDate // unknown versions are old
 	offline bool
 	age     time.Duration // of the saved answers
+	longest time.Duration // that a project may use
 	slow    string        // name of a package that never gets an answer
 
 	updated  bool
@@ -41,6 +42,9 @@ type fakeData struct {
 }
 
 func (d *fakeData) Packages(ctx context.Context, packages []model.Package) ([]feeds.PackageResult, bool, error) {
+	if end, ok := ctx.Deadline(); ok {
+		d.longest = max(d.longest, time.Until(end))
+	}
 	results := []feeds.PackageResult{}
 	for _, p := range packages {
 		if p.Name == d.slow {
@@ -192,6 +196,8 @@ func TestSeverity(t *testing.T) {
 		"critical, not open":        {critical, closed, model.Yellow, "critical"},
 		"critical, only local":      {critical, port(model.Port{Proto: "tcp", Address: "127.0.0.1", Port: 80, Process: "nginx"}), model.Yellow, "critical"},
 		"critical, only SSH":        {critical, port(model.Port{Proto: "tcp6", Address: "::", Port: 22, Process: "sshd"}), model.Yellow, "critical"},
+		"critical, SSH by systemd":  {critical, port(model.Port{Proto: "tcp6", Address: "::", Port: 22, Process: "systemd"}), model.Yellow, "critical"},
+		"critical, app by systemd":  {critical, port(model.Port{Proto: "tcp6", Address: "::", Port: 8080, Process: "systemd"}), model.Red, "critical_remote exposure_unknown"},
 		"critical, some listener":   {critical, port(model.Port{Proto: "tcp6", Address: "::", Port: 3000, Process: "node"}), model.Red, "critical_remote exposure_unknown"},
 		"critical, ports unknown":   {critical, func(s *Server) { s.Ports, s.NetworkRead = nil, false }, model.Red, "critical_remote exposure_unknown"},
 		"critical, own container":   {critical, container("own", model.PublishedPort{HostAddress: "0.0.0.0", HostPort: 8080}), model.Red, "critical_remote"},
@@ -408,6 +414,78 @@ func TestNotesAndCovers(t *testing.T) {
 	if report.Covers(model.Finding{Kind: "package", ProjectID: "x", Container: "old", Path: "/app"}) ||
 		!report.Covers(model.Finding{Kind: "package", ProjectID: "x", Path: "/app"}) {
 		t.Error("no Docker")
+	}
+}
+
+// Many findings of invented projects must not fill the memory, and those that
+// are left out are not solved.
+func TestTooManyFindings(t *testing.T) {
+	data := &fakeData{vulns: map[string][]feeds.Vulnerability{}}
+	p := project()
+	for i := range projectFindings + 100 {
+		name, change := fmt.Sprintf("p%04d", i), minor
+		if i == projectFindings+50 {
+			change = critical
+		}
+		data.vulns[name+"@1.0.0"] = []feeds.Vulnerability{vuln("1", change)}
+		p.Packages = append(p.Packages, model.Package{Ecosystem: "npm", Name: name, Version: "1.0.0"})
+	}
+	report := check(t, data, open(p))
+	if len(report.Findings) != projectFindings || report.Findings[0].Severity != model.Red {
+		t.Errorf("%d findings", len(report.Findings))
+	}
+	if len(report.Notes) != 1 || report.Notes[0].Code != "findings_cut" || report.Notes[0].Params["count"] != "100" {
+		t.Errorf("%+v", report.Notes)
+	}
+	if last := fmt.Sprintf("p%04d", projectFindings+99); report.Covers(model.Finding{Kind: "package", ProjectID: "id", Subject: last}) {
+		t.Error("a finding that was left out would be solved")
+	}
+
+	projects := []model.Project{}
+	for i := range 400 {
+		p.ID, p.Name = fmt.Sprint(i), fmt.Sprint(i)
+		projects = append(projects, p)
+	}
+	if report = check(t, data, open(projects...)); len(report.Findings) != allFindings {
+		t.Errorf("%d findings in all", len(report.Findings))
+	}
+}
+
+func TestTimeIsShared(t *testing.T) {
+	projects := []model.Project{}
+	for range 100 {
+		projects = append(projects, project(npm("1.0.0")))
+	}
+	data := &fakeData{}
+	if check(t, data, open(projects[0])); data.longest > projectTime || data.longest < projectTime-time.Minute {
+		t.Errorf("a single project may use %v", data.longest)
+	}
+	data = &fakeData{slow: "p"} // stops at the first one
+	server := open(projects...)
+	if _, err := Run(t.Context(), data, server, testNow); err == nil || data.longest > allTime/100+time.Second {
+		t.Errorf("the first of 100 may use %v: %v", data.longest, err)
+	}
+}
+
+// The target is shown inside a command later.
+func TestTargetIsPlainText(t *testing.T) {
+	for _, bad := range []string{"1.0.1+$(id)", "1.0.1+`id`", "1.0.1+;id"} {
+		v := vuln("1", nil)
+		v.Affected = []feeds.Affected{{Ecosystem: "Packagist", Name: "a/b", Ranges: []feeds.Range{{Introduced: "0", Fixed: bad}}}}
+		if _, ok := parseVersion("Packagist", bad); !ok {
+			t.Errorf("%s is refused earlier, the test shows nothing", bad)
+		}
+		data := &fakeData{vulns: map[string][]feeds.Vulnerability{"a/b@1.0.0": {v}}}
+		if f := one(t, data, open(project(model.Package{Ecosystem: "Packagist", Name: "a/b", Version: "1.0.0"}))); f.Target != "" {
+			t.Errorf("target %q", f.Target)
+		}
+	}
+}
+
+func TestOldAnswerAboutTarget(t *testing.T) {
+	data := &fakeData{vulns: map[string][]feeds.Vulnerability{"p@1.0.0": {vuln("1", nil, "1.0.1")}}, age: 72 * time.Hour}
+	if f := one(t, data, open(project(npm("1.0.0")))); !slices.Equal(f.Fixes[0].Notes, []string{NoteUnchecked}) {
+		t.Errorf("%+v", f.Fixes)
 	}
 }
 

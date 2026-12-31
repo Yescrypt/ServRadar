@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,7 +99,7 @@ func TestScanOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Findings) != 1 || result.Findings[0].Target != "4.17.21" || len(result.Warnings) != 2 {
+	if len(result.Findings) != 1 || result.Findings[0].Target != "4.17.21" || !slices.Equal(result.Warnings, []string{"w1"}) {
 		t.Fatalf("got %+v", result)
 	}
 	if len(result.Notes) != 0 { // a server without Docker is not a gap
@@ -228,6 +229,14 @@ func TestScanTextsExist(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestCopyPrintable(t *testing.T) {
+	var out bytes.Buffer
+	copyPrintable(&out, strings.NewReader("a\x1b]0;x\a\r\n\u009b2J\u202eпаст 🔴 → "+strings.Repeat("y", 9000)))
+	if want := "a]0;x\n2Jпаст 🔴 → " + strings.Repeat("y", 9000); out.String() != want {
+		t.Errorf("got %.60q, %d bytes", out.String(), out.Len())
 	}
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,8 +16,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Yescrypt/servradar/internal/assess"
 	"github.com/Yescrypt/servradar/internal/collectclient"
@@ -110,8 +114,14 @@ func (t terminal) scanAsServiceUser(configPath string, asJSON bool, stdout, stde
 	child.Dir = "/"
 	child.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=" + t.lang}
 	// Pipes and an own session keep the terminal of root out of its reach: a
-	// program that has it could type commands there.
-	child.Stdout, child.Stderr = struct{ io.Writer }{stdout}, struct{ io.Writer }{stderr}
+	// program that has it could type commands there. The bot has the same user and
+	// can write into the pipes, so the output is cleaned here once more.
+	out, outErr := child.StdoutPipe()
+	problems, problemsErr := child.StderrPipe()
+	if err := errors.Join(outErr, problemsErr); err != nil {
+		slog.Error("start the scan", "error", err)
+		return exitError
+	}
 	child.SysProcAttr = &syscall.SysProcAttr{Credential: credential, Setsid: true}
 
 	stop := make(chan os.Signal, 1)
@@ -133,6 +143,10 @@ func (t terminal) scanAsServiceUser(configPath string, asJSON bool, stdout, stde
 			}
 		}
 	}()
+	var copies sync.WaitGroup
+	copies.Go(func() { copyPrintable(stdout, out) })
+	copies.Go(func() { copyPrintable(stderr, problems) })
+	copies.Wait() // Wait closes the pipes
 	err = child.Wait()
 	close(done)
 	if err != nil {
@@ -144,6 +158,25 @@ func (t terminal) scanAsServiceUser(configPath string, asJSON bool, stdout, stde
 		return exitError
 	}
 	return exitOK
+}
+
+// copyPrintable leaves out everything that could control a terminal.
+func copyPrintable(to io.Writer, from io.Reader) {
+	reader := bufio.NewReader(from)
+	line := []byte{}
+	for {
+		r, _, err := reader.ReadRune()
+		if err == nil && (r == '\n' || unicode.IsPrint(r)) {
+			line = utf8.AppendRune(line, r)
+		}
+		if err != nil || r == '\n' || len(line) > 4096 {
+			_, _ = to.Write(line) // after an error go on, the other program must not hang
+			line = line[:0]
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 // credentialOf has no extra groups, so the ones of root are dropped too.
@@ -205,11 +238,13 @@ func scanOnce(ctx context.Context, cfg config.Config, socket, database string,
 	if err != nil {
 		return nil, err
 	}
+	ignored := map[string]bool{}
+	for _, f := range stored {
+		ignored[f.Fingerprint] = f.Status == "ignored"
+	}
 	result := &scanResult{Report: report, Ignored: []string{}, Unchecked: server.Unchecked, Warnings: warnings}
 	for _, f := range report.Findings {
-		if slices.ContainsFunc(stored, func(s store.StoredFinding) bool {
-			return s.Fingerprint == f.Fingerprint && s.Status == "ignored"
-		}) {
+		if ignored[f.Fingerprint] {
 			result.Ignored = append(result.Ignored, f.Fingerprint)
 		}
 	}
@@ -228,7 +263,7 @@ func readServer(ctx context.Context, socket string) (assess.Server, []string, er
 	}
 	server.Projects, server.ProjectsRead = projects, true
 	server.Unchecked = append([]model.Unchecked{}, unchecked...) // not null in the JSON
-	warnings = append([]string{}, warnings...)
+	server.NoDocker = slices.Contains(warnings, collector.WarnDockerMissing)
 
 	ports, portWarnings, err := collectclient.Ports(ctx, socket)
 	if err != nil {
@@ -240,9 +275,11 @@ func readServer(ctx context.Context, socket string) (assess.Server, []string, er
 		slog.Warn("cannot read the containers", "error", err)
 	}
 	server.Containers = containers
-	server.NoDocker = slices.Contains(containerWarnings, collector.WarnDockerMissing)
 	server.NetworkRead = server.NetworkRead && err == nil && !slices.ContainsFunc(containerWarnings, hidesContainers)
-	return server, slices.Concat(warnings, portWarnings, containerWarnings), ctx.Err()
+	all := slices.Concat([]string{}, warnings, portWarnings, containerWarnings)
+	// Most servers have no Docker, and that is no problem.
+	all = slices.DeleteFunc(all, func(warning string) bool { return warning == collector.WarnDockerMissing })
+	return server, all, ctx.Err()
 }
 
 // hidesContainers is false for the warnings that say that there are none.

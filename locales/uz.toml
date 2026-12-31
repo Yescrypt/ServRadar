@@ -68,6 +68,7 @@ note_projects_incomplete = "  - Ayrim papka yoki konteynerlarni ko'rib bo'lmadi.
 note_project_slow = "  - {project}: tekshiruv juda uzoq davom etdi."
 note_versions_unknown = "  - {project}: paketlarining versiyasi noma'lum."
 note_project_incomplete = "  - {project}: ayrim paketlarni o'qib bo'lmadi."
+note_findings_cut = "  - {project}: topilmalar juda ko'p, faqat eng yomonlari ko'rsatildi. Qolgani: {count} ta"
 note_packages_private = "  - Hech qayerga yuborilmagan shaxsiy paketlar: {count} ta"
 note_packages_uncomparable = "  - Versiyasini solishtirib bo'lmaydigan paketlar: {count} ta"
 note_packages_unavailable = "  - Zaifliklar bazasi javob bermagan paketlar: {count} ta"

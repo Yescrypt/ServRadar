@@ -88,7 +88,8 @@ starts the same program again as the user `servradar` and passes its output on.
 - The second process has no capabilities, no groups, an environment of its own and no access
   to the terminal, so it cannot type commands into the shell of root.
 - It works on a private copy of the database in a temporary folder with mode 0700, which is
-  deleted at the end. The database of the bot is only read.
+  deleted at the end. The database of the bot is only read. SQLite may touch its own `-shm`
+  file next to it, as every reader does while the bot runs.
 - It does not have the other limits that systemd sets for the bot, such as the memory limit.
 
 ## If the bot is broken into

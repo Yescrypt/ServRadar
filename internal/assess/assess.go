@@ -23,6 +23,10 @@ const (
 	allTime     = 2 * time.Hour
 	oldAfter    = 48 * time.Hour
 	keepFeeds   = 30 * 24 * time.Hour
+
+	// A user can invent many bad projects. Their findings must not fill the memory.
+	allFindings     = 10_000
+	projectFindings = 500
 )
 
 // Databases is what assess needs from internal/feeds. It is an interface so
@@ -123,17 +127,19 @@ func compareFindings(a, b model.Finding) int {
 		cmp.Compare(a.Subject, b.Subject), cmp.Compare(a.Fingerprint, b.Fingerprint))
 }
 
-// projects checks one project after the other. The small ones come first: an
-// invented project with thousands of packages must not use up the time of the
-// real ones.
+// projects checks one project after the other. The small ones come first, and
+// each may use an equal part of the time that is left: neither one huge invented
+// project nor hundreds of small ones may use up the time of the real ones.
 func (a *assessor) projects(ctx context.Context) (complete bool, err error) {
 	all, cancel := context.WithTimeout(ctx, allTime)
 	defer cancel()
 	projects := slices.Clone(a.server.Projects)
 	slices.SortStableFunc(projects, func(a, b model.Project) int { return len(a.Packages) - len(b.Packages) })
 	complete = true
-	for _, project := range projects {
-		limited, cancel := context.WithTimeout(all, projectTime)
+	end, _ := all.Deadline()
+	for i, project := range projects {
+		share := time.Until(end) / time.Duration(len(projects)-i)
+		limited, cancel := context.WithTimeout(all, min(projectTime, share))
 		findings, answered, err := a.project(limited, project)
 		tooSlow := limited.Err() != nil
 		cancel()
@@ -200,12 +206,21 @@ func (a *assessor) project(ctx context.Context, project model.Project) (findings
 	if err != nil {
 		return nil, false, err
 	}
+	findings = makeFindings(project, plans)
+	slices.SortFunc(findings, compareFindings)
+	if limit := min(projectFindings, allFindings/len(a.server.Projects)); len(findings) > limit {
+		a.note("findings_cut", "project", project.Name, "count", strconv.Itoa(len(findings)-limit))
+		for _, f := range findings[limit:] {
+			seen.packages[f.Subject] = false // it is not solved
+		}
+		findings = slices.Clone(findings[:limit]) // lets go of the rest
+	}
 	// Only now: nothing of a project that took too long may be counted.
 	a.report.seen[project.ID] = seen
 	for reason, count := range skipped {
 		a.skipped[reason] += count
 	}
-	return makeFindings(project, plans), answered && targetsAnswered, nil
+	return findings, answered && targetsAnswered, nil
 }
 
 // makeFindings joins the versions of the same package.

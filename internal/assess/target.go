@@ -2,6 +2,7 @@ package assess
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -34,8 +35,9 @@ type plan struct {
 	severity  model.Severity
 	reasons   []string
 
-	known   []feeds.Vulnerability // vulns, and those of the versions that were tried
-	refused []string              // versions that must not be recommended
+	known   []feeds.Vulnerability    // vulns, and those of the versions that were tried
+	parsed  map[string][]parsedRange // of known, by ID
+	refused []string                 // versions that must not be recommended
 	chosen  string
 	fix     model.Fix
 	done    bool
@@ -56,15 +58,43 @@ type candidate struct {
 	version version
 }
 
-// ranges returns where the package of the plan has the problem.
-func (p *plan) ranges(v feeds.Vulnerability) []feeds.Range {
-	for _, a := range v.Affected {
-		if a.Ecosystem == p.installed.Ecosystem && strings.EqualFold(a.Name, p.installed.Name) {
-			return a.Ranges
-		}
-	}
-	return nil
+// parsedRange is a feeds.Range whose versions can be compared.
+type parsedRange struct {
+	from, fixed, last          version
+	hasFrom, hasFixed, hasLast bool
+	fixedText                  string
 }
+
+// ranges returns where the package of the plan has the problem. Every range is
+// compared with every candidate, so it is parsed only once.
+func (p *plan) ranges(v feeds.Vulnerability) []parsedRange {
+	if ranges, ok := p.parsed[v.ID]; ok {
+		return ranges
+	}
+	ranges := []parsedRange{}
+	for _, a := range v.Affected {
+		if a.Ecosystem != p.installed.Ecosystem || !strings.EqualFold(a.Name, p.installed.Name) {
+			continue
+		}
+		for _, r := range a.Ranges {
+			parsed := parsedRange{fixedText: r.Fixed}
+			parsed.from, parsed.hasFrom = parseVersion(a.Ecosystem, r.Introduced)
+			parsed.fixed, parsed.hasFixed = parseVersion(a.Ecosystem, r.Fixed)
+			parsed.last, parsed.hasLast = parseVersion(a.Ecosystem, r.LastAffected)
+			ranges = append(ranges, parsed)
+		}
+		break
+	}
+	if p.parsed == nil {
+		p.parsed = map[string][]parsedRange{}
+	}
+	p.parsed[v.ID] = ranges
+	return ranges
+}
+
+// plainVersion: the owner will see a target inside a command, and the text
+// comes from the internet.
+var plainVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_~!-]{0,99}$`)
 
 // candidates returns the possible versions, best first: the same major from
 // low to high, then the higher ones.
@@ -72,14 +102,13 @@ func (p *plan) candidates(current version) []candidate {
 	found := []candidate{}
 	for _, v := range p.known {
 		for _, r := range p.ranges(v) {
-			fixed, ok := parseVersion(p.installed.Ecosystem, r.Fixed)
-			if !ok || fixed.compare(current) <= 0 || slices.Contains(p.refused, r.Fixed) {
+			if !r.hasFixed || r.fixed.compare(current) <= 0 || slices.Contains(p.refused, r.fixedText) {
 				continue
 			}
-			if fixed.prerelease() && !current.prerelease() {
+			if r.fixed.prerelease() && !current.prerelease() || !plainVersion.MatchString(r.fixedText) {
 				continue
 			}
-			found = append(found, candidate{r.Fixed, fixed})
+			found = append(found, candidate{r.fixedText, r.fixed})
 		}
 	}
 	slices.SortFunc(found, func(a, b candidate) int { return a.version.compare(b.version) })
@@ -90,12 +119,7 @@ func (p *plan) candidates(current version) []candidate {
 // open tells whether version v has the problem, as far as the ranges say.
 func (p *plan) open(v version, vuln feeds.Vulnerability) bool {
 	for _, r := range p.ranges(vuln) {
-		if from, ok := parseVersion(p.installed.Ecosystem, r.Introduced); ok && v.compare(from) < 0 {
-			continue
-		}
-		fixed, hasFix := parseVersion(p.installed.Ecosystem, r.Fixed)
-		last, hasLast := parseVersion(p.installed.Ecosystem, r.LastAffected)
-		if hasFix && v.compare(fixed) >= 0 || hasLast && v.compare(last) > 0 {
+		if r.hasFrom && v.compare(r.from) < 0 || r.hasFixed && v.compare(r.fixed) >= 0 || r.hasLast && v.compare(r.last) > 0 {
 			continue
 		}
 		return true
@@ -156,6 +180,9 @@ func (a *assessor) recommend(ctx context.Context, plans []*plan) (answered bool,
 	for range maxRounds {
 		waiting := []*plan{}
 		for _, p := range plans {
+			if ctx.Err() != nil {
+				return false, ctx.Err()
+			}
 			if !p.done {
 				p.choose()
 			}
@@ -190,10 +217,11 @@ func (p *plan) target() model.Package {
 }
 
 func (a *assessor) askTargets(ctx context.Context, plans []*plan) (bool, error) {
-	ask := []model.Package{}
+	ask, asked := []model.Package{}, map[model.Package]bool{}
 	for _, p := range plans {
-		if _, known := a.targets[p.target()]; !known && !slices.Contains(ask, p.target()) {
+		if _, known := a.targets[p.target()]; !known && !asked[p.target()] {
 			ask = append(ask, p.target())
+			asked[p.target()] = true
 		}
 	}
 	if len(ask) == 0 {
@@ -245,7 +273,7 @@ func (a *assessor) check(ctx context.Context, p *plan, dates *int) error {
 		return nil
 	}
 	notes := []string{}
-	if result.Reason != "" {
+	if result.Reason != "" || a.now.Sub(result.CheckedAt) > oldAfter {
 		notes = append(notes, NoteUnchecked)
 	}
 	if len(result.Vulns) > 0 {

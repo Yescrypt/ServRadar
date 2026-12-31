@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -384,5 +385,81 @@ func TestSnoozeEndsWithoutBeingFound(t *testing.T) {
 	}
 	if pending, err := s.PendingFindings(ctx); err != nil || len(pending) != 1 {
 		t.Errorf("still quiet: %v %v", pending, err)
+	}
+}
+
+// The owner ignored it while it was harmless, or for another reason.
+func TestIgnoredThenUrgent(t *testing.T) {
+	tests := []struct {
+		name          string
+		before, after model.Finding
+		status        string
+	}{
+		{"starts to run", finding("a", model.Yellow, "kev", "not_running"), finding("a", model.Red, "kev"), "open"},
+		{"not only for development", finding("a", model.Grey, "kev", "dev"), finding("a", model.Red, "kev"), "open"},
+		{"attacked, then malicious", finding("a", model.Red, "kev"), finding("a", model.Red, "malicious"), "open"},
+		{"malicious, then attacked", finding("a", model.Red, "malicious"), finding("a", model.Red, "kev", "malicious"), "open"},
+		{"the same", finding("a", model.Red, "kev"), finding("a", model.Red, "kev"), "ignored"},
+		{"still does not run", finding("a", model.Yellow, "high"), finding("a", model.Yellow, "kev", "not_running"), "ignored"},
+	}
+	for _, test := range tests {
+		s := findingStore(t)
+		scan(t, s, 0, test.before)
+		must(t, s.IgnoreFinding(t.Context(), "a"))
+		scan(t, s, 1, test.after)
+		if got := one(t, s).Status; got != test.status {
+			t.Errorf("%s: %s, want %s", test.name, got, test.status)
+		}
+	}
+}
+
+func TestOldFindingsAreForgotten(t *testing.T) {
+	s := findingStore(t)
+	rows := func() (count int) {
+		must(t, s.db.QueryRow("SELECT count(*) FROM findings").Scan(&count))
+		return count
+	}
+	scan(t, s, 0, finding("solved", model.Red))
+	scan(t, s, 14)
+	if rows() != 1 {
+		t.Error("forgotten too early")
+	}
+	scan(t, s, 15)
+	if rows() != 0 {
+		t.Error("a solved finding is kept for ever")
+	}
+
+	// Invented projects that come and go, after two real findings.
+	defer func(old int) { maxUnseen = old }(maxUnseen)
+	maxUnseen = 50
+	hidden := func(day int, found ...model.Finding) {
+		must(t, s.SyncFindings(t.Context(), day0.AddDate(0, 0, day), found, never))
+	}
+	hidden(20, finding("real", model.Red), finding("grey", model.Grey))
+	many := []model.Finding{}
+	for i := range maxUnseen {
+		many = append(many, finding(fmt.Sprint("x", i), model.Red))
+	}
+	hidden(21, many...)
+	if rows() != maxUnseen+2 {
+		t.Errorf("%d rows: what was just found must stay", rows())
+	}
+	hidden(22, finding("new", model.Grey))
+	left := map[string]bool{}
+	for _, f := range list(t, s) {
+		left[f.Fingerprint] = true
+	}
+	if len(left) != maxUnseen+1 || !left["real"] || !left["new"] || left["grey"] {
+		t.Errorf("%d left, real %v, new %v, grey %v", len(left), left["real"], left["new"], left["grey"])
+	}
+}
+
+func TestPruneKeepsKEV(t *testing.T) {
+	s := findingStore(t)
+	must(t, s.SaveFeeds(t.Context(), FeedEntry{Key: "kev", FetchedAt: day0}, FeedEntry{Key: "x", FetchedAt: day0}))
+	must(t, s.PruneFeeds(t.Context(), day0.AddDate(1, 0, 0)))
+	found, err := s.Feeds(t.Context(), "kev", "x")
+	if must(t, err); len(found) != 1 || found["kev"].Key != "kev" {
+		t.Errorf("left: %v", found)
 	}
 }

@@ -64,8 +64,9 @@ func (s *Store) SaveFeeds(ctx context.Context, entries ...FeedEntry) error {
 }
 
 // PruneFeeds deletes entries that no source has confirmed since the given time,
-// such as those of packages that were removed long ago.
+// such as those of packages that were removed long ago. The list of attacked
+// vulnerabilities stays: an old one is better than none.
 func (s *Store) PruneFeeds(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM feed_cache WHERE fetched_at < ?", before.Unix())
+	_, err := s.db.ExecContext(ctx, "DELETE FROM feed_cache WHERE fetched_at < ? AND key <> 'kev'", before.Unix())
 	return err
 }

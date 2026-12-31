@@ -68,6 +68,7 @@ note_projects_incomplete = "  - Some folders or containers could not be searched
 note_project_slow = "  - {project}: the check took too long."
 note_versions_unknown = "  - {project}: the versions of its packages are unknown."
 note_project_incomplete = "  - {project}: some packages could not be read."
+note_findings_cut = "  - {project}: too many findings, only the worst are shown. Left out: {count}"
 note_packages_private = "  - Private packages that were not sent anywhere: {count}"
 note_packages_uncomparable = "  - Packages with a version that cannot be compared: {count}"
 note_packages_unavailable = "  - Packages that the vulnerability database gave no answer about: {count}"

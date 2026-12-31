@@ -413,3 +413,43 @@ func TestProjectsOnlyRunning(t *testing.T) {
 		}
 	}
 }
+
+// The bot has to know it from the same answer, see assess.Server.NoDocker.
+func TestProjectsTellThatDockerIsMissing(t *testing.T) {
+	h := projectTestNew(t)
+	h.docker = filepath.Join(t.TempDir(), "none")
+	if _, warnings := h.read(); !slices.Contains(warnings, WarnDockerMissing) || len(h.unchecked) != 0 {
+		t.Errorf("%q, unchecked %q", warnings, h.unchecked)
+	}
+}
+
+// In a folder where everybody may write, a link must not give the project of
+// one user the name of another. Only root can make files of other users.
+func TestProjectsLinkOfAnotherUser(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	const victim, stranger = 1001, 1002
+	for _, test := range []struct {
+		link, holder int
+		want         string
+	}{
+		{stranger, 0, "/srv/apps/shop"},
+		{victim, 0, "/srv/apps/aaa"},
+		{0, 0, "/srv/apps/aaa"},
+		{stranger, stranger, "/srv/apps/aaa"}, // the folder is theirs anyway
+	} {
+		h := projectTestNew(t)
+		h.project("srv/apps/shop")
+		apps := filepath.Join(h.root, "srv/apps")
+		procTestLink(t, "shop", filepath.Join(apps, "aaa"))
+		for name, uid := range map[string]int{"shop": victim, "aaa": test.link, ".": test.holder} {
+			if err := os.Lchown(filepath.Join(apps, name), uid, uid); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if projects, _ := h.read(); !slices.Equal(projectTestPaths(projects), []string{test.want}) {
+			t.Errorf("link of %d in a folder of %d: %v", test.link, test.holder, projectTestPaths(projects))
+		}
+	}
+}

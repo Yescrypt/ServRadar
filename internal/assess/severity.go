@@ -185,7 +185,7 @@ const (
 var webServers = []string{"nginx", "apache2", "httpd", "caddy", "traefik", "haproxy"}
 
 // quietPrograms listen on most servers and never belong to a project.
-var quietPrograms = []string{"sshd", "systemd", "systemd-resolved", "systemd-network", "dhclient", "chronyd", "ntpd"}
+var quietPrograms = []string{"sshd", "systemd-resolved", "systemd-network", "dhclient", "chronyd", "ntpd"}
 
 // exposureOf tells whether requests from the internet can reach a project. A
 // port on the host is not connected to a project by the collector, so a
@@ -210,7 +210,10 @@ func exposureOf(project model.Project, server Server) exposure {
 		if (port.Port == 80 || port.Port == 443) && slices.Contains(webServers, port.Process) {
 			return exposedYes
 		}
-		if !slices.Contains(quietPrograms, port.Process) && port.Process != "docker-proxy" { // those are in the containers
+		quiet := slices.Contains(quietPrograms, port.Process) ||
+			port.Process == "systemd" && port.Port == 22 || // it can listen for any service, here for sshd
+			port.Process == "docker-proxy" // those are in the containers
+		if !quiet {
 			answer = exposedUnknown
 		}
 	}

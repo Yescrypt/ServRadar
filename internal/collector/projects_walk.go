@@ -328,9 +328,40 @@ func (w *projectWalk) look(turn *projectTurn, name string) {
 			if !path.IsAbs(target) {
 				target = path.Join(w.listing.folder, target)
 			}
-			turn.noteLink(full, path.Clean(target))
+			if target = path.Clean(target); w.mayName(info, target) {
+				turn.noteLink(full, target)
+			}
 		}
 	}
+}
+
+// mayName: in a folder where several users may write, one of them could make a
+// link to the project of another. It would then get the name and the ID that
+// belonged to a project of that user, with what the owner decided about it.
+func (w *projectWalk) mayName(link fs.FileInfo, target string) bool {
+	uid, ok := projectOwner(link, nil)
+	if !ok || uid == 0 {
+		return ok
+	}
+	if holder, ok := projectOwner(w.listing.dir.Stat(".")); ok && holder == uid {
+		return true
+	}
+	if real, err := w.space.resolve(target); err != nil || real != target {
+		return false // no project is found under that name
+	}
+	owner, ok := projectOwner(w.space.root.Lstat(projectRelative(target)))
+	return ok && owner == uid
+}
+
+func projectOwner(info fs.FileInfo, err error) (uint32, bool) {
+	if err != nil {
+		return 0, false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, false
+	}
+	return stat.Uid, true
 }
 
 // noteLink remembers names like /var/www/shop/current -> releases/12. Symlinks

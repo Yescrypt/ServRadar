@@ -249,11 +249,8 @@ func (s *projectScan) openContainers(ctx context.Context, procRoot, docker strin
 		s.missContainers()
 	}
 	for _, warning := range warnings {
-		if warning == WarnDockerMissing { // then there is nothing to miss
-			continue
-		}
 		s.add("docker", warning)
-		if projectListIncomplete(warning) {
+		if warning != WarnDockerMissing && projectListIncomplete(warning) { // without Docker there is nothing to miss
 			s.missContainers()
 		}
 	}
@@ -811,9 +808,10 @@ func (s *projectScan) build() []model.Project {
 	for _, seen := range s.join(folders) {
 		project := s.project(seen.folder, seen.found)
 		project.Incomplete = seen.incomplete
-		if used[project.ID] {
+		for used[project.ID] {
 			// Only for containers whose long names are equal after shortening, and
-			// for the old and the new task of a Swarm service during an update.
+			// for the old and the new task of a Swarm service during an update, or
+			// when a link was changed during the scan.
 			// Two projects under one ID would overwrite each other.
 			project.ID = projectID(project.ID, project.ContainerID)
 		}

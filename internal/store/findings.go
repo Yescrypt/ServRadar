@@ -26,6 +26,13 @@ const (
 	statusResolved = "resolved"
 )
 
+// A user of the server can invent projects, so both numbers have a limit.
+const keepResolved = 14 * 24 * time.Hour
+
+// maxUnseen is for unresolved findings that the last scan did not see. A
+// variable so that a test can make it small.
+var maxUnseen = 10_000
+
 // ErrNoFinding means that there is no unresolved finding with that fingerprint.
 var ErrNoFinding = errors.New("no such finding")
 
@@ -41,9 +48,10 @@ type StoredFinding struct {
 // findingData is what data_json holds.
 type findingData struct {
 	model.Finding
-	// UrgentSeen: the finding was once known to be attacked or malicious. It
-	// keeps an ignored finding from coming back a second time for that.
-	UrgentSeen bool `json:"urgent_seen"`
+	// The finding was once red because it is attacked or malicious. This keeps
+	// an ignored finding from coming back a second time for the same reason.
+	AttackedSeen  bool `json:"attacked_seen"`
+	MaliciousSeen bool `json:"malicious_seen"`
 }
 
 // findingRow is one row of the table.
@@ -101,7 +109,7 @@ func (s *Store) SyncFindings(ctx context.Context, now time.Time, found []model.F
 	if err := wakeSnoozed(ctx, tx, now); err != nil {
 		return err
 	}
-	stored, err := scanRows(tx.QueryContext(ctx, selectFindings))
+	stored, err := scanRows(tx.QueryContext(ctx, selectFindings+" WHERE status <> 'resolved'"))
 	if err != nil {
 		return err
 	}
@@ -116,7 +124,30 @@ func (s *Store) SyncFindings(ctx context.Context, now time.Time, found []model.F
 	if err := resolveMissing(ctx, tx, stored, checked); err != nil {
 		return err
 	}
+	if err := forgetOld(ctx, tx, now); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// forgetOld keeps the oldest of the urgent ones: invented projects come later
+// than real ones.
+func forgetOld(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM findings WHERE status = 'resolved' AND last_seen < ?", now.Add(-keepResolved).Unix())
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM findings WHERE fingerprint IN (
+		SELECT fingerprint FROM findings WHERE status <> 'resolved' AND last_seen < ?
+		ORDER BY CASE severity WHEN 'red' THEN 0 WHEN 'yellow' THEN 1 ELSE 2 END, first_seen, fingerprint
+		LIMIT -1 OFFSET ?)`, now.Unix(), maxUnseen)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err == nil && count > 0 {
+		slog.Warn("too many findings that were not seen again, the newest are forgotten", "count", count)
+	}
+	return nil
 }
 
 // wakeSnoozed does not ask whether the scan found them: while the collector
@@ -140,23 +171,25 @@ func checkUnique(found []model.Finding) error {
 
 // seen returns the new state of the row of a finding that the scan found.
 func seen(old findingRow, known bool, f model.Finding, now time.Time) findingRow {
-	urgent := slices.Contains(f.Reasons, "kev") || slices.Contains(f.Reasons, "malicious")
+	// Not when it is only yellow or grey, for example because nothing runs.
+	attacked := f.Severity == model.Red && slices.Contains(f.Reasons, "kev")
+	malicious := f.Severity == model.Red && slices.Contains(f.Reasons, "malicious")
 	r := old
-	// A resolved problem that returns is a new one for the owner.
-	if !known || old.status == statusResolved {
+	// A resolved problem that returns is not known: it is a new one for the owner.
+	if !known {
 		r = findingRow{fingerprint: f.Fingerprint, status: statusOpen, firstSeen: now.Unix()}
 	} else {
-		r.react(f.Severity, urgent)
+		r.react(f.Severity, attacked && !old.data.AttackedSeen || malicious && !old.data.MaliciousSeen)
 	}
 	r.severity = f.Severity
 	r.lastSeen = now.Unix()
-	r.data = findingData{Finding: f, UrgentSeen: r.data.UrgentSeen || urgent}
+	r.data = findingData{Finding: f, AttackedSeen: r.data.AttackedSeen || attacked, MaliciousSeen: r.data.MaliciousSeen || malicious}
 	return r
 }
 
 // react changes what the owner decided when the news is bad enough. It must run
 // before the row gets the new severity and data.
-func (r *findingRow) react(severity model.Severity, urgent bool) {
+func (r *findingRow) react(severity model.Severity, newlyUrgent bool) {
 	// Without this a fall and a new rise would never be told.
 	if model.Severity(r.notified.String).Rank() > severity.Rank() {
 		r.notified.String = string(severity)
@@ -167,7 +200,7 @@ func (r *findingRow) react(severity model.Severity, urgent bool) {
 			r.reopen()
 		}
 	case statusIgnored:
-		if urgent && !r.data.UrgentSeen {
+		if newlyUrgent {
 			r.reopen()
 		}
 	}
@@ -199,7 +232,7 @@ func saveFinding(ctx context.Context, tx *sql.Tx, r findingRow) error {
 func resolveMissing(ctx context.Context, tx *sql.Tx, missing map[string]findingRow, checked func(model.Finding) bool) error {
 	for fingerprint, r := range missing {
 		// An unreadable row cannot be shown to checked, so it stays.
-		if r.status == statusResolved || r.dataErr != nil || !checked(r.data.Finding) {
+		if r.dataErr != nil || !checked(r.data.Finding) {
 			continue
 		}
 		_, err := tx.ExecContext(ctx, "UPDATE findings SET status = ?, snoozed_until = NULL WHERE fingerprint = ?",
