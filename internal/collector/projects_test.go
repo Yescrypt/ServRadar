@@ -850,3 +850,71 @@ func TestProjectOpenChildFIFO(t *testing.T) {
 		t.Error("opening blocked: ", err)
 	}
 }
+
+// It is not known whether PHP runs in a folder, so nothing may be left out.
+func TestProjectsSourceOfPHP(t *testing.T) {
+	h := projectTestNew(t, projectTestContainerProcess(50, projectTestID))
+	projectTestPHP(t, filepath.Join(h.root, "srv/blog"))
+	app := filepath.Join(h.container(projectTestID, "tools", "/app", 50), "app")
+	procTestFile(t, filepath.Join(app, "vendor/composer/installed.json"), `{"packages":[{"name":"a/b","version":"2.0"}]}`)
+	procTestFile(t, filepath.Join(app, "composer.json"), "{}")
+	h.mounts(50, "11 10 8:1 /srv/blog /app rw - ext4 /dev/sda1 rw\n")
+	h.expect(0, "/app", "/srv/blog")
+}
+
+func TestProjectsContainerEnvironmentIsProject(t *testing.T) {
+	process := projectTestContainerProcess(50, projectTestID)
+	process.maps = servicesTestMap("r--p", "/app/lib/python3.12/site-packages/_x.so")
+	h := projectTestNew(t, process)
+	app := filepath.Join(h.container(projectTestID, "api", "/app", 50), "app")
+	projectTestNode(t, app)
+	projectTestPython(t, app, "flask")
+	if projects := h.expect(0, "/app", "/app"); len(projects) == 2 && projects[0].Stack == projects[1].Stack {
+		t.Errorf("got %+v", projects)
+	}
+}
+
+func TestProjectsInstalledProgram(t *testing.T) {
+	h := projectTestNew(t, procTestProcess{pid: 20, comm: "node", exe: "/usr/bin/node", cgroup: "/a.service"})
+	h.process(20, "/usr/lib/node_modules/n8n/node_modules/dep", 1)
+	h.project("/usr/lib/node_modules/n8n")
+	h.project("/usr/lib/node_modules/n8n/node_modules/dep")
+	if projects := h.expect(0, "/usr/lib/node_modules/n8n"); len(projects) == 1 && projects[0].Running != "yes" {
+		t.Errorf("got %+v", projects[0])
+	}
+}
+
+func TestProjectsWarningsOfOthers(t *testing.T) {
+	h := projectTestNew(t)
+	for i := range 2 * projectMaxWarnings {
+		h.project(fmt.Sprintf("/home/evil/\x01%d", i))
+	}
+	procTestFile(t, filepath.Join(h.root, "srv/shop/package.json"), "{}")
+	_, warnings := h.read()
+	if !slices.ContainsFunc(warnings, func(w string) bool { return strings.HasPrefix(w, "projects: shop: ") }) {
+		t.Errorf("the warning about shop is hidden: %q", warnings)
+	}
+	if want := fmt.Sprintf("projects: and %d more warnings", 2*projectMaxWarnings-projectOwnWarnings); warnings[len(warnings)-1] != want {
+		t.Errorf("got %q, want %q", warnings[len(warnings)-1], want)
+	}
+}
+
+func TestProjectsWarningsWithForeignProcesses(t *testing.T) {
+	var processes []procTestProcess
+	for i := range 2 * projectOwnWarnings {
+		processes = append(processes, procTestProcess{pid: 20 + i, comm: "node", exe: "/usr/bin/node", cgroup: "/a.service", uid: "4242"})
+	}
+	h := projectTestNew(t, processes...)
+	for i, process := range processes {
+		folder := fmt.Sprintf("/data/evil/%d", i)
+		if i == 0 {
+			folder = "/srv/shop"
+		}
+		h.process(process.pid, folder, 1)
+		procTestFile(t, filepath.Join(h.root, folder, "package.json"), "{}")
+	}
+	_, warnings := h.read()
+	if !slices.ContainsFunc(warnings, func(w string) bool { return strings.HasPrefix(w, "projects: shop: ") }) {
+		t.Errorf("the warning about shop is hidden: %q", warnings)
+	}
+}

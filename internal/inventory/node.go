@@ -23,6 +23,7 @@ const (
 	maxModuleEntries = 100_000
 	maxModuleDepth   = 20
 	maxManifestSize  = 1 << 20
+	maxCompareTime   = 3 * time.Second // a slow disk, see foldersFit
 )
 
 // errNoSource means that there is nothing to read, so no warning is needed.
@@ -117,9 +118,9 @@ func (s *nodeScan) installedList() (time.Time, error) {
 	if err != nil || s.ctx.Err() != nil || s.set.full {
 		return changed, err
 	}
-	fits := s.foldersFit(func(name, version string) bool {
+	fits := s.foldersFit(func(name, version string, link bool) bool {
 		listed, ok := s.listed[name]
-		return ok && (version == "" || version == listed)
+		return ok && (link || version == "" || version == listed)
 	})
 	if !fits {
 		s.warnings = append(s.warnings, "node: node_modules does not match npm's own list, the folders are read instead")
@@ -130,38 +131,60 @@ func (s *nodeScan) installedList() (time.Time, error) {
 	return changed, nil
 }
 
-// foldersFit asks about every package directly in node_modules. Links are left
-// out: they lead to local packages or, with pnpm, to folders that we read.
-func (s *nodeScan) foldersFit(known func(name, version string) bool) bool {
-	names, err := listFolder(s.dir, "node_modules", maxModuleEntries)
-	for i := 0; i < len(names) && err == nil; i++ {
-		if strings.HasPrefix(names[i], "@") && !strings.Contains(names[i], "/") {
-			inner, innerErr := listFolder(s.dir, "node_modules/"+names[i], maxModuleEntries)
-			if errors.Is(innerErr, errTooMany) {
+// foldersFit asks about every package directly in node_modules.
+func (s *nodeScan) foldersFit(known func(name, version string, link bool) bool) bool {
+	left, until := maxModuleEntries, time.Now().Add(maxCompareTime)
+	fits := func(scope string) bool {
+		names, err := listFolder(s.dir, "node_modules/"+scope, left)
+		left -= len(names)
+		if err != nil {
+			return false
+		}
+		for _, name := range names {
+			if s.ctx.Err() != nil {
+				return true // the caller sees that the time is over
+			}
+			if time.Now().After(until) {
+				s.warnings = append(s.warnings, "node: reading is slow, not all of node_modules was compared with the list")
+				return true
+			}
+			if !s.folderFits(scope+name, known) {
 				return false
 			}
-			for _, name := range inner {
-				names = append(names, names[i]+"/"+name)
-			}
-			continue
 		}
-		if s.ctx.Err() != nil {
-			return true // the caller sees that the time is over
+		return true
+	}
+	if !fits("") {
+		return false
+	}
+	scopes, err := listFolder(s.dir, "node_modules", maxModuleEntries)
+	for _, scope := range scopes {
+		if s.ctx.Err() != nil || time.Now().After(until) {
+			break
 		}
-		folder := "node_modules/" + names[i]
-		info, statErr := s.dir.Lstat(folder)
-		if statErr != nil || !info.IsDir() || strings.HasPrefix(names[i], ".") {
-			continue
-		}
-		manifest, readErr := s.manifest(folder)
-		if errors.Is(readErr, fs.ErrNotExist) {
-			continue
-		}
-		if !known(names[i], strings.TrimLeft(manifest.Version, "v= ")) {
+		if strings.HasPrefix(scope, "@") && !fits(scope+"/") {
 			return false
 		}
 	}
 	return err == nil
+}
+
+func (s *nodeScan) folderFits(name string, known func(name, version string, link bool) bool) bool {
+	folder := "node_modules/" + name
+	info, err := s.dir.Lstat(folder)
+	link := err == nil && info.Mode()&fs.ModeSymlink != 0
+	switch {
+	case err != nil || strings.HasPrefix(name, "."):
+		return true
+	case strings.HasPrefix(name, "@") && !strings.Contains(name, "/"):
+		return !link // neither npm nor pnpm makes such a link
+	case link:
+		return known(name, "", true)
+	case !info.IsDir():
+		return true
+	}
+	manifest, err := s.manifest(folder)
+	return errors.Is(err, fs.ErrNotExist) || known(name, strings.TrimLeft(manifest.Version, "v= "), false)
 }
 
 // add takes a package of a lock file or a folder name. Local, git and URL
@@ -228,9 +251,9 @@ func (s *nodeScan) pnpmFolders() (time.Time, error) {
 	if inner := s.modTime(folder); inner.After(changed) {
 		changed = inner
 	}
-	fits := s.foldersFit(func(name, version string) bool {
+	fits := s.foldersFit(func(name, version string, link bool) bool {
 		_, ok := s.set.packages[packageKey{name, version}]
-		return ok
+		return ok || link // to a local package, or into .pnpm
 	})
 	if !fits && !s.set.full && s.ctx.Err() == nil {
 		// Both are kept: .pnpm has the packages that are not directly visible.

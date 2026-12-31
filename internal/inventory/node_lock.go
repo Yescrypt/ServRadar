@@ -105,7 +105,10 @@ func (s *nodeScan) lockPackages(decoder *json.Decoder) error {
 		if err := decoder.Decode(&entry); err != nil {
 			return err
 		}
-		if folder, ok := strings.CutPrefix(key, "node_modules/"); ok && s.listed != nil && !strings.Contains(folder, "/node_modules/") {
+		// Without the limit, a file of empty entries would fill the memory. What
+		// is missing here only makes us read the folders.
+		folder, ok := strings.CutPrefix(key, "node_modules/")
+		if ok && s.listed != nil && len(s.listed) < maxPackages && !strings.Contains(folder, "/node_modules/") {
 			s.listed[folder] = entry.Version
 		}
 		// Without node_modules/ it is the project itself or a local folder.

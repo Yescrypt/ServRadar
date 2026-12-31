@@ -170,6 +170,45 @@ func TestNodeWrongList(t *testing.T) {
 				"node_modules/notes/readme":      "not a package"}), model.SourceInstalled, c.want, c.warnings...)
 		})
 	}
+	t.Run("link that is not listed", func(t *testing.T) {
+		dir := testFolder(t, map[string]string{"package.json": "{}", "node_modules/.package-lock.json": `{"packages":{"node_modules/ws":{"link":true}}}`,
+			"ws/package.json": `{"name":"ws","version":"1.0.0"}`, "node_modules/.pnpm/a@1.0.0/f": ""})
+		link := func(target, name string) {
+			if err := os.Symlink(target, filepath.Join(dir.Name(), "node_modules", name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		link("../ws", "ws")
+		checkNode(t, dir, model.SourceInstalled, "")
+		link(".pnpm/a@1.0.0", "a")
+		checkNode(t, dir, model.SourceInstalled, "a@1.0.0", differs)
+	})
+	t.Run("links to a big folder", func(t *testing.T) {
+		files := map[string]string{"package.json": "{}", "node_modules/.package-lock.json": `{"lockfileVersion":3}`}
+		for i := range 1000 {
+			files[fmt.Sprintf("node_modules/big/%d", i)] = ""
+		}
+		dir := testFolder(t, files)
+		for i := range 200 {
+			if err := os.Symlink("big", filepath.Join(dir.Name(), "node_modules", fmt.Sprintf("@a%d", i))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		scan := &nodeScan{ctx: t.Context(), dir: dir, set: newPackageSet(ecosystemNPM), listed: map[string]string{}}
+		if _, err := scan.installedList(); err != errNoSource || len(scan.warnings) != 1 {
+			t.Errorf("%v %q", err, scan.warnings)
+		}
+	})
+	t.Run("a list of empty entries", func(t *testing.T) {
+		var list strings.Builder
+		for i := range maxPackages + 100 {
+			fmt.Fprintf(&list, `"node_modules/%d":{},`, i)
+		}
+		scan := &nodeScan{ctx: t.Context(), set: newPackageSet(ecosystemNPM), listed: map[string]string{}}
+		if err := parsePackageLock(scan, []byte(`{"packages":{`+list.String()+`"":{}}}`)); err != nil || len(scan.listed) != maxPackages {
+			t.Errorf("%v, %d entries", err, len(scan.listed))
+		}
+	})
 	t.Run("empty and no folders", func(t *testing.T) {
 		checkNode(t, testFolder(t, map[string]string{"package.json": "{}", "node_modules/.package-lock.json": `{"packages":{}}`,
 			"package-lock.json": one}), model.SourceLock, "a@1.0.0")

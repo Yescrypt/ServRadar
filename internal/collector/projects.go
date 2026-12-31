@@ -23,6 +23,7 @@ const (
 	projectTurnPause   = time.Second // a slow disk gives its turn away after this
 	projectMaxHomes    = 1000        // also the folders in a start folder that get their own turns
 	projectMaxWarnings = 100
+	projectOwnWarnings = 20 // of one source
 	projectDockerTime  = 20 * time.Second
 	projectPackageJSON = 100 // bytes around the name and version of a package
 )
@@ -65,6 +66,7 @@ func (p projectPlace) name() string {
 // projectFolder is a folder with one or more technologies.
 type projectFolder struct {
 	place   projectPlace
+	source  *projectSource // counts the warnings, nil for the environment of a container
 	found   []inventory.Found
 	bytes   int
 	running map[string]time.Time // by technology: the oldest start
@@ -87,7 +89,8 @@ type projectSource struct {
 	name string
 	walk *projectWalk
 
-	children                 int // folders that became sources
+	processes                bool // of a user, not a folder
+	children                 int  // folders that became sources
 	entries, projects, bytes int
 	time                     time.Duration
 }
@@ -110,9 +113,10 @@ type projectScan struct {
 
 	entries, projects, packages, bytes int
 
-	limits   []string // about the whole scan, always shown
-	warnings []string
-	hidden   int // warnings above the limit
+	limits   []string         // about the whole scan, always shown
+	warnings map[any][]string // by source, or by name when there is none
+	order    []any            // the keys of warnings
+	hidden   int              // warnings above the limit
 }
 
 // readProjects finds the projects on the host and in running containers.
@@ -125,7 +129,7 @@ func readProjects(ctx context.Context, procRoot, configPath, docker string) ([]m
 	timed, cancel := context.WithTimeout(ctx, projectsTime)
 	defer cancel()
 	scan := &projectScan{settings: settings.Projects,
-		folders: map[projectPlace]*projectFolder{}, links: map[*projectSpace]map[string]string{}}
+		folders: map[projectPlace]*projectFolder{}, links: map[*projectSpace]map[string]string{}, warnings: map[any][]string{}}
 	defer scan.close()
 	if !scan.openHost(procRoot) {
 		return []model.Project{}, []string{"projects: the server's list of mounts could not be read, nothing was scanned"}, nil
@@ -153,16 +157,21 @@ func (s *projectScan) close() {
 	}
 }
 
-func (s *projectScan) warn(name, text string) {
-	s.add("projects: " + model.CleanName(name) + ": " + text)
+// warn notes a problem. from is the source, which has its own limit.
+func (s *projectScan) warn(from any, name, text string) {
+	s.add(from, "projects: "+model.CleanName(name)+": "+text)
 }
 
-func (s *projectScan) add(warning string) {
-	if len(s.warnings) >= projectMaxWarnings {
+func (s *projectScan) add(from any, warning string) {
+	own, known := s.warnings[from]
+	if !known {
+		s.order = append(s.order, from)
+	}
+	if len(own) >= projectOwnWarnings {
 		s.hidden++
 		return
 	}
-	s.warnings = append(s.warnings, warning)
+	s.warnings[from] = append(own, warning)
 }
 
 func (s *projectScan) allWarnings() []string {
@@ -174,7 +183,19 @@ func (s *projectScan) allWarnings() []string {
 			"projects: %d processes run in containers that Docker does not know, their projects are not checked", s.processes.foreign))
 	}
 	all := append([]string{}, s.limits...)
-	all = append(all, s.warnings...)
+	// Everybody's first warning comes before anybody's second. A user with
+	// hundreds of odd folders must not push out the warnings of others.
+	for i := range projectOwnWarnings {
+		for _, from := range s.order {
+			if own := s.warnings[from]; i < len(own) {
+				if len(all)-len(s.limits) >= projectMaxWarnings {
+					s.hidden++
+				} else {
+					all = append(all, own[i])
+				}
+			}
+		}
+	}
 	if s.hidden > 0 {
 		all = append(all, fmt.Sprintf("projects: and %d more warnings", s.hidden))
 	}
@@ -222,7 +243,7 @@ func (s *projectScan) openContainers(ctx context.Context, procRoot, docker strin
 	}
 	for _, warning := range warnings {
 		if warning != errDockerMissing.Error() { // then there is nothing to miss
-			s.add(warning)
+			s.add("docker", warning)
 		}
 	}
 	excluded := []projectLocation{}
@@ -233,7 +254,7 @@ func (s *projectScan) openContainers(ctx context.Context, procRoot, docker strin
 	for _, container := range list {
 		ids = append(ids, container.ID)
 		if container.PID <= 0 {
-			s.warn(container.Name, "the container is not running, its projects are not checked")
+			s.warn(container.ID, container.Name, "the container is not running, its projects are not checked")
 			continue
 		}
 		if ctx.Err() != nil {
@@ -251,7 +272,7 @@ func (s *projectScan) openContainer(procRoot string, container model.Container, 
 		return err
 	})
 	if err != nil {
-		s.warn(container.Name, "the container could not be opened: "+cmp.Or(projectProblem(err), "it has just stopped"))
+		s.warn(container.ID, container.Name, "the container could not be opened: "+cmp.Or(projectProblem(err), "it has just stopped"))
 		return
 	}
 	space.excludedPlaces = excluded
@@ -297,7 +318,7 @@ func (s *projectScan) processSources() []*projectSource {
 		if walk == nil {
 			walk = &projectWalk{space: s.host}
 			byUser[process.env.uid] = walk
-			sources = append(sources, &projectSource{name: "processes of user " + process.env.uid, walk: walk})
+			sources = append(sources, &projectSource{name: "processes of user " + process.env.uid, processes: true, walk: walk})
 		}
 		walk.climbs = append(walk.climbs, climb)
 	}
@@ -312,12 +333,12 @@ func (s *projectScan) homes() []string {
 	})
 	if err != nil {
 		if text := projectProblem(err); text != "" {
-			s.warn("/home", text)
+			s.warn("/home", "/home", text)
 		}
 		return nil
 	}
 	if len(names) > projectMaxHomes {
-		s.warn("/home", fmt.Sprintf("only %d folders are checked", projectMaxHomes))
+		s.warn("/home", "/home", fmt.Sprintf("only %d folders are checked", projectMaxHomes))
 		names = names[:projectMaxHomes]
 	}
 	folders := []string{}
@@ -417,7 +438,7 @@ func (s *projectScan) turn(ctx context.Context, source *projectSource) bool {
 	})
 	if err != nil {
 		if ctx.Err() == nil {
-			s.warn(source.name, projectProblem(err)+", not everything there was checked")
+			s.warn(source, source.name, projectProblem(err)+", not everything there was checked")
 		}
 		// The walk now belongs to the goroutine that hangs.
 		source.walk = &projectWalk{}
@@ -426,7 +447,7 @@ func (s *projectScan) turn(ctx context.Context, source *projectSource) bool {
 	s.entries += turn.entries
 	source.entries += turn.entries
 	for _, warning := range turn.warnings {
-		s.warn(warning.name, warning.text)
+		s.warn(source, warning.name, warning.text)
 	}
 	s.noteLinks(walk.space, turn.links)
 	for _, step := range turn.split {
@@ -461,6 +482,11 @@ func (s *projectScan) noteLinks(space *projectSpace, links []projectLink) {
 // read, and build joins those that have the same packages.
 func (s *projectScan) visit(ctx context.Context, source *projectSource, place projectPlace, env projectEnv) {
 	folder := s.folders[place]
+	if folder != nil && !source.processes {
+		// Anybody can start a process here, and their other warnings must not
+		// use up the share of this project.
+		folder.source = source
+	}
 	if folder != nil && (env.path == "" || !folder.lacksPackages()) {
 		return
 	}
@@ -470,7 +496,7 @@ func (s *projectScan) visit(ctx context.Context, source *projectSource, place pr
 	found, err := s.read(ctx, place, env)
 	if err != nil {
 		if ctx.Err() == nil {
-			s.warn(place.name(), projectReadProblem(err))
+			s.warn(source, place.name(), projectReadProblem(err))
 		}
 		return
 	}
@@ -478,7 +504,7 @@ func (s *projectScan) visit(ctx context.Context, source *projectSource, place pr
 		return
 	}
 	if folder == nil {
-		folder = &projectFolder{place: place, running: map[string]time.Time{}}
+		folder = &projectFolder{place: place, source: source, running: map[string]time.Time{}}
 		source.projects += len(found)
 	}
 	if s.store(folder, found) {
@@ -584,8 +610,12 @@ func (s *projectScan) readContainerEnvironment(ctx context.Context, space *proje
 		return nil
 	})
 	if err == nil && limited.Err() == nil && inventory.Useful(env) {
-		folder := &projectFolder{place: projectPlace{space, space.env}, running: map[string]time.Time{}}
-		if s.store(folder, []inventory.Found{*env}) {
+		// The environment can be the folder of a project: "python -m venv .".
+		folder := s.folders[projectPlace{space, space.env}]
+		if folder == nil {
+			folder = &projectFolder{place: projectPlace{space, space.env}, running: map[string]time.Time{}}
+		}
+		if s.store(folder, append(slices.Clone(folder.found), *env)) {
 			folder.noteContainer()
 		}
 		return
@@ -595,7 +625,7 @@ func (s *projectScan) readContainerEnvironment(ctx context.Context, space *proje
 	}
 	versions := space.container.Versions
 	if !hasProject && versions["NODE_VERSION"]+versions["PHP_VERSION"]+versions["PYTHON_VERSION"] != "" {
-		s.warn(space.container.Name, "no project was found in the container")
+		s.warn(space.container.ID, space.container.Name, "no project was found in the container")
 	}
 }
 
@@ -630,7 +660,7 @@ type projectSeen struct {
 
 // projectJoin leaves one entry for a folder that was reached in several ways,
 // for example on the host and in a container.
-func projectJoin(folders []*projectFolder) []projectSeen {
+func (s *projectScan) join(folders []*projectFolder) []projectSeen {
 	type key struct {
 		location projectLocation
 		stack    string
@@ -655,12 +685,13 @@ func projectJoin(folders []*projectFolder) []projectSeen {
 			joined = append(joined, seen)
 		}
 	}
-	// A lock file only says what should be installed. When nothing runs with it
-	// and the same folder has its packages in another place, those count.
+	// A lock file only says what should be installed. When it is certain that
+	// nothing runs with it and the same folder has its packages in another
+	// place, those count.
 	return slices.DeleteFunc(joined, func(seen projectSeen) bool {
-		_, running := seen.folder.running[seen.found.Stack]
+		running, _ := s.state(seen.folder, seen.found.Stack)
 		location := seen.folder.place.space.mounts.locate(seen.folder.place.path)
-		return seen.found.Source != model.SourceInstalled && !running &&
+		return seen.found.Source != model.SourceInstalled && running == "no" &&
 			slices.ContainsFunc(groups[key{location, seen.found.Stack}], func(other projectSeen) bool {
 				return other.found.Source == model.SourceInstalled && len(other.found.Packages) > 0
 			})
@@ -675,7 +706,7 @@ func (s *projectScan) build() []model.Project {
 	slices.SortFunc(folders, func(a, b *projectFolder) int { return a.place.compare(b.place) })
 	projects := []model.Project{}
 	used := map[string]bool{}
-	for _, seen := range projectJoin(folders) {
+	for _, seen := range s.join(folders) {
 		project := s.project(seen.folder, seen.found)
 		if used[project.ID] {
 			// Only for containers whose long names are equal after shortening.
@@ -708,10 +739,10 @@ func (s *projectScan) project(folder *projectFolder, found inventory.Found) mode
 	if !dockerPlainPath(shown) {
 		// It would be shown in commands, and a cleaned path is another folder.
 		project.Path = ""
-		s.warn(project.Name, "its path has unusual characters and is not shown")
+		s.warn(folder.source, project.Name, "its path has unusual characters and is not shown")
 	}
 	for _, warning := range found.Warnings {
-		s.warn(project.Name, warning)
+		s.warn(folder.source, project.Name, warning)
 	}
 	return project
 }

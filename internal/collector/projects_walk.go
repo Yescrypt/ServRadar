@@ -173,8 +173,22 @@ func (w *projectWalk) start(turn *projectTurn, root string) {
 // climb finds the project that a working folder belongs to. It never looks
 // down from there: any user can start a process in any folder.
 func (w *projectWalk) climb(turn *projectTurn, climb projectClimb) {
-	var problem error
-	folder := w.outsideDependencies(turn, climb.cwd)
+	outside := w.outsideDependencies(turn, climb.cwd)
+	found, problem := w.above(turn, outside, false)
+	if found == "" && outside != climb.cwd {
+		// A program that was installed as a package: /usr/lib/node_modules/n8n.
+		found, problem = w.above(turn, climb.cwd, true)
+	}
+	if found != "" {
+		turn.found, turn.env = found, climb.env
+	} else if problem != nil {
+		turn.warn(climb.cwd, problem)
+	}
+}
+
+// above looks for a project in a folder and in those above it, and returns the
+// nearest or the highest.
+func (w *projectWalk) above(turn *projectTurn, folder string, highest bool) (found string, problem error) {
 	for range projectMaxClimb {
 		if folder == "/" {
 			break
@@ -182,20 +196,19 @@ func (w *projectWalk) climb(turn *projectTurn, climb projectClimb) {
 		turn.entries++
 		dir, err := w.space.open(folder)
 		if err == nil {
-			isProject := w.space.has(dir, folder, projectMarkers...)
+			if w.space.has(dir, folder, projectMarkers...) {
+				found = folder
+			}
 			dir.Close()
-			if isProject {
-				turn.found, turn.env = folder, climb.env
-				return
+			if found != "" && !highest {
+				break
 			}
 		} else if problem == nil {
 			problem = err
 		}
 		folder = path.Dir(folder)
 	}
-	if problem != nil {
-		turn.warn(climb.cwd, problem)
-	}
+	return found, problem
 }
 
 // outsideDependencies returns the folder that holds the dependency in which a

@@ -48,12 +48,12 @@ A project folder may belong to an attacker, and the collector reads it as root. 
 - Network disks and FUSE are not entered, because they can block forever. If somebody hides
   one deep inside a project behind a symlink, or mounts one during the scan, reading that
   project is given up after 10 seconds with a warning.
-- The lists of npm and Composer are compared with the folders. If packages are missing there,
-  the folders or the lock file are used, with a warning.
+- The lists of npm and Composer are compared with the packages directly in `node_modules` and
+  `vendor`. If one is missing there, the folders or the lock file are used, with a warning.
 - A Python environment outside the project is only read when the process that uses it belongs
   to root or to the owner of the project. Otherwise there is a warning.
-- A folder that is mounted into a container is read in both places. It is one project only if
-  the packages are the same.
+- A folder that is mounted into a container is read in both places. It is one project if the
+  packages are the same, or if one place has only a lock file and surely runs nothing.
 - `projects.exclude` also applies to a folder that is mounted into a container. If
   `config.toml` is not valid, nothing is scanned, as we would not know what is excluded.
 - One scan has 60 seconds, 100,000 files and folders, 500 projects and 200,000 packages.

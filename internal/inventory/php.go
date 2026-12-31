@@ -81,9 +81,14 @@ func addUnlisted(ctx context.Context, dir *os.Root, set *packageSet) []string {
 }
 
 func hasUnlisted(ctx context.Context, dir *os.Root, listed map[string]bool) bool {
-	owners, _ := listFolder(dir, "vendor", maxModuleEntries)
+	left := maxModuleEntries
+	owners, _ := listFolder(dir, "vendor", left)
 	for _, owner := range owners {
-		names, _ := listFolder(dir, "vendor/"+owner, maxModuleEntries)
+		names, err := listFolder(dir, "vendor/"+owner, left)
+		if errors.Is(err, errTooMany) {
+			return true
+		}
+		left -= len(names)
 		for _, name := range names {
 			if ctx.Err() != nil {
 				return false
