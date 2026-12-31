@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,10 +12,13 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
 	"runtime/debug"
 	"strings"
+	"syscall"
 	"unicode"
 
+	"github.com/Yescrypt/servradar/internal/collector"
 	"github.com/Yescrypt/servradar/internal/config"
 	"github.com/Yescrypt/servradar/internal/i18n"
 	"github.com/Yescrypt/servradar/internal/logging"
@@ -99,8 +103,22 @@ func (t terminal) withConfig(command string, rest []string, stderr io.Writer) in
 		t.configError(stderr, *path, err)
 		return exitError
 	}
+	if command == "collector" {
+		return runCollector()
+	}
 	t.say(stderr, "cli.not_ready", map[string]string{"command": command})
 	return exitError
+}
+
+// runCollector serves until systemd asks it to stop.
+func runCollector() int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	if err := collector.Run(ctx); err != nil {
+		slog.Error("collector stopped", "error", err)
+		return exitError
+	}
+	return exitOK
 }
 
 func (t terminal) configError(stderr io.Writer, path string, err error) {

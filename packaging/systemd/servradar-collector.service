@@ -31,5 +31,10 @@ SystemCallFilter=@system-service
 # filter stops attaching to them, but /proc/PID/mem stays reachable: a hijacked collector
 # could still read their memory. See docs/SECURITY-MODEL.md.
 SystemCallFilter=~ptrace process_vm_readv process_vm_writev
+# Tested to change no answer (Ubuntu 24.04).
+UMask=0077
+RestrictRealtime=yes
+ProtectClock=yes
+ProtectHostname=yes
 MemoryMax=300M
 Nice=10

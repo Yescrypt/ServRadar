@@ -45,7 +45,7 @@ func TestExitCodesAndStreams(t *testing.T) {
 		{"help extra", []string{"help", "x"}, 2, "", "Usage:"},
 		{"setup", []string{"setup", "--config", good}, 1, "", `"setup" is not ready`},
 		{"bot", []string{"bot", "--config", good}, 1, "", `"bot" is not ready`},
-		{"collector", []string{"collector", "--config=" + good}, 1, "", `"collector" is not ready`},
+		{"collector", []string{"collector", "--config=" + good}, 1, "collector stopped", ""}, /* only systemd can start it */
 		{"scan", []string{"scan", "-config", good}, 1, "", `"scan" is not ready`},
 		{"bad flag", []string{"scan", "--nope"}, 2, "", "Usage:"},
 		{"missing value", []string{"scan", "--config"}, 2, "", "Usage:"},
