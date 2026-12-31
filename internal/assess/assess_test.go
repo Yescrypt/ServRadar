@@ -34,6 +34,7 @@ type fakeData struct {
 	offline bool
 	age     time.Duration // of the saved answers
 	longest time.Duration // that a project may use
+	slowAt  string        // "name@version" whose answer takes longer than there is time
 	slow    string        // name of a package that never gets an answer
 
 	updated  bool
@@ -51,6 +52,10 @@ func (d *fakeData) Packages(ctx context.Context, packages []model.Package) ([]fe
 			return nil, false, context.DeadlineExceeded
 		}
 		key := p.Name + "@" + p.Version
+		if key == d.slowAt {
+			<-ctx.Done()
+			return nil, false, ctx.Err()
+		}
 		d.asked = append(d.asked, key)
 		r := feeds.PackageResult{Package: p, Reason: d.reasons[key]}
 		if r.Reason == "" {
@@ -448,6 +453,40 @@ func TestTooManyFindings(t *testing.T) {
 	}
 	if report = check(t, data, open(projects...)); len(report.Findings) != allFindings {
 		t.Errorf("%d findings in all", len(report.Findings))
+	}
+}
+
+// Projects without problems must not shrink the limit of the others.
+func TestEmptyProjectsUseNoFindings(t *testing.T) {
+	data := &fakeData{vulns: map[string][]feeds.Vulnerability{}}
+	real := project()
+	for i := range 300 {
+		name := fmt.Sprint("p", i)
+		data.vulns[name+"@1.0.0"] = []feeds.Vulnerability{vuln("1", critical)}
+		real.Packages = append(real.Packages, model.Package{Ecosystem: "npm", Name: name, Version: "1.0.0"})
+	}
+	projects := []model.Project{real}
+	for i := range 499 {
+		empty := project()
+		empty.ID = fmt.Sprint(i)
+		projects = append(projects, empty)
+	}
+	if report := check(t, data, open(projects...)); len(report.Findings) != 300 {
+		t.Errorf("%d findings", len(report.Findings))
+	}
+}
+
+// How urgent it is must be told even when there is no time to find a version.
+func TestNoTimeForTarget(t *testing.T) {
+	data := &fakeData{vulns: map[string][]feeds.Vulnerability{"p@1.0.0": {vuln("1", critical, "1.0.1")}}, slowAt: "p@1.0.1"}
+	a := &assessor{data: data, now: testNow, server: open(project(npm("1.0.0"))), epss: map[string]feeds.Probability{},
+		targets: map[model.Package]feeds.PackageResult{}, skipped: map[string]int{}, report: &Report{seen: map[string]seenProject{}}}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	findings, answered, err := a.project(ctx, a.server.Projects[0], 500)
+	if err != nil || answered || len(findings) != 1 || findings[0].Severity != model.Red ||
+		!slices.Equal(findings[0].Fixes[0].Notes, []string{NoteManual}) {
+		t.Errorf("%+v, %v, %v", findings, answered, err)
 	}
 }
 

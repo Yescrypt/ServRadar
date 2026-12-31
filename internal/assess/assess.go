@@ -140,7 +140,9 @@ func (a *assessor) projects(ctx context.Context) (complete bool, err error) {
 	for i, project := range projects {
 		share := time.Until(end) / time.Duration(len(projects)-i)
 		limited, cancel := context.WithTimeout(all, min(projectTime, share))
-		findings, answered, err := a.project(limited, project)
+		// Equal parts of what is left, so that projects without problems use nothing.
+		most := min(projectFindings, (allFindings-len(a.report.Findings))/(len(projects)-i))
+		findings, answered, err := a.project(limited, project, most)
 		tooSlow := limited.Err() != nil
 		cancel()
 		if ctx.Err() != nil {
@@ -163,7 +165,7 @@ func (a *assessor) projects(ctx context.Context) (complete bool, err error) {
 
 // project returns the findings of one project. answered is false when OSV did
 // not answer everything.
-func (a *assessor) project(ctx context.Context, project model.Project) (findings []model.Finding, answered bool, err error) {
+func (a *assessor) project(ctx context.Context, project model.Project, most int) (findings []model.Finding, answered bool, err error) {
 	if project.Source == model.SourceNone {
 		a.report.seen[project.ID] = seenProject{}
 		a.note("versions_unknown", "project", project.Name)
@@ -203,17 +205,26 @@ func (a *assessor) project(ctx context.Context, project model.Project) (findings
 		a.judge(p, project, exposed)
 	}
 	targetsAnswered, err := a.recommend(ctx, plans)
+	if err != nil && ctx.Err() != nil {
+		// The time is over, but how urgent it is, is known already.
+		for _, p := range plans {
+			if !p.done {
+				p.finish("", NoteManual)
+			}
+		}
+		targetsAnswered, err = false, nil
+	}
 	if err != nil {
 		return nil, false, err
 	}
 	findings = makeFindings(project, plans)
 	slices.SortFunc(findings, compareFindings)
-	if limit := min(projectFindings, allFindings/len(a.server.Projects)); len(findings) > limit {
-		a.note("findings_cut", "project", project.Name, "count", strconv.Itoa(len(findings)-limit))
-		for _, f := range findings[limit:] {
+	if len(findings) > most {
+		a.note("findings_cut", "project", project.Name, "count", strconv.Itoa(len(findings)-most))
+		for _, f := range findings[most:] {
 			seen.packages[f.Subject] = false // it is not solved
 		}
-		findings = slices.Clone(findings[:limit]) // lets go of the rest
+		findings = slices.Clone(findings[:most]) // lets go of the rest
 	}
 	// Only now: nothing of a project that took too long may be counted.
 	a.report.seen[project.ID] = seen

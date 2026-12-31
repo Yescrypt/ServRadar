@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,8 +145,9 @@ func (t terminal) scanAsServiceUser(configPath string, asJSON bool, stdout, stde
 		}
 	}()
 	var copies sync.WaitGroup
-	copies.Go(func() { copyPrintable(stdout, out) })
-	copies.Go(func() { copyPrintable(stderr, problems) })
+	var outputErr error
+	copies.Go(func() { outputErr = copyPrintable(stdout, out) })
+	copies.Go(func() { _ = copyPrintable(stderr, problems) })
 	copies.Wait() // Wait closes the pipes
 	err = child.Wait()
 	close(done)
@@ -157,11 +159,16 @@ func (t terminal) scanAsServiceUser(configPath string, asJSON bool, stdout, stde
 		}
 		return exitError
 	}
+	if outputErr != nil {
+		slog.Error("write the result", "error", outputErr)
+		return exitError
+	}
 	return exitOK
 }
 
-// copyPrintable leaves out everything that could control a terminal.
-func copyPrintable(to io.Writer, from io.Reader) {
+// copyPrintable leaves out everything that could control a terminal. It reads
+// to the end even when writing fails, so that the other program does not hang.
+func copyPrintable(to io.Writer, from io.Reader) (failed error) {
 	reader := bufio.NewReader(from)
 	line := []byte{}
 	for {
@@ -170,11 +177,12 @@ func copyPrintable(to io.Writer, from io.Reader) {
 			line = utf8.AppendRune(line, r)
 		}
 		if err != nil || r == '\n' || len(line) > 4096 {
-			_, _ = to.Write(line) // after an error go on, the other program must not hang
+			_, writeErr := to.Write(line)
+			failed = cmp.Or(failed, writeErr)
 			line = line[:0]
 		}
 		if err != nil {
-			return
+			return failed
 		}
 	}
 }

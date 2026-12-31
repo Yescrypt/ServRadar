@@ -27,10 +27,10 @@ const (
 )
 
 // A user of the server can invent projects, so both numbers have a limit.
-const keepResolved = 14 * 24 * time.Hour
+const keepResolved = 90 * 24 * time.Hour
 
-// maxUnseen is for unresolved findings that the last scan did not see. A
-// variable so that a test can make it small.
+// maxUnseen is for the solved findings, and for the others that the last scan
+// did not see. A variable so that a test can make it small.
 var maxUnseen = 10_000
 
 // ErrNoFinding means that there is no unresolved finding with that fingerprint.
@@ -130,16 +130,19 @@ func (s *Store) SyncFindings(ctx context.Context, now time.Time, found []model.F
 	return tx.Commit()
 }
 
-// forgetOld keeps the oldest of the urgent ones: invented projects come later
-// than real ones.
+// forgetOld keeps the urgent ones that the owner was not told about, then the
+// oldest: invented projects come later than real ones.
 func forgetOld(ctx context.Context, tx *sql.Tx, now time.Time) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM findings WHERE status = 'resolved' AND last_seen < ?", now.Add(-keepResolved).Unix())
+	_, err := tx.ExecContext(ctx, `DELETE FROM findings WHERE status = 'resolved' AND (last_seen < ? OR fingerprint IN (
+		SELECT fingerprint FROM findings WHERE status = 'resolved'
+		ORDER BY last_seen DESC, fingerprint LIMIT -1 OFFSET ?))`, now.Add(-keepResolved).Unix(), maxUnseen)
 	if err != nil {
 		return err
 	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM findings WHERE fingerprint IN (
 		SELECT fingerprint FROM findings WHERE status <> 'resolved' AND last_seen < ?
-		ORDER BY CASE severity WHEN 'red' THEN 0 WHEN 'yellow' THEN 1 ELSE 2 END, first_seen, fingerprint
+		ORDER BY CASE severity WHEN 'red' THEN 0 WHEN 'yellow' THEN 1 ELSE 2 END,
+			notified_severity IS NOT NULL, first_seen, fingerprint
 		LIMIT -1 OFFSET ?)`, now.Unix(), maxUnseen)
 	if err != nil {
 		return err

@@ -234,9 +234,18 @@ func TestScanTextsExist(t *testing.T) {
 
 func TestCopyPrintable(t *testing.T) {
 	var out bytes.Buffer
-	copyPrintable(&out, strings.NewReader("a\x1b]0;x\a\r\n\u009b2J\u202eпаст 🔴 → "+strings.Repeat("y", 9000)))
-	if want := "a]0;x\n2Jпаст 🔴 → " + strings.Repeat("y", 9000); out.String() != want {
-		t.Errorf("got %.60q, %d bytes", out.String(), out.Len())
+	err := copyPrintable(&out, strings.NewReader("a\x1b]0;x\a\r\n\u009b2J\u202eпаст 🔴 → "+strings.Repeat("y", 9000)))
+	if want := "a]0;x\n2Jпаст 🔴 → " + strings.Repeat("y", 9000); err != nil || out.String() != want {
+		t.Errorf("got %.60q, %d bytes, %v", out.String(), out.Len(), err)
+	}
+	full, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer full.Close()
+	rest := strings.NewReader("a\nb\n")
+	if err := copyPrintable(full, rest); err == nil || rest.Len() != 0 {
+		t.Errorf("a full disk: %v, %d bytes not read", err, rest.Len())
 	}
 }
 

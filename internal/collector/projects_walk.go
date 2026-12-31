@@ -346,6 +346,10 @@ func (w *projectWalk) mayName(link fs.FileInfo, target string) bool {
 	if holder, ok := projectOwner(w.listing.dir.Stat(".")); ok && holder == uid {
 		return true
 	}
+	inside, ok := strings.CutPrefix(target, w.listing.folder+"/")
+	if !ok || strings.Count(inside, "/") > projectMaxDepth { // a very deep path takes long to resolve
+		return false
+	}
 	if real, err := w.space.resolve(target); err != nil || real != target {
 		return false // no project is found under that name
 	}

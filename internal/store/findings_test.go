@@ -420,11 +420,11 @@ func TestOldFindingsAreForgotten(t *testing.T) {
 		return count
 	}
 	scan(t, s, 0, finding("solved", model.Red))
-	scan(t, s, 14)
+	scan(t, s, 90)
 	if rows() != 1 {
 		t.Error("forgotten too early")
 	}
-	scan(t, s, 15)
+	scan(t, s, 91)
 	if rows() != 0 {
 		t.Error("a solved finding is kept for ever")
 	}
@@ -435,22 +435,37 @@ func TestOldFindingsAreForgotten(t *testing.T) {
 	hidden := func(day int, found ...model.Finding) {
 		must(t, s.SyncFindings(t.Context(), day0.AddDate(0, 0, day), found, never))
 	}
-	hidden(20, finding("real", model.Red), finding("grey", model.Grey))
+	hidden(100, finding("real", model.Red), finding("grey", model.Grey))
 	many := []model.Finding{}
 	for i := range maxUnseen {
 		many = append(many, finding(fmt.Sprint("x", i), model.Red))
 	}
-	hidden(21, many...)
+	hidden(101, many...)
+	must(t, s.MarkNotified(t.Context(), "x3", model.Red))
 	if rows() != maxUnseen+2 {
 		t.Errorf("%d rows: what was just found must stay", rows())
 	}
-	hidden(22, finding("new", model.Grey))
+	hidden(102, finding("new", model.Grey), finding("new2", model.Grey))
 	left := map[string]bool{}
 	for _, f := range list(t, s) {
 		left[f.Fingerprint] = true
 	}
-	if len(left) != maxUnseen+1 || !left["real"] || !left["new"] || left["grey"] {
+	if len(left) != maxUnseen+2 || left["x3"] || !left["real"] || !left["new"] || left["grey"] {
 		t.Errorf("%d left, real %v, new %v, grey %v", len(left), left["real"], left["new"], left["grey"])
+	}
+}
+
+func TestSolvedFindingsHaveALimit(t *testing.T) {
+	defer func(old int) { maxUnseen = old }(maxUnseen)
+	maxUnseen = 5
+	s := findingStore(t)
+	for day := range 9 {
+		scan(t, s, day, finding(fmt.Sprint(day), model.Red))
+	}
+	var count, oldest int
+	must(t, s.db.QueryRow("SELECT count(*), min(CAST(fingerprint AS INTEGER)) FROM findings").Scan(&count, &oldest))
+	if count != maxUnseen+1 || oldest != 3 {
+		t.Errorf("%d rows, the oldest is %d", count, oldest)
 	}
 }
 
