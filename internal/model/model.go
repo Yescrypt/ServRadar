@@ -4,6 +4,8 @@
 package model
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"time"
 	"unicode"
@@ -18,6 +20,9 @@ type Package struct {
 	// Uncomparable: a version like "dev-main" that cannot be called older or
 	// newer than another. It must be shown as "unknown", not as safe.
 	Uncomparable bool `json:"uncomparable"`
+	// Indirect: the project does not ask for it itself, another package brought
+	// it. False can also mean that this is not known.
+	Indirect bool `json:"indirect"`
 }
 
 // Where the versions of a project were read from.
@@ -40,6 +45,79 @@ type Project struct {
 	Running     string    `json:"running"`     // "yes", "no", "unknown"
 	StartedAt   time.Time `json:"started_at"`  // zero when unknown
 	ManifestAt  time.Time `json:"manifest_at"` // when the installed packages last changed
+	// Incomplete: some packages may be missing in the list, so a package that
+	// is not there may still be installed.
+	Incomplete bool `json:"incomplete"`
+}
+
+// Unchecked is a place that the search for projects did not see completely. A
+// project that was there before may still exist.
+type Unchecked struct {
+	Container string `json:"container"` // name, empty for the host
+	Path      string `json:"path"`      // with everything below it, "/" for all
+}
+
+// Severity tells how urgent a finding is.
+type Severity string
+
+const (
+	Red    Severity = "red"
+	Yellow Severity = "yellow"
+	Grey   Severity = "grey"
+)
+
+// Rank makes severities comparable: a higher one is more urgent.
+func (s Severity) Rank() int {
+	switch s {
+	case Red:
+		return 3
+	case Yellow:
+		return 2
+	case Grey:
+		return 1
+	}
+	return 0
+}
+
+// KindPackage is the Kind of a finding about a package.
+const KindPackage = "package"
+
+// Finding is one problem that the owner can solve. All vulnerabilities of one
+// package in one project are one finding.
+type Finding struct {
+	Fingerprint string   `json:"fingerprint"` // same problem -> same value on every scan
+	Kind        string   `json:"kind"`
+	Severity    Severity `json:"severity"`
+	ProjectID   string   `json:"project_id"`
+	Subject     string   `json:"subject"`    // package, port or file name
+	Current     string   `json:"current"`    // several versions are separated by ", "
+	Target      string   `json:"target"`     // recommended version, may be empty
+	BreakRisk   string   `json:"break_risk"` // "low", "medium", "high", ""
+	Reasons     []string `json:"reasons"`    // rule codes, the most important first
+	VulnIDs     []string `json:"vuln_ids"`
+
+	// Where the project is, to tell whether that place was checked later.
+	ProjectName string `json:"project_name"`
+	Container   string `json:"container"` // name, empty for the host
+	Path        string `json:"path"`      // empty when it cannot be shown
+	// Fixes has one entry for every version in Current.
+	Fixes []Fix `json:"fixes"`
+}
+
+// Fix is the recommendation for one installed version.
+type Fix struct {
+	Current   string    `json:"current"`
+	Target    string    `json:"target"` // empty: see Notes
+	BreakRisk string    `json:"break_risk"`
+	WaitUntil time.Time `json:"wait_until"` // zero: the target can be installed now
+	Notes     []string  `json:"notes"`      // codes about the target, e.g. "no_fix"
+}
+
+// Fingerprint does not contain versions or vulnerability IDs: a new CVE in the
+// same package must not look like a new problem.
+func Fingerprint(kind, projectID, subject string) string {
+	sum := sha256.Sum256([]byte(kind + "\x00" + projectID + "\x00" + subject))
+	return hex.EncodeToString(sum[:])
 }
 
 // Port is one listening socket on the host.
