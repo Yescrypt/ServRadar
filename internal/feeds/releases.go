@@ -16,8 +16,8 @@ import (
 	"github.com/Yescrypt/servradar/internal/store"
 )
 
-// withdrawnPeriod: PyPI can yank a version later, its date stays.
-const withdrawnPeriod = 24 * time.Hour
+// pypiPeriod: a version of PyPI can be yanked and get new files later.
+const pypiPeriod = 23 * time.Hour
 
 // The names and versions that may go into an address.
 var (
@@ -48,15 +48,12 @@ func (f *Feeds) ReleaseDate(ctx context.Context, p model.Package) (ReleaseDate, 
 	if json.Unmarshal(saved.Body, &old) != nil {
 		old = ReleaseDate{}
 	}
-	if old.Known && (p.Ecosystem != ecosystemPyPI || f.isFresh(saved, withdrawnPeriod)) {
+	if old.Known && (p.Ecosystem != ecosystemPyPI || f.isFresh(saved, pypiPeriod)) {
 		return old, nil
 	}
 	found, err := f.askRelease(ctx, address, p)
 	if err != nil || !found.Known {
 		return old, err
-	}
-	if old.Known {
-		found.At = old.At // a known date never changes
 	}
 	body, err := json.Marshal(found)
 	if err != nil {
@@ -84,7 +81,11 @@ func releaseAddress(p model.Package) string {
 // askRelease returns an unknown date for every trouble but a cancelled ctx.
 func (f *Feeds) askRelease(ctx context.Context, address string, p model.Package) (ReleaseDate, error) {
 	var found ReleaseDate
-	_, err := f.client.do(ctx, request{address: address, read: func(source io.Reader) (err error) {
+	limit := 0
+	if p.Ecosystem == ecosystemNPM {
+		limit = maxStream
+	}
+	_, err := f.client.do(ctx, request{address: address, limit: limit, read: func(source io.Reader) (err error) {
 		switch p.Ecosystem {
 		case ecosystemNPM:
 			found, err = parseNPMDate(source, p.Version)
@@ -111,6 +112,8 @@ func knownDate(value string) ReleaseDate {
 
 // parseNPMDate reads time[version] of the top level. The answer can have tens
 // of megabytes, so it is read token by token and nothing else is kept.
+// shortcut: one single string of 50 MB would still need 300 MB of memory. The
+// registry cuts readme texts, so an author cannot make one.
 func parseNPMDate(source io.Reader, version string) (ReleaseDate, error) {
 	decoder := json.NewDecoder(source)
 	found, err := findKey(decoder, "time")
@@ -172,7 +175,8 @@ func skipValue(decoder *json.Decoder) error {
 	}
 }
 
-// parsePyPIDate takes the first upload of the version.
+// parsePyPIDate takes the last upload of the version. Files can be added to an
+// old version, and a stolen account could hide a new, malicious one there.
 func parsePyPIDate(source io.Reader) (ReleaseDate, error) {
 	var answer struct {
 		URLs []struct {
@@ -183,16 +187,19 @@ func parsePyPIDate(source io.Reader) (ReleaseDate, error) {
 	if err := json.NewDecoder(source).Decode(&answer); err != nil {
 		return ReleaseDate{}, errContent
 	}
-	first, withdrawn := ReleaseDate{}, true
+	last, withdrawn := ReleaseDate{}, true
 	for _, file := range answer.URLs {
 		date := knownDate(file.Uploaded)
-		if date.Known && (!first.Known || date.At.Before(first.At)) {
-			first = date
+		if !date.Known {
+			return ReleaseDate{}, nil // it could be the newest one
+		}
+		if date.At.After(last.At) {
+			last = date
 		}
 		withdrawn = withdrawn && file.Yanked
 	}
-	first.Withdrawn = first.Known && withdrawn
-	return first, nil
+	last.Withdrawn = last.Known && withdrawn
+	return last, nil
 }
 
 // parsePackagistDate uses only "published-time", which Packagist sets itself.

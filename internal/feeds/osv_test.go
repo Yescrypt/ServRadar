@@ -74,9 +74,14 @@ func npm(name string) model.Package {
 
 func check(t *testing.T, f *Feeds, packages ...model.Package) []PackageResult {
 	t.Helper()
-	results, err := f.Packages(t.Context(), packages)
+	results, complete, err := f.Packages(t.Context(), packages)
 	if err != nil || len(results) != len(packages) {
 		t.Fatalf("%d results, %v", len(results), err)
+	}
+	if complete {
+		if err := f.OSVUpdated(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return results
 }
@@ -269,7 +274,7 @@ func TestPackagesSaved(t *testing.T) {
 		"HTML":    func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>") },
 		"short":   func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{}`) },
 		"odd ID": func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = io.WriteString(w, `{"results":[{"vulns":[{"id":"../x"}]}]}`)
+			_, _ = io.WriteString(w, `{"results":[{"vulns":[{"id":"../x"}]},{"vulns":[{"id":"../x"}]}]}`)
 		},
 	} {
 		testServer(t, f, handler)
@@ -302,11 +307,11 @@ func TestPackagesModified(t *testing.T) {
 	if len(o.details) != 3 {
 		t.Errorf("fetched %d times", len(o.details))
 	}
-	// The record cannot be fetched: the saved one stays.
+	// The record cannot be fetched: the saved one is used, but marked as outdated.
 	o.detail = map[string]string{id: "<html>"}
 	testLater(f, 49*3600e9)
 	v := check(t, f, npm("a"))[0].Vulns[0]
-	if !v.Complete || v.Severity != "critical" || osvFresh(t, f) {
+	if v.Complete || v.Severity != "critical" || osvFresh(t, f) {
 		t.Errorf("%+v", v)
 	}
 }
@@ -324,7 +329,7 @@ func TestPackagesCancelled(t *testing.T) {
 	f := testFeeds(t, testOffline)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := f.Packages(ctx, []model.Package{npm("a")}); !errors.Is(err, context.Canceled) {
+	if _, _, err := f.Packages(ctx, []model.Package{npm("a")}); !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
 }
@@ -411,11 +416,11 @@ func TestPackagesInterrupted(t *testing.T) {
 	defer cancel()
 	f := testFeeds(t, func(w http.ResponseWriter, r *http.Request) {
 		o.ServeHTTP(w, r)
-		if strings.HasSuffix(r.URL.Path, ids[osvSaveEvery+10]) {
+		if strings.HasSuffix(r.URL.Path, ids[10]) {
 			cancel()
 		}
 	})
-	if _, err := f.Packages(ctx, []model.Package{npm("a")}); !errors.Is(err, context.Canceled) {
+	if _, _, err := f.Packages(ctx, []model.Package{npm("a")}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	o.mu.Lock() // the server may still work on requests that were cancelled
@@ -426,5 +431,106 @@ func TestPackagesInterrupted(t *testing.T) {
 	defer o.mu.Unlock()
 	if again := len(o.details) - before; len(r.Vulns) != len(ids) || again > osvSaveEvery/2 {
 		t.Errorf("%d vulnerabilities, %d fetched again", len(r.Vulns), again)
+	}
+}
+
+func TestPackagesLargeAnswer(t *testing.T) {
+	o := &fakeOSV{batch: func(q []osvQuestion) (int, string) {
+		page := `{"vulns":[` + strings.Repeat(`{"id":"MAL-2025-47141"},`, maxCommas/3) + `{"id":"MAL-2025-47141"}]},`
+		return 200, `{"results":[` + strings.TrimSuffix(strings.Repeat(page, len(q)), ",") + `]}`
+	}}
+	f := testFeeds(t, o.ServeHTTP)
+	for _, r := range check(t, f, npm("a"), npm("b"), npm("c"), npm("d")) {
+		if r.Reason != "" || len(r.Vulns) != 1 {
+			t.Errorf("%s: %q, %d", r.Package.Name, r.Reason, len(r.Vulns))
+		}
+	}
+}
+
+// More new records than one call may fetch: the rest comes with the next calls.
+func TestPackagesFetchLimit(t *testing.T) {
+	ids := []string{}
+	o := &fakeOSV{detail: map[string]string{}}
+	for i := range osvMaxFetch + 300 {
+		id := "UBUNTU-CVE-2024-" + strconv.Itoa(10000+i)
+		ids = append(ids, id)
+		o.detail[id] = `{"id":"` + id + `","modified":"2021-01-01T00:00:00Z"}`
+	}
+	o.batch = listing(map[string][]string{"a": ids})
+	f := testFeeds(t, o.ServeHTTP)
+	for _, want := range []int{300, 0} {
+		missing := 0
+		for _, v := range check(t, f, npm("a"))[0].Vulns {
+			if len(v.CVEs) != 1 {
+				t.Fatalf("no CVE: %+v", v)
+			}
+			if !v.Complete {
+				missing++
+			}
+		}
+		if missing != want || !osvFresh(t, f) {
+			t.Errorf("%d details are missing, want %d", missing, want)
+		}
+	}
+	if len(o.details) != len(ids) || o.details[0] < ids[len(ids)-2*osvParallel] {
+		t.Errorf("%d fetched, first %s", len(o.details), o.details[0])
+	}
+}
+
+// An invented lock file: many versions with the same problems, then too many.
+func TestPackagesManyVersions(t *testing.T) {
+	ids := []string{}
+	for i := range 40 {
+		ids = append(ids, "GHSA-"+strconv.Itoa(1000+i))
+	}
+	o := &fakeOSV{batch: listing(map[string][]string{"next": ids, "bad": {"MAL-2025-47141"}})}
+	f := testFeeds(t, o.ServeHTTP)
+	packages := []model.Package{npm("bad")}
+	for i := range 2000 {
+		packages = append(packages, model.Package{Ecosystem: "npm", Name: "next", Version: strconv.Itoa(i)})
+	}
+	results := check(t, f, packages...)
+	if r := results[0]; r.Reason != "" || len(r.Vulns) != 1 {
+		t.Errorf("%+v", r)
+	}
+	if first, second := results[1].Vulns, results[2].Vulns; len(first) != 40 || &first[0] != &second[0] {
+		t.Error("the same result is kept more than once")
+	}
+	if r := results[2000]; r.Reason != ReasonLimit || !r.CheckedAt.IsZero() || len(r.Vulns) != 0 {
+		t.Errorf("%q, %d", r.Reason, len(r.Vulns))
+	}
+	if !osvFresh(t, f) {
+		t.Error("the limit is not the fault of OSV")
+	}
+}
+
+func TestJoinKeepsTheWorst(t *testing.T) {
+	low := Vulnerability{ID: "GHSA-1", Aliases: []string{"CVE-2020-0001"}, Severity: "low", Complete: true}
+	high := Vulnerability{ID: "GHSA-2", Aliases: []string{"CVE-2020-0001"}, Severity: "critical", Complete: true}
+	missing := Vulnerability{ID: "GHSA-3"}
+	if v := osvMerge([]Vulnerability{low, high}); v.Severity != "critical" || !v.Complete {
+		t.Errorf("%+v", v)
+	}
+	if v := osvMerge([]Vulnerability{low, missing}); v.Complete || v.Severity != "low" {
+		t.Errorf("%+v", v)
+	}
+}
+
+func TestPackagesWithdrawnAgainValid(t *testing.T) {
+	const id = "DRUPAL-CONTRIB-2024-004"
+	modified := "2020-01-01T00:00:00Z"
+	o := &fakeOSV{batch: func([]osvQuestion) (int, string) {
+		return 200, `{"results":[{"vulns":[{"id":"` + id + `","modified":"` + modified + `"}]}]}`
+	}}
+	f := testFeeds(t, o.ServeHTTP)
+	if r := check(t, f, npm("a"))[0]; len(r.Vulns) != 0 {
+		t.Fatalf("%+v", r)
+	}
+	modified = "2030-01-01T00:00:00Z"
+	o.detail = map[string]string{id: "<html>"}
+	for range 2 {
+		if r := check(t, f, npm("a"))[0]; len(r.Vulns) != 1 || r.Vulns[0].Complete {
+			t.Errorf("a changed record is taken for withdrawn: %+v", r)
+		}
 	}
 }

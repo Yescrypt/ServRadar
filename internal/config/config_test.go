@@ -118,6 +118,7 @@ func TestProblems(t *testing.T) {
 		{"short hour", `weekly_time = "9:00"`, []Problem{value("config.bad_time", "9:00")}},
 		{"hour 24", `weekly_time = "24:00"`, []Problem{value("config.bad_time", "24:00")}},
 		{"bad zone", `timezone = "Mars/Base"`, []Problem{value("config.bad_timezone", "Mars/Base")}},
+		{"star inside", "[projects]\nprivate_scopes = [\"@a-*/x\", \"b-*\"]", []Problem{value("config.bad_scope", "@a-*/x")}},
 		{"capital day", `weekly_day = "Monday"`, []Problem{value("config.bad_weekday", "Monday")}},
 		{"several at once", "colour = 1\nweekly_day = \"x\"\nweekly_time = \"y\"\n[projects]\npaths = [\"..\"]",
 			[]Problem{

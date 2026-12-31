@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/Yescrypt/servradar/internal/model"
 	"github.com/Yescrypt/servradar/internal/store"
 )
 
@@ -113,6 +114,7 @@ func parseEOL(source io.Reader, product string) ([]eolRelease, error) {
 	for _, r := range answer.Result.Releases {
 		// Without both values it would look supported, which we do not know.
 		if r.Name != "" && (r.IsEol != nil || !parseDay(r.EolFrom).IsZero()) {
+			r.Name, r.Latest.Name = model.CleanName(r.Name), model.CleanName(r.Latest.Name)
 			usable = append(usable, r)
 		}
 	}

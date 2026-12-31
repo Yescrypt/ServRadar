@@ -19,7 +19,10 @@ import (
 const (
 	connectTime    = 10 * time.Second
 	requestTime    = 30 * time.Second // with reading the answer
-	maxAnswer      = 50 << 20         // after decompression
+	maxStream      = 50 << 20         // after decompression
+	maxAnswer      = 16 << 20         // when it is decoded as a whole, real ones have 2 MB
+	longestPause   = 24 * time.Hour
+	maxCommas      = 300_000 // in such an answer, real ones have 40 000
 	maxRetries     = 3
 	firstPause     = time.Second
 	maxPause       = 30 * time.Second
@@ -128,6 +131,8 @@ type request struct {
 	// read gets the answer, limited in size. It may be called again when the
 	// connection breaks, so it must start from nothing every time.
 	read func(io.Reader) error
+	// limit of the size, 0 for the usual one.
+	limit int
 }
 
 // answer tells what came with a successful request.
@@ -258,7 +263,14 @@ func (c *client) once(ctx context.Context, r request) (answer, error) {
 	if reply.StatusCode != http.StatusOK {
 		return answer{}, &statusError{reply.StatusCode, c.retryAfter(reply.Header.Get("Retry-After"))}
 	}
-	source := &limitedReader{source: reply.Body, left: maxAnswer}
+	source := &limitedReader{source: reply.Body, left: maxAnswer, commas: maxCommas}
+	if r.limit > 0 {
+		source.left = r.limit
+		source.commas = maxCommas / (maxAnswer / 1024) * (r.limit / 1024)
+	}
+	if r.limit == maxStream { // read keeps nothing of what it skips
+		source.commas = maxStream
+	}
 	if err := r.read(source); err != nil {
 		if source.err != nil {
 			return answer{}, source.err // it was cut off or is too long, the content is not to blame
@@ -281,10 +293,10 @@ func plainError(err error) error {
 // retryAfter understands seconds and a date.
 func (c *client) retryAfter(value string) time.Duration {
 	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 {
-		return time.Duration(min(seconds, 86400)) * time.Second
+		return min(time.Duration(min(seconds, 1e6))*time.Second, longestPause)
 	}
 	if at, err := http.ParseTime(value); err == nil {
-		return max(0, at.Sub(c.now()))
+		return min(max(0, at.Sub(c.now())), longestPause)
 	}
 	return 0
 }
@@ -293,9 +305,13 @@ func (c *client) retryAfter(value string) time.Duration {
 // io.LimitReader would silently cut the answer. It remembers its error, as
 // parsers often replace it by their own, and gives nothing after it: some
 // parsers go on as long as bytes come.
+//
+// The commas are counted because the size alone does not limit the memory:
+// "{},{},{}" becomes a hundred times larger when it is decoded into structs.
 type limitedReader struct {
 	source io.Reader
-	left   int64
+	left   int
+	commas int
 	err    error
 }
 
@@ -304,7 +320,9 @@ func (l *limitedReader) Read(buffer []byte) (int, error) {
 		return 0, l.err
 	}
 	n, err := l.source.Read(buffer)
-	if l.left -= int64(n); l.left < 0 {
+	l.left -= n
+	l.commas -= bytes.Count(buffer[:n], []byte(","))
+	if l.left < 0 || l.commas < 0 {
 		n, err = 0, errTooLarge
 	}
 	if err != nil && err != io.EOF {

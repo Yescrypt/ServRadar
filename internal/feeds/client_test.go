@@ -120,6 +120,11 @@ func TestClientPauses(t *testing.T) {
 			t.Errorf("pause %d is %v", try, got)
 		}
 	}
+	for _, value := range []string{"99999999999", "Fri, 31 Dec 9999 23:59:59 GMT"} {
+		if got := f.client.retryAfter(value); got > longestPause {
+			t.Errorf("%s gives %v", value, got)
+		}
+	}
 	at := f.client.now().Add(20 * time.Second).UTC().Format(http.TimeFormat)
 	if got := f.client.retryAfter(at); got < 15*time.Second || got > 20*time.Second {
 		t.Errorf("date gives %v", got)
@@ -203,6 +208,9 @@ func TestClientBadContent(t *testing.T) {
 		"60 MB": {func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, strings.Repeat(" ", 60<<20)+`{"A":"x"}`)
 		}, errTooLarge, 1},
+		"many small parts": {func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"B":[`+strings.Repeat("{},", maxCommas+1)+`{}]}`)
+		}, errTooLarge, 1},
 		"cut off": {func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Length", "1000")
 			_, _ = io.WriteString(w, `{"A":"`)
@@ -247,10 +255,11 @@ func TestClientETag(t *testing.T) {
 }
 
 func TestPrivateNames(t *testing.T) {
-	f := testFeeds(t, testOffline, "@Acme", "corp/", "other/*", "My_Tool", " ", "*")
+	f := testFeeds(t, testOffline, "@Acme", "corp/", "other/*", "My_Tool", " ", "in-*", "@lab-*", "py_*")
 	for name, want := range map[string]bool{
 		"npm @acme/ui": true, "npm @acme-labs/ui": false, "npm acme": false, "npm @ACME/x": true, "Packagist corp/billing": true,
-		"Packagist corporate/x": false, "Packagist other/x": true, "PyPI my-tool": true, "PyPI django": false,
+		"Packagist corporate/x": false, "Packagist other/x": true, "Packagist others/x": false, "npm in-x": true, "Packagist in-x/y": true, "npm inx": false,
+		"npm @lab-a/ui": true, "npm @lab/ui": false, "PyPI py-x": true, "PyPI my-tool": true, "PyPI django": false,
 	} {
 		ecosystem, name, _ := strings.Cut(name, " ")
 		if got := f.isPrivate(model.Package{Ecosystem: ecosystem, Name: name}); got != want {

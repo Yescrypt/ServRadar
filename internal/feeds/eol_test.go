@@ -125,3 +125,11 @@ func FuzzParseEOL(f *testing.F) {
 		}
 	})
 }
+
+func TestParseEOLCleansNames(t *testing.T) {
+	body := `{"result":{"name":"php","releases":[{"name":"8\u001b[31m","isEol":false,"latest":{"name":"8.1\u202e"}}]}}`
+	releases, err := parseEOL(strings.NewReader(body), "php")
+	if err != nil || releases[0].Name != "8[31m" || releases[0].Latest.Name != "8.1" {
+		t.Errorf("%+v %v", releases, err)
+	}
+}

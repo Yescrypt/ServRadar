@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/Yescrypt/servradar/internal/store"
@@ -22,7 +23,7 @@ const (
 
 // wholeCVE matches a string that is one CVE number and nothing else, so it is
 // safe to put into an address.
-var wholeCVE = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
+var wholeCVE = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,19}$`)
 
 // Exploited tells about one vulnerability on the list.
 type Exploited struct {
@@ -87,12 +88,13 @@ func parseKEV(source io.Reader) (map[string]Exploited, error) {
 	}
 	list, odd := map[string]Exploited{}, 0
 	for _, v := range file.Vulnerabilities {
-		if !wholeCVE.MatchString(v.CveID) {
+		id := strings.ToUpper(strings.TrimSpace(v.CveID))
+		if !wholeCVE.MatchString(id) {
 			odd++
 			continue
 		}
 		added, _ := time.Parse(time.DateOnly, v.DateAdded) // zero when unreadable
-		list[v.CveID] = Exploited{added, v.KnownRansomwareCampaignUse == "Known"}
+		list[id] = Exploited{added, v.KnownRansomwareCampaignUse == "Known"}
 	}
 	if len(list) == 0 || odd*100 > len(file.Vulnerabilities) {
 		return nil, errContent

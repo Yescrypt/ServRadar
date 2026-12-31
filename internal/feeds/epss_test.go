@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func TestEPSSBatches(t *testing.T) {
 	})
 	failAt = 2
 	found, err := f.EPSS(t.Context(), cves)
-	if err != nil || len(found) != 250 || len(sizes) != 2 || !found[cves[0]].Known || !found[cves[100]].CheckedAt.IsZero() {
+	if err != nil || len(found) != 250 || len(sizes) != 3 || !found[cves[0]].Known || !found[cves[100]].CheckedAt.IsZero() || !found[cves[200]].Known {
 		t.Fatalf("after a failed batch: %d entries, batches %v, %v", len(found), sizes, err)
 	}
 	if status, _ := f.Status(t.Context()); !status[2].UpdatedAt.IsZero() {
@@ -69,7 +70,7 @@ func TestEPSSBatches(t *testing.T) {
 	}
 	sizes, failAt = nil, 0
 	found, err = f.EPSS(t.Context(), cves)
-	if err != nil || len(found) != 250 || fmt.Sprint(sizes) != "[100 50]" || found[cves[101]].Known || found[cves[102]].Known {
+	if err != nil || len(found) != 250 || fmt.Sprint(sizes) != "[100]" || found[cves[101]].Known || found[cves[102]].Known {
 		t.Fatalf("batches %v, %v", sizes, err)
 	}
 	if status, _ := f.Status(t.Context()); status[2].UpdatedAt.IsZero() {
@@ -121,5 +122,28 @@ func TestEPSSKeepsAKnownValue(t *testing.T) {
 	second, err := f.EPSS(t.Context(), []string{"CVE-2021-44228"})
 	if err != nil || second["CVE-2021-44228"] != first["CVE-2021-44228"] {
 		t.Errorf("got %+v, before %+v, %v", second, first, err)
+	}
+}
+
+// One batch that is refused does not take the others with it.
+func TestEPSSOneBadBatch(t *testing.T) {
+	cves := []string{}
+	for i := range 250 {
+		cves = append(cves, "CVE-2020-"+strconv.Itoa(10000+i))
+	}
+	f := testFeeds(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.RawQuery, cves[0]) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"OK","data":[{"cve":"` + cves[249] + `","epss":"0.5"}]}`))
+	})
+	found, err := f.EPSS(t.Context(), cves)
+	if err != nil || !found[cves[249]].Known || !found[cves[0]].CheckedAt.IsZero() {
+		t.Errorf("%+v %+v %v", found[cves[249]], found[cves[0]], err)
+	}
+	all, err := f.Status(t.Context())
+	if err != nil || !all[2].Stale {
+		t.Errorf("%+v %v", all, err)
 	}
 }

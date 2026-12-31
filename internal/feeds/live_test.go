@@ -37,8 +37,8 @@ func TestLivePackages(t *testing.T) {
 	for p := range want {
 		packages = append(packages, p)
 	}
-	results, err := f.Packages(t.Context(), packages)
-	if err != nil || len(results) != len(packages) {
+	results, complete, err := f.Packages(t.Context(), packages)
+	if err != nil || !complete || len(results) != len(packages) {
 		t.Fatalf("%d results, %v", len(results), err)
 	}
 	for i, result := range results {

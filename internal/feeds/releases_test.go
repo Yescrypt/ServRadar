@@ -36,7 +36,7 @@ func TestReleaseDate(t *testing.T) {
 		want    string
 	}{
 		"npm":       {testNext, "npm-next.json", "/next", "2024-10-21T18:22:34.996Z"},
-		"PyPI":      {testDjango, "pypi-django-4.2.16.json", "/pypi/django/4.2.16/json", "2024-09-03T14:01:55.363767Z"},
+		"PyPI":      {testDjango, "pypi-django-4.2.16.json", "/pypi/django/4.2.16/json", "2024-09-03T14:02:02.046515Z"},
 		"Packagist": {testLaravel, "packagist-laravel-framework.json", "/p2/laravel/framework.json", "2023-12-12T16:23:22Z"},
 	}
 	for name, c := range cases {
@@ -106,11 +106,20 @@ func TestReleaseDateYanked(t *testing.T) {
 		{"upload_time_iso_8601":"2020-01-01T00:00:00Z","yanked":false}]}`
 	f := testFeeds(t, testBody(&body))
 	first := testDate(t, f, testDjango)
-	body = `{"urls":[{"upload_time_iso_8601":"2020-02-01T00:00:00Z","yanked":true}]}`
+	body = `{"urls":[{"upload_time_iso_8601":"2020-02-01T00:00:00Z","yanked":true},
+		{"upload_time_iso_8601":"2020-03-01T00:00:00Z","yanked":true}]}`
 	testLater(f, 25*time.Hour)
 	second := testDate(t, f, testDjango)
-	if first.Withdrawn || !second.Withdrawn || second.At != first.At || first.At.Month() != time.January {
+	if first.Withdrawn || !second.Withdrawn || first.At.Month() != time.February || second.At.Month() != time.March {
 		t.Errorf("%+v then %+v", first, second)
+	}
+}
+
+// Without the mark nothing is inherited: it would be the date of another version.
+func TestPackagistNotMinified(t *testing.T) {
+	body := `{"packages":{"a/b":[{"version":"2","published-time":"2020-01-01T00:00:00Z"},{"version":"1"}]}}`
+	if date, err := parsePackagistDate(strings.NewReader(body), "a/b", "1"); err != nil || date.Known {
+		t.Errorf("%+v %v", date, err)
 	}
 }
 

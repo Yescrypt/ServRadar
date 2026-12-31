@@ -134,3 +134,11 @@ func FuzzParseKEV(f *testing.F) {
 		}
 	})
 }
+
+func TestParseKEVSpelling(t *testing.T) {
+	body := `{"count":1,"vulnerabilities":[{"cveID":" cve-2024-1234 ","dateAdded":"2024-01-01"}]}`
+	list, err := parseKEV(strings.NewReader(body))
+	if _, ok := list["CVE-2024-1234"]; err != nil || !ok {
+		t.Errorf("%v %v", list, err)
+	}
+}

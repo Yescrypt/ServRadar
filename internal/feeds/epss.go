@@ -58,7 +58,7 @@ func epssKey(cve string) string { return "epss:" + cve }
 // askEPSS fills found and saves batch by batch, so that what already arrived is
 // kept when a later batch fails.
 func (f *Feeds) askEPSS(ctx context.Context, ask []string, found map[string]Probability) error {
-	done := 0
+	done, cancelled := 0, error(nil)
 	for batch := range slices.Chunk(ask, epssBatch) {
 		var scores map[string]float64
 		_, err := f.client.do(ctx, request{address: epssAddress + strings.Join(batch, ","),
@@ -67,7 +67,10 @@ func (f *Feeds) askEPSS(ctx context.Context, ask []string, found map[string]Prob
 				return err
 			}})
 		if err != nil {
-			return ctx.Err() // the saved values stay
+			// The saved values stay. One bad batch must not stop the others, and
+			// when the host is gone, the client answers at once.
+			cancelled = ctx.Err()
+			continue
 		}
 		entries := []store.FeedEntry{}
 		for _, cve := range batch {
@@ -90,7 +93,7 @@ func (f *Feeds) askEPSS(ctx context.Context, ask []string, found map[string]Prob
 			return err
 		}
 	}
-	return nil
+	return cancelled
 }
 
 // parseEPSS returns only the usable scores.

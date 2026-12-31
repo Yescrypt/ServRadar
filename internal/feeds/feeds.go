@@ -28,7 +28,7 @@ const staleAfter = 48 * time.Hour
 type Feeds struct {
 	client  *client
 	store   *store.Store
-	private []string // lower case, see isPrivate
+	private []string // lower case, see isPrivate; a "*" at the end means "begins with"
 }
 
 // New needs the version of this program for the User-Agent, and the names from
@@ -36,7 +36,7 @@ type Feeds struct {
 func New(saved *store.Store, version string, privateScopes []string) *Feeds {
 	f := &Feeds{client: newClient(version), store: saved}
 	for _, scope := range privateScopes {
-		scope = strings.ToLower(strings.TrimRight(strings.TrimSpace(scope), "/*"))
+		scope = strings.ToLower(strings.TrimRight(strings.TrimSuffix(strings.TrimSpace(scope), "/*"), "/"))
 		if scope != "" {
 			f.private = append(f.private, scope)
 		}
@@ -45,15 +45,16 @@ func New(saved *store.Store, version string, privateScopes []string) *Feeds {
 }
 
 // isPrivate must be asked before a package name goes into any request. "@acme"
-// covers "@acme/ui", "acme" covers "acme/billing" and the package "acme".
+// covers "@acme/ui", "acme" covers "acme/billing" and the package "acme", and
+// "acme-*" covers "acme-billing".
 func (f *Feeds) isPrivate(p model.Package) bool {
 	name := strings.ToLower(p.Name)
 	for _, scope := range f.private {
-		if name == scope || strings.HasPrefix(name, scope+"/") {
-			return true
+		if p.Ecosystem == ecosystemPyPI { // its names are normalized before they come here
+			scope = strings.NewReplacer("_", "-", ".", "-").Replace(scope)
 		}
-		// The names of PyPI are normalized before they come here.
-		if p.Ecosystem == ecosystemPyPI && name == strings.NewReplacer("_", "-", ".", "-").Replace(scope) {
+		start, open := strings.CutSuffix(scope, "*")
+		if name == scope || strings.HasPrefix(name, scope+"/") || open && strings.HasPrefix(name, start) {
 			return true
 		}
 	}

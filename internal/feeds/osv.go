@@ -6,6 +6,7 @@ package feeds
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/url"
@@ -33,7 +34,7 @@ type Vulnerability struct {
 	CWEs      []string
 	Malicious bool // ID or alias starts with MAL-
 	Affected  []Affected
-	Complete  bool // false: only the ID is known, details could not be fetched
+	Complete  bool // false: details of a record are missing or outdated
 }
 
 // Affected is a package with the versions that have the problem.
@@ -64,6 +65,7 @@ const (
 	ReasonUncomparable = "uncomparable"
 	ReasonUnavailable  = "unavailable"
 	ReasonInvalid      = "invalid"
+	ReasonLimit        = "limit" // too many vulnerabilities in one call
 )
 
 const (
@@ -71,20 +73,24 @@ const (
 	osvVulnURL     = "https://api.osv.dev/v1/vulns/"
 	osvBatchSize   = 500
 	osvMaxPages    = 50
-	osvParallel    = 8
-	osvMaxName     = 214 // the limit of npm
+	osvParallel    = 16   // measured: 32 was slower
+	osvMaxFetch    = 2000 // new details in one call, some minutes
+	osvMaxName     = 214  // the limit of npm
 	osvMaxVersion  = 100
 	osvMaxSummary  = 300
 	osvMaxMentions = 20
-	osvMaxRefused  = 20  // packages in one run
-	osvSaveEvery   = 200 // details
+	osvMaxRefused  = 20      // packages in one run
+	osvSaveEvery   = 200     // details
+	osvMaxFound    = 50_000  // vulnerabilities of all packages in one call
+	osvMaxDetail   = 4 << 20 // several come at the same time, real ones have 0.3 MB
+	osvKeepAlive   = 7 * 24 * time.Hour
 )
 
 var (
 	// An ID goes into an address and to the user, so only plain ones pass.
 	osvIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$`)
-	osvCVEID     = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
-	osvCVEInText = regexp.MustCompile(`CVE-\d{4}-\d{4,}`)
+	osvCVEID     = regexp.MustCompile(`^CVE-\d{4}-\d{4,19}$`)
+	osvCVEInText = regexp.MustCompile(`CVE-\d{4}-\d{4,19}`)
 )
 
 // osvListed is one line of the answer to a batch.
@@ -98,6 +104,7 @@ type osvQuery struct {
 	ecosystem, name, version string
 
 	found   []osvListed
+	vulns   []Vulnerability
 	online  bool // found is the complete answer of this run
 	checked time.Time
 	reason  string
@@ -107,10 +114,15 @@ func (q *osvQuery) key() string {
 	return "osv:package:" + q.ecosystem + "/" + q.name + "@" + q.version
 }
 
-// Packages returns one result for every package, in the same order. The error
-// is only for a broken database or a cancelled ctx.
-func (f *Feeds) Packages(ctx context.Context, packages []model.Package) ([]PackageResult, error) {
-	results := make([]PackageResult, len(packages))
+// Packages returns one result for every package, in the same order. Results can
+// share their Vulns, so do not change them. The error is only for a broken
+// database or a cancelled ctx.
+//
+// Call it for every project alone: an invented lock file can only use up the
+// limit of its own project. complete is false when OSV did not answer
+// everything. When all calls were complete, call OSVUpdated.
+func (f *Feeds) Packages(ctx context.Context, packages []model.Package) (results []PackageResult, complete bool, err error) {
+	results = make([]PackageResult, len(packages))
 	asked := make([]*osvQuery, len(packages)) // nil when the package is not asked
 	unique := map[string]*osvQuery{}
 	queries := []*osvQuery{}
@@ -128,38 +140,59 @@ func (f *Feeds) Packages(ctx context.Context, packages []model.Package) ([]Packa
 		}
 		asked[i] = q
 	}
-	refused := 0
+	complete = true
+	refused, left := 0, osvMaxFound
 	for batch := range slices.Chunk(queries, osvBatchSize) {
 		f.osvAsk(ctx, batch, &refused)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	save, allListed, err := f.osvLists(ctx, queries)
-	if err != nil {
-		return nil, err
-	}
-	details, more, allDetails, err := f.osvDetails(ctx, queries)
-	if err != nil {
-		return nil, err
-	}
-	save = append(save, more...)
-	if allListed && allDetails {
-		save = append(save, f.updated(SourceOSV))
-	}
-	if err := f.store.SaveFeeds(ctx, save...); err != nil {
-		return nil, err
-	}
-	joined := map[*osvQuery][]Vulnerability{}
-	for _, q := range queries {
-		joined[q] = osvJoin(q.found, details)
-	}
-	for i, q := range asked {
-		if q != nil {
-			results[i].Vulns, results[i].CheckedAt, results[i].Reason = joined[q], q.checked, q.reason
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		all, err := f.osvLists(ctx, batch)
+		if err != nil {
+			return nil, false, err
+		}
+		complete = complete && all
+		for _, q := range batch {
+			if left -= len(q.found); left < 0 {
+				*q = osvQuery{ecosystem: q.ecosystem, name: q.name, version: q.version, reason: ReasonLimit}
+				left = 0
+			}
 		}
 	}
-	return results, nil
+	details, all, err := f.osvDetails(ctx, queries)
+	if err != nil {
+		return nil, false, err
+	}
+	osvJoinAll(queries, details)
+	for i, q := range asked {
+		if q != nil {
+			results[i].Vulns, results[i].CheckedAt, results[i].Reason = q.vulns, q.checked, q.reason
+		}
+	}
+	return results, complete && all, nil
+}
+
+// OSVUpdated remembers that OSV has answered everything of a whole scan.
+func (f *Feeds) OSVUpdated(ctx context.Context) error {
+	return f.store.SaveFeeds(ctx, f.updated(SourceOSV))
+}
+
+// osvJoinAll fills vulns. Packages with the same list share the result: a lock
+// file can hold thousands of versions with the same vulnerabilities.
+func osvJoinAll(queries []*osvQuery, details map[string]*osvDetail) {
+	joined := map[string][]Vulnerability{}
+	for _, q := range queries {
+		ids := make([]string, len(q.found))
+		for i, listed := range q.found {
+			ids[i] = listed.ID
+		}
+		slices.Sort(ids)
+		key := strings.Join(ids, " ")
+		if _, ok := joined[key]; !ok {
+			joined[key] = osvJoin(q.found, details)
+		}
+		q.vulns, q.found = joined[key], nil
+	}
 }
 
 // osvSkip tells why a package must not go into a request. One bad ecosystem or
@@ -198,6 +231,7 @@ type osvPage struct {
 // osvAsk asks one batch. A refused batch is halved until the bad query is
 // alone, so that all others still get their answer. When too many are refused,
 // OSV has a problem and not the packages: the rest counts as not answered.
+// A batch with a too large answer is halved as well.
 func (f *Feeds) osvAsk(ctx context.Context, batch []*osvQuery, refused *int) {
 	if *refused >= osvMaxRefused {
 		return
@@ -208,7 +242,7 @@ func (f *Feeds) osvAsk(ctx context.Context, batch []*osvQuery, refused *int) {
 	}
 	pages, err := f.osvPost(ctx, questions)
 	switch {
-	case hasStatus(err, http.StatusBadRequest) && len(batch) > 1:
+	case (hasStatus(err, http.StatusBadRequest) || errors.Is(err, errTooLarge)) && len(batch) > 1:
 		f.osvAsk(ctx, batch[:len(batch)/2], refused)
 		f.osvAsk(ctx, batch[len(batch)/2:], refused)
 	case hasStatus(err, http.StatusBadRequest):
@@ -258,40 +292,44 @@ func (f *Feeds) osvCollect(ctx context.Context, q *osvQuery, page osvPage) {
 		page = pages[0]
 		found = append(found, page.Vulns...)
 	}
-	// Skipping only the odd ID could make the package look clean.
+	seen, unique := map[string]bool{}, []osvListed{}
 	for _, v := range found {
+		// Skipping only the odd ID could make the package look clean.
 		if !osvIDPattern.MatchString(v.ID) {
 			return
 		}
+		if !seen[v.ID] { // the work of joining grows with the square of repeated ones
+			seen[v.ID] = true
+			unique = append(unique, v)
+		}
 	}
-	q.found, q.online, q.checked = found, true, f.client.now()
+	q.found, q.online, q.checked = unique, true, f.client.now()
 }
 
 // osvLists saves the new lists and takes the saved ones for packages without an
-// answer. all is true when something was asked and everything was answered.
-func (f *Feeds) osvLists(ctx context.Context, queries []*osvQuery) (save []store.FeedEntry, all bool, err error) {
+// answer. It returns false when OSV did not answer for a package.
+func (f *Feeds) osvLists(ctx context.Context, batch []*osvQuery) (bool, error) {
 	keys := []string{}
-	for _, q := range queries {
+	for _, q := range batch {
 		if !q.online {
 			keys = append(keys, q.key())
 		}
 	}
 	saved, err := f.store.Feeds(ctx, keys...)
 	if err != nil {
-		return nil, false, err
+		return false, err
 	}
-	answered, failed := false, false
-	for _, q := range queries {
+	all, save := true, []store.FeedEntry{}
+	for _, q := range batch {
 		if q.online {
 			body, err := json.Marshal(q.found)
 			if err != nil {
-				return nil, false, err
+				return false, err
 			}
 			save = append(save, store.FeedEntry{Key: q.key(), Body: body, FetchedAt: q.checked})
-			answered = true
 			continue
 		}
-		failed = failed || q.reason != ReasonInvalid
+		all = all && q.reason == ReasonInvalid
 		entry, ok := saved[q.key()]
 		if ok && json.Unmarshal(entry.Body, &q.found) == nil {
 			q.checked, q.reason = entry.FetchedAt, ""
@@ -302,7 +340,7 @@ func (f *Feeds) osvLists(ctx context.Context, queries []*osvQuery) (save []store
 			q.reason = ReasonUnavailable
 		}
 	}
-	return save, answered && !failed, nil
+	return all, f.store.SaveFeeds(ctx, save...)
 }
 
 // osvDetail is what is saved of one record.
@@ -316,12 +354,11 @@ type osvDetail struct {
 type osvWanted struct {
 	id       string
 	modified time.Time    // the newest that a list names
-	listed   bool         // named by an answer of this run
 	packages []osvPackage // that have it
 
-	detail  *osvDetail // nil when nothing is known
-	fetched bool
-	failed  bool
+	detail *osvDetail // nil when nothing is known
+	save   bool
+	failed bool
 }
 
 // osvTime reads a time of OSV. The lists have microseconds, the records
@@ -331,9 +368,13 @@ func osvTime(text string) time.Time {
 	return at.Truncate(time.Microsecond)
 }
 
-// osvDetails returns the details of every listed ID. all is false when one of
-// them could not be fetched.
-func (f *Feeds) osvDetails(ctx context.Context, queries []*osvQuery) (map[string]*osvDetail, []store.FeedEntry, bool, error) {
+// osvDetails returns the details of every listed ID, and false when one of them
+// could not be fetched. It works in parts and saves each one: the first run can
+// need thousands of records, and must not start again from nothing when it is
+// interrupted. An old Ubuntu kernel has 13000 of them, so one call takes only
+// some, the newest first. The others are reported with Complete false, and
+// their IDs contain the CVE, so that comparing them with KEV works from the start.
+func (f *Feeds) osvDetails(ctx context.Context, queries []*osvQuery) (map[string]*osvDetail, bool, error) {
 	wanted := map[string]*osvWanted{}
 	for _, q := range queries {
 		for _, v := range q.found {
@@ -345,94 +386,85 @@ func (f *Feeds) osvDetails(ctx context.Context, queries []*osvQuery) (map[string
 			if at := osvTime(v.Modified); at.After(w.modified) {
 				w.modified = at
 			}
-			w.listed = w.listed || q.online
-			w.packages = append(w.packages, osvPackage{q.ecosystem, q.name})
-		}
-	}
-	if err := f.osvLoad(ctx, wanted); err != nil {
-		return nil, nil, false, err
-	}
-	if err := f.osvFetchAll(ctx, wanted); err != nil {
-		return nil, nil, false, err
-	}
-	details := map[string]*osvDetail{}
-	save := []store.FeedEntry{}
-	all := true
-	for id, w := range wanted {
-		details[id] = w.detail
-		all = all && !w.failed
-		// Saving again what is still listed keeps it from being pruned.
-		if w.detail != nil && w.listed && !w.fetched {
-			entry, err := f.osvEntry(w)
-			if err != nil {
-				return nil, nil, false, err
+			if p := (osvPackage{q.ecosystem, q.name}); !slices.Contains(w.packages, p) {
+				w.packages = append(w.packages, p)
 			}
-			save = append(save, entry)
 		}
 	}
-	return details, save, all, nil
+	details, all, left := map[string]*osvDetail{}, true, osvMaxFetch
+	sorted := slices.Sorted(maps.Keys(wanted))
+	slices.Reverse(sorted)
+	for ids := range slices.Chunk(sorted, osvSaveEvery) {
+		part := make([]*osvWanted, len(ids))
+		for i, id := range ids {
+			part[i] = wanted[id]
+		}
+		if err := f.osvDetailPart(ctx, part, &left); err != nil {
+			return nil, false, err
+		}
+		for _, w := range part {
+			details[w.id] = w.detail
+			all = all && !w.failed
+		}
+	}
+	return details, all, nil
 }
 
-func (f *Feeds) osvEntry(w *osvWanted) (store.FeedEntry, error) {
-	body, err := json.Marshal(w.detail)
-	return store.FeedEntry{Key: "osv:vuln:" + w.id, Body: body, FetchedAt: f.client.now()}, err
-}
-
-func (f *Feeds) osvLoad(ctx context.Context, wanted map[string]*osvWanted) error {
-	keys := []string{}
-	for id := range wanted {
-		keys = append(keys, "osv:vuln:"+id)
+// osvDetailPart loads the saved details, fetches what is missing or changed,
+// and saves it. left is how many may still be fetched.
+func (f *Feeds) osvDetailPart(ctx context.Context, part []*osvWanted, left *int) error {
+	keys := make([]string, len(part))
+	for i, w := range part {
+		keys[i] = w.key()
 	}
 	saved, err := f.store.Feeds(ctx, keys...)
 	if err != nil {
 		return err
 	}
-	for id, w := range wanted {
+	missing := []*osvWanted{}
+	for _, w := range part {
+		entry := saved[w.key()]
 		var detail osvDetail
-		if json.Unmarshal(saved["osv:vuln:"+id].Body, &detail) == nil {
+		if json.Unmarshal(entry.Body, &detail) == nil {
 			w.detail = &detail
 		}
+		// Saving it again from time to time keeps it from being pruned.
+		w.save = f.client.now().Sub(entry.FetchedAt) > osvKeepAlive
+		if w.isKnown() {
+			continue
+		}
+		if *left > 0 {
+			*left--
+			missing = append(missing, w)
+		} else {
+			w.markOutdated()
+		}
 	}
-	return nil
+	f.osvFetchAll(ctx, missing)
+	save := []store.FeedEntry{}
+	for _, w := range part {
+		if w.detail == nil || w.failed || !w.save {
+			continue
+		}
+		body, err := json.Marshal(w.detail)
+		if err != nil {
+			return err
+		}
+		save = append(save, store.FeedEntry{Key: w.key(), Body: body, FetchedAt: f.client.now()})
+	}
+	// What has arrived is saved even when ctx was cancelled meanwhile.
+	if err := f.store.SaveFeeds(context.WithoutCancel(ctx), save...); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
-// osvFetchAll gets what is missing or changed. It saves from time to time: the
-// first run can need thousands of records, and must not start again from
-// nothing when it is interrupted.
-func (f *Feeds) osvFetchAll(ctx context.Context, wanted map[string]*osvWanted) error {
-	missing := []*osvWanted{}
-	for _, id := range slices.Sorted(maps.Keys(wanted)) {
-		if !wanted[id].isKnown() {
-			missing = append(missing, wanted[id])
-		}
-	}
-	for part := range slices.Chunk(missing, osvSaveEvery) {
-		f.osvFetchPart(ctx, part)
-		save := []store.FeedEntry{}
-		for _, w := range part {
-			if w.fetched {
-				entry, err := f.osvEntry(w)
-				if err != nil {
-					return err
-				}
-				save = append(save, entry)
-			}
-		}
-		// What has arrived is saved even when ctx was cancelled meanwhile.
-		if err := f.store.SaveFeeds(context.WithoutCancel(ctx), save...); err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+func (w *osvWanted) key() string { return "osv:vuln:" + w.id }
 
 // isKnown tells whether the saved detail is new enough and was reduced with
 // all packages in mind that have the problem now.
 func (w *osvWanted) isKnown() bool {
-	if w.detail == nil || w.modified.After(osvTime(w.detail.Modified)) {
+	if w.detail == nil || w.isOutdated() {
 		return false
 	}
 	for _, p := range w.packages {
@@ -443,10 +475,12 @@ func (w *osvWanted) isKnown() bool {
 	return true
 }
 
+func (w *osvWanted) isOutdated() bool { return w.modified.After(osvTime(w.detail.Modified)) }
+
 func (p osvPackage) isOf(a Affected) bool { return a.Ecosystem == p.Ecosystem && a.Name == p.Name }
 
-// osvFetchPart asks for a few records at the same time.
-func (f *Feeds) osvFetchPart(ctx context.Context, part []*osvWanted) {
+// osvFetchAll asks for a few records at the same time.
+func (f *Feeds) osvFetchAll(ctx context.Context, part []*osvWanted) {
 	var group sync.WaitGroup
 	free := make(chan struct{}, osvParallel)
 	for _, w := range part {
@@ -459,13 +493,22 @@ func (f *Feeds) osvFetchPart(ctx context.Context, part []*osvWanted) {
 	group.Wait()
 }
 
+// markOutdated is for a detail that is still used although the list names a
+// newer one. A withdrawn record that has changed can be valid again.
+func (w *osvWanted) markOutdated() {
+	if w.detail != nil && w.isOutdated() {
+		w.detail.Withdrawn, w.detail.Vuln.Complete, w.save = false, false, false
+	}
+}
+
 // osvFetch keeps the saved older detail when the new one cannot be fetched.
 func (f *Feeds) osvFetch(ctx context.Context, w *osvWanted) {
 	var record osvRecord
-	_, err := f.client.do(ctx, request{address: osvVulnURL + url.PathEscape(w.id), read: jsonInto(&record)})
+	_, err := f.client.do(ctx, request{address: osvVulnURL + url.PathEscape(w.id), limit: osvMaxDetail, read: jsonInto(&record)})
 	if err != nil || record.ID != w.id {
 		// A deleted record never comes back. The problem is still reported by its ID.
 		w.failed = !hasStatus(err, http.StatusNotFound)
+		w.markOutdated()
 		return
 	}
 	packages := w.packages
@@ -475,7 +518,7 @@ func (f *Feeds) osvFetch(ctx context.Context, w *osvWanted) {
 		}
 	}
 	detail := record.extract(packages)
-	w.detail, w.fetched = &detail, true
+	w.detail, w.save = &detail, true
 }
 
 // osvRecord is the part of an OSV record that we use.
@@ -653,7 +696,7 @@ func (r *osvRecord) mentioned() []string {
 	found := []string{}
 	for _, text := range texts {
 		for _, cve := range osvCVEInText.FindAllString(text, -1) {
-			if len(found) < osvMaxMentions && len(cve) <= 30 && !slices.Contains(found, cve) {
+			if len(found) < osvMaxMentions && !slices.Contains(found, cve) {
 				found = append(found, cve)
 			}
 		}
@@ -727,6 +770,15 @@ func osvBefore(a, b string) int {
 	return strings.Compare(a, b)
 }
 
+// osvRank orders the words for the severity. An unknown word is more than none.
+func osvRank(severity string) int {
+	if severity == "" {
+		return -1
+	}
+	order := []string{"negligible", "low", "medium", "moderate", "high", "critical"}
+	return slices.Index(order, severity) + 1
+}
+
 func osvUnique(list []string) []string {
 	slices.Sort(list)
 	return slices.Compact(list)
@@ -734,7 +786,7 @@ func osvUnique(list []string) []string {
 
 func osvMerge(records []Vulnerability) Vulnerability {
 	slices.SortFunc(records, func(a, b Vulnerability) int { return osvBefore(a.ID, b.ID) })
-	all := Vulnerability{}
+	all := Vulnerability{Complete: true}
 	ids := []string{}
 	for _, v := range records {
 		ids = append(append(ids, v.ID), v.Aliases...)
@@ -748,10 +800,10 @@ func osvMerge(records []Vulnerability) Vulnerability {
 		if all.Summary == "" {
 			all.Summary = v.Summary
 		}
-		if all.Severity == "" {
+		if osvRank(v.Severity) > osvRank(all.Severity) {
 			all.Severity = v.Severity
 		}
-		all.Complete = all.Complete || v.Complete
+		all.Complete = all.Complete && v.Complete
 	}
 	slices.SortFunc(ids, osvBefore)
 	ids = slices.Compact(ids)

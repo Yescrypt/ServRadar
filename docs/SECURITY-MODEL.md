@@ -61,6 +61,25 @@ A project folder may belong to an attacker, and the collector reads it as root. 
   turns, and the one that has used the least goes next. So one user with a million files
   cannot hide the projects of others. A reached limit gives a warning.
 
+## What leaves the server
+
+The bot asks public databases about what it found. It talks only to a fixed list of hosts, with
+HTTPS, and follows a redirect only on the same host.
+
+| Source | What is sent |
+|---|---|
+| OSV | package name, version and ecosystem |
+| npm, PyPI, Packagist | name of the package whose new version is recommended |
+| EPSS | CVE numbers |
+| CISA KEV, endoflife.date | nothing |
+
+Names that match `private_scopes`, and versions that are not plain versions (they can hold a git
+address), are never sent. Such packages are reported as not checked.
+
+Answers are not trusted: their size and number of elements are limited, IDs are checked before they
+go into an address, texts lose their control characters, and a broken or suddenly much shorter list
+does not replace the saved one.
+
 ## If the bot is broken into
 
 The attacker **gets**: the bot token, the database, the answers to the five requests

@@ -150,6 +150,12 @@ func errorLine(err error) string {
 func check(cfg Config, problems *Error) {
 	checkPaths("projects.paths", cfg.Projects.Paths, problems)
 	checkPaths("projects.exclude", cfg.Projects.Exclude, problems)
+	for _, scope := range cfg.Projects.PrivateScopes {
+		// Anywhere else a "*" would protect nothing, and nobody would notice.
+		if strings.Contains(strings.TrimSuffix(scope, "*"), "*") {
+			problems.add("config.bad_scope", "value", scope)
+		}
+	}
 	for _, channel := range cfg.Channels {
 		if !validChannelURL(channel.URL) {
 			problems.add("config.bad_channel_url", "value", channel.URL)
