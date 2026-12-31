@@ -24,6 +24,7 @@ const (
 	firstPause     = time.Second
 	maxPause       = 30 * time.Second
 	hostRestTime   = time.Minute
+	maxFailures    = 3 // requests in a row that a host may answer with 5xx
 	maxRedirects   = 3
 	acceptedFormat = "application/json"
 )
@@ -67,8 +68,9 @@ type client struct {
 	now   func() time.Time
 	wait  func(ctx context.Context, pause time.Duration) error
 
-	mu      sync.Mutex
-	resting map[string]time.Time // hosts that failed, until when they are not asked
+	mu       sync.Mutex
+	resting  map[string]time.Time // hosts that failed, until when they are not asked
+	failures map[string]int       // failed requests since the last success
 }
 
 func newClient(version string) *client {
@@ -87,7 +89,8 @@ func newClient(version string) *client {
 			},
 			CheckRedirect: checkRedirect,
 		},
-		resting: map[string]time.Time{},
+		resting:  map[string]time.Time{},
+		failures: map[string]int{},
 	}
 }
 
@@ -159,6 +162,7 @@ func (c *client) do(ctx context.Context, r request) (answer, error) {
 	for try := 0; ; try++ {
 		result, err := c.once(ctx, r)
 		if err == nil {
+			c.worked(address.Host)
 			return result, nil
 		}
 		err = fmt.Errorf("%s: %w", address.Host, err)
@@ -167,7 +171,7 @@ func (c *client) do(ctx context.Context, r request) (answer, error) {
 		}
 		pause := pauseAfter(err, try)
 		if try == maxRetries || pause > maxPause {
-			c.rest(address.Host)
+			c.failed(address.Host, err)
 			return answer{}, err
 		}
 		if waitErr := c.wait(ctx, pause); waitErr != nil {
@@ -182,10 +186,28 @@ func (c *client) rests(host string) bool {
 	return c.now().Before(c.resting[host])
 }
 
-func (c *client) rest(host string) {
+func (c *client) worked(host string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.resting[host] = c.now().Add(hostRestTime)
+	c.failures[host] = 0
+}
+
+// failed lets the host rest. A 5xx can be the trouble of one address only, and
+// must not keep us from asking for all others, so it has to come repeatedly.
+func (c *client) failed(host string, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.failures[host]++
+	var status *statusError
+	if errors.As(err, &status) && status.code >= 500 && c.failures[host] < maxFailures {
+		return
+	}
+	c.failures[host] = 0
+	rest := hostRestTime
+	if status != nil {
+		rest = max(rest, status.pause)
+	}
+	c.resting[host] = c.now().Add(rest)
 }
 
 func worthRetry(err error) bool {

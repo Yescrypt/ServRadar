@@ -136,8 +136,12 @@ func TestClientHostRests(t *testing.T) {
 		_, err := f.client.do(t.Context(), request{address: address})
 		return err
 	}
-	_ = ask("https://pypi.org/1")
-	if err := ask("https://pypi.org/2"); !errors.Is(err, errHostRest) || tries != 4 {
+	for range maxFailures {
+		if err := ask("https://pypi.org/1"); errors.Is(err, errHostRest) {
+			t.Error("the host rests too early")
+		}
+	}
+	if err := ask("https://pypi.org/2"); !errors.Is(err, errHostRest) || tries != 4*maxFailures {
 		t.Errorf("%d tries, %v", tries, err)
 	}
 	if err := ask("https://api.osv.dev/1"); errors.Is(err, errHostRest) {
@@ -146,6 +150,21 @@ func TestClientHostRests(t *testing.T) {
 	testLater(f, 2*hostRestTime)
 	if err := ask("https://pypi.org/3"); errors.Is(err, errHostRest) {
 		t.Error("the host rests for ever")
+	}
+}
+
+func TestClientOneBadAddress(t *testing.T) {
+	f := testFeeds(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bad" {
+			testOffline(w, r)
+		}
+	})
+	for range 3 * maxFailures {
+		_, _ = f.client.do(t.Context(), request{address: "https://pypi.org/bad"})
+		_, err := f.client.do(t.Context(), request{address: "https://pypi.org/x", read: func(io.Reader) error { return nil }})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -262,4 +281,16 @@ func TestStatus(t *testing.T) {
 	check(SourceOSV, true, true)
 	testLater(f, 49*time.Hour)
 	check(SourceKEV, true, false)
+}
+
+func TestStatusFromTheFuture(t *testing.T) {
+	f := testFeeds(t, testOffline)
+	if err := f.store.SaveFeeds(t.Context(), f.updated(SourceKEV)); err != nil {
+		t.Fatal(err)
+	}
+	testLater(f, -100*time.Hour)
+	all, err := f.Status(t.Context())
+	if err != nil || !all[1].Stale {
+		t.Errorf("%+v %v", all, err)
+	}
 }

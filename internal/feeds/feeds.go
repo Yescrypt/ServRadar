@@ -88,7 +88,9 @@ func (f *Feeds) Status(ctx context.Context) ([]SourceStatus, error) {
 	all := []SourceStatus{}
 	for i, source := range sources {
 		at := saved[keys[i]].FetchedAt
-		all = append(all, SourceStatus{source, at, f.client.now().Sub(at) > staleAfter})
+		age := f.client.now().Sub(at)
+		// A date in the future means that the clock was wrong: the age is unknown.
+		all = append(all, SourceStatus{source, at, age > staleAfter || age < -time.Hour})
 	}
 	return all, nil
 }
