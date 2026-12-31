@@ -1,0 +1,126 @@
+// Package collectclient is the bot's side of the collector socket.
+// Every call opens a connection, sends one request and reads one answer.
+// The protocol itself is described in internal/collector/protocol.go.
+package collectclient
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+
+	"github.com/Yescrypt/servradar/internal/collector"
+	"github.com/Yescrypt/servradar/internal/model"
+)
+
+// A variable so that a test can make it small.
+var maxAnswerSize int64 = collector.MaxAnswerSize
+
+// DefaultSocket is where systemd opens the collector's socket.
+const DefaultSocket = "/run/servradar/collector.sock"
+
+var (
+	// ErrBusy means that the collector has enough requests waiting: try later.
+	ErrBusy = errors.New("collector is busy")
+	// ErrNotReachable means that nobody listens on the socket or that this
+	// user may not open it.
+	ErrNotReachable = errors.New("collector not reachable")
+)
+
+// Ports returns the listening ports. Like in all calls here, the second value
+// is the warnings: what could not be checked and is therefore unknown.
+func Ports(ctx context.Context, socket string) ([]model.Port, []string, error) {
+	var ports []model.Port
+	warnings, err := call(ctx, socket, collector.OpPorts, &ports)
+	return ports, warnings, err
+}
+
+// SSHConfig returns the settings that sshd really uses.
+func SSHConfig(ctx context.Context, socket string) (model.SSHConfig, []string, error) {
+	var config model.SSHConfig
+	warnings, err := call(ctx, socket, collector.OpSSHConfig, &config)
+	return config, warnings, err
+}
+
+// Containers returns the Docker containers.
+func Containers(ctx context.Context, socket string) ([]model.Container, []string, error) {
+	var containers []model.Container
+	warnings, err := call(ctx, socket, collector.OpContainers, &containers)
+	return containers, warnings, err
+}
+
+// Services returns the units that still run files replaced by an update.
+func Services(ctx context.Context, socket string) ([]model.Service, []string, error) {
+	var services []model.Service
+	warnings, err := call(ctx, socket, collector.OpServices, &services)
+	return services, warnings, err
+}
+
+// call sends one request and decodes the data of the answer into target,
+// which must be a pointer.
+func call(ctx context.Context, socket, op string, target any) ([]string, error) {
+	var dialer net.Dialer
+	conn, err := dialer.DialUnix(ctx, "unix", nil, &net.UnixAddr{Name: socket, Net: "unix"})
+	if ctx.Err() != nil {
+		if err == nil {
+			conn.Close()
+		}
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrNotReachable, err)
+	}
+	defer conn.Close()
+	// Reading knows nothing about ctx; closing the connection wakes it up.
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+
+	answer, err := exchange(conn, op, target)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("ask collector for %s: %w", op, err)
+	}
+	return answer.Warnings, nil
+}
+
+func exchange(conn *net.UnixConn, op string, target any) (collector.Response, error) {
+	answer := collector.Response{Data: target}
+	sendErr := send(conn, op)
+	// Read even when sending failed: a busy collector answers and closes
+	// without waiting for the request.
+	err := json.NewDecoder(io.LimitReader(conn, maxAnswerSize)).Decode(&answer)
+	if err != nil {
+		return answer, errors.Join(sendErr, fmt.Errorf("read answer: %w", err))
+	}
+	return answer, check(answer)
+}
+
+func send(conn *net.UnixConn, op string) error {
+	request, err := json.Marshal(collector.Request{V: collector.ProtocolVersion, Op: op})
+	if err != nil {
+		return err
+	}
+	if _, err := conn.Write(request); err != nil {
+		return err
+	}
+	return conn.CloseWrite() // marks the end of the request
+}
+
+func check(answer collector.Response) error {
+	switch {
+	case answer.V != collector.ProtocolVersion:
+		return fmt.Errorf("answer has protocol version %d", answer.V)
+	case answer.Error == collector.ErrorBusy:
+		return ErrBusy
+	case !answer.OK:
+		return fmt.Errorf("collector answered %q", model.CleanName(answer.Error))
+	case answer.Data == nil:
+		// "null" would otherwise look like "nothing found".
+		return errors.New("answer has no data")
+	}
+	return nil
+}
