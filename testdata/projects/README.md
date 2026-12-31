@@ -1,0 +1,8 @@
+# Package reader sample projects
+
+Each folder holds a small real project and `expected.txt` ("name version", sorted with `LC_ALL=C sort -u`).
+Tools: npm 10.9.9 (Node 22.23.4); pnpm 12.31.0 (`npx pnpm@latest`); yarn 1.22.22; yarn berry 4.19.0 (`@yarnpkg/cli-dist@latest`, nodeLinker: node-modules); composer 2 (`/usr/bin/composer`, Monolog and php-timer); Python 3.14.11 venv with pip 26.3.1; Poetry 2.5.4; uv 0.14.0. All installs ran with install scripts disabled.
+Packages: npm/pnpm/yarn1/yarn-berry/standalone 74 each (express, chalk, @types/node dev); composer2 and composer1 3; venv 13; poetry and uv 14 (pytest dev group).
+composer1: Composer 1 is retired and was not run. Its `vendor/composer/installed.json` is the plain package list taken from composer2, and its `expected.txt` is copied from composer2.
+Hand reductions: author, contributors and maintainers removed from the standalone package.json files; yarn1 expected from installed package.json files (`yarn list` shows shadow entries); berry expected from `yarn info --all --recursive --json`; standalone keeps only package.json files; pnpm `.pnpm` folders are empty with `.keep`; venv keeps only pyvenv.cfg and METADATA headers without Author-email/Maintainer-email; `command` line removed from pyvenv.cfg; `email` keys removed from copied package.json and composer JSON files; yarn-berry `.yarnrc.yml` and packageManager (4.19.0) included.
+poetry and uv: poetry/uv lock lists 14 packages including marker-gated colorama (win32), exceptiongroup, tomli, typing-extensions (python < 3.11); the expected lists use the lock list, which matches `poetry show --all` and `uv export`; `uv tree` on Linux shows 10 of them.

@@ -1,0 +1,13 @@
+{
+  "name": "yarn-berry-sample",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "yarn@4.19.0",
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "express": "^4.21.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
+  }
+}
