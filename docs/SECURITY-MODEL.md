@@ -1,0 +1,89 @@
+# Security model
+
+ServRadar is two processes. The part that talks to the internet is not root,
+and the part that is root does not talk to the internet.
+
+| | `servradar-bot` | `servradar-collector` |
+|---|---|---|
+| User | `servradar`, no login, no groups | root with two capabilities |
+| Internet | outgoing HTTPS only | none |
+| Listens on | nothing | `/run/servradar/collector.sock` |
+| Writes to | `/var/lib/servradar` | nothing |
+| `systemd-analyze security` (Ubuntu 24.04, systemd 255) | 1.5 | 2.1 |
+
+## Why the collector needs root
+
+| Privilege | Needed for |
+|---|---|
+| UID 0 | `sshd -T`, connecting to `docker.sock` |
+| `CAP_SYS_PTRACE` | reading `/proc/PID/fd`, `exe`, `maps` and `ns` of other users' processes |
+| `CAP_DAC_READ_SEARCH` | reading files that belong to other users |
+
+It does not get `CAP_DAC_OVERRIDE`, `CAP_SYS_ADMIN`, `CAP_NET_ADMIN` or any other capability.
+
+## The socket between them
+
+- The socket is `root:servradar`, mode 0660. The collector also asks the kernel who
+  connected: only the UID of `servradar` and root are served. Another user who was added
+  to the group is cut off.
+- There are five fixed requests and no parameters. The bot cannot name a path, a process
+  or a container. A request with any other field is refused.
+- One request runs at a time, four may wait. Time and size are limited.
+- Errors say `internal error`. Details go only to the collector's log.
+- Command lines are never read. From a container's environment only eight version
+  variables are kept, the rest is dropped while decoding.
+
+## If the bot is broken into
+
+The attacker **gets**: the bot token, the database, the answers to the five requests
+(open ports, SSH settings, containers, outdated services), and outgoing internet access.
+With the token they can read what you write to the bot, hide alerts, or send you a fake
+message with a harmful command. **Read a command before you run it as root.**
+
+The attacker **does not get** root through ServRadar, and cannot change your projects,
+packages or services.
+
+What to do: revoke the token with `/revoke` in @BotFather, then run
+`sudo servradar setup --new-token`.
+
+## If the collector is broken into
+
+**Treat it as root on the server.** The systemd limits make an attack harder, they do not
+contain it. Measured in a VM with a shell in the same sandbox:
+
+| Can it... | |
+|---|---|
+| write to `/etc`, `/usr`, `/var` directly | no |
+| open an internet connection directly | no |
+| write to `/run` | yes |
+| read `/etc/shadow` | yes |
+| read the memory of other processes (`/proc/PID/mem`) | yes |
+| use `docker.sock` | yes, this equals root |
+| talk to systemd over D-Bus | yes, this equals root |
+
+This is why the collector is small, takes no parameters, never opens a file for writing,
+and starts only one other program: `/usr/sbin/sshd -T`.
+
+## What we do not protect against
+
+- Someone who is already root. They can stop the bot or feed it false data.
+- Other members of the `docker` group. They are root already, with or without ServRadar.
+- A program that hides from the kernel's own lists (a rootkit).
+- Telegram itself: bot chats are not end-to-end encrypted.
+
+## What the collector may miss
+
+These cases give a warning or an "unknown" value, never "safe":
+
+- `sshd -T` fails, for example because `/run/sshd` does not exist yet.
+- SSH settings inside `Match` blocks. We only report that such a block exists.
+- Docker is not installed or not running.
+
+These cases are silent:
+
+- An `sshd` that was started with its own `-f` or `-o` options.
+- A container that reaches `docker.sock` through a symlink on the host.
+- Outdated programs inside virtual machines, containers, and user services that have
+  their own mount namespace.
+- A `podman --pid=host` container inside a systemd unit is reported as that unit.
+- Only the first 20 outdated files of a unit are listed.
