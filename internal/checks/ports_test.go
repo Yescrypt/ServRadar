@@ -3,6 +3,7 @@ package checks
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -151,5 +152,17 @@ func TestManyPorts(t *testing.T) {
 	}
 	if len(report.Notes) != 1 || report.Notes[0].Params["count"] != "2951" || report.Covers(model.Finding{Kind: KindPort}) {
 		t.Errorf("%+v", report.Notes)
+	}
+}
+
+func TestDatabaseOnPrivateAddress(t *testing.T) {
+	open := ListPorts([]model.Port{{Proto: "tcp", Address: "10.0.0.5", Port: 5432, Process: "postgres"},
+		{Proto: "tcp", Address: "127.0.0.1", Port: 6379, Process: "redis-server"}, {Proto: "tcp", Address: "10.0.0.5", Port: 80, Process: "nginx"}}, nil)
+	private := []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("10.0.0.5"), netip.MustParseAddr("fe80::1")}
+	if got := insideNotes(open, private); len(got) != 1 || got[0].Params["port"] != "5432" {
+		t.Errorf("%+v", got)
+	}
+	if got := insideNotes(open, append(private, netip.MustParseAddr("8.8.8.8"))); len(got) != 0 {
+		t.Errorf("with a public address: %+v", got)
 	}
 }

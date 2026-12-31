@@ -99,9 +99,35 @@ func Ports(server assess.Server, memory func(ctx context.Context, open []store.K
 		} else {
 			result.Notes = append(result.Notes, assess.Note{Code: "network_unknown"})
 		}
+		addresses, err := interfaceAddresses()
+		if err != nil {
+			return Result{}, err
+		}
+		result.Notes = append(result.Notes, insideNotes(open, addresses)...)
 		cutPorts(&result)
 		return result, nil
 	}}
+}
+
+// insideNotes tells about databases on a private address when the server has no
+// public one. In a cloud such as AWS the provider then often passes a public
+// address on to the private one, and only the owner can know that.
+func insideNotes(open []OpenPort, addresses []netip.Addr) []assess.Note {
+	if slices.ContainsFunc(addresses, func(a netip.Addr) bool { return scopeOf(a.String()) == ScopePublic }) {
+		return nil
+	}
+	notes := []assess.Note{}
+	for _, p := range open {
+		dangerous := slices.ContainsFunc(services, func(s service) bool { return s.name == p.Service && s.severity == model.Red })
+		if p.Scope != ScopeInternal || !dangerous {
+			continue
+		}
+		note := assess.Note{Code: "port_inside", Params: map[string]string{"service": p.Service, "port": strconv.Itoa(p.Port)}}
+		if !slices.ContainsFunc(notes, func(n assess.Note) bool { return n.Params["port"] == note.Params["port"] }) && len(notes) < maxPortFindings {
+			notes = append(notes, note)
+		}
+	}
+	return notes
 }
 
 // cutPorts keeps the ports that an ordinary user cannot fake: a port that is

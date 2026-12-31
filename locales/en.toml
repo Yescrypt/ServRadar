@@ -136,6 +136,7 @@ advice_eol = "   Move to version {target}. Make a backup first and read what cha
 note_os_off = "  - The check of system updates is switched off in the settings."
 note_eol_off = "  - The check of ended versions is switched off in the settings."
 note_ports_off = "  - The check of open ports is switched off in the settings."
+note_port_inside = "  - {service} listens on an inner address, port {port}. If your provider gives this server a public address, check from another computer: nc -vz SERVER_IP {port}"
 note_ssh_off = "  - The check of SSH is switched off in the settings."
 note_secret_files_off = "  - The check of secret files is switched off in the settings."
 note_ssh_unknown = "  - The SSH settings could not be read."

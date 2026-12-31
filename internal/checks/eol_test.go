@@ -119,6 +119,8 @@ func TestEOLContainers(t *testing.T) {
 		{"postgres:16", "PG_MAJOR", "16", "", "", ""},
 		{"mysql:8.3", "MYSQL_VERSION", "8.3.0-1.el9", "mysql", "26.10", model.Yellow},
 		{"mysql:8.4", "MYSQL_VERSION", "8.4.2-1.el9", "", "", ""},
+		{"mariadb:11.4", "MARIADB_VERSION", "1:11.4.2+maria~ubu2404", "", "", ""},
+		{"mariadb:11.3", "MARIADB_VERSION", "1:11.3.2+maria~ubu2204", "mariadb", "13.1", model.Yellow},
 		{"mariadb:11.4", "MYSQL_VERSION", "1:11.4.2+maria~ubu2404", "", "", ""},
 		{"redis:7.2", "REDIS_VERSION", "7.2.5", "", "", ""},
 	}

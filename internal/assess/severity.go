@@ -152,9 +152,11 @@ func (a *assessor) judge(p *plan, project model.Project, exposed exposure) {
 		if severity.Rank() > p.severity.Rank() {
 			p.severity = severity
 			clear(reasons)
+			p.cwes, p.summary = nil, v.Summary
 		}
 		if severity == p.severity {
 			reasons[reason] = true
+			p.cwes = append(p.cwes, v.CWEs...)
 		}
 	}
 	if reasons[ReasonCriticalRemote] && exposed == exposedUnknown {

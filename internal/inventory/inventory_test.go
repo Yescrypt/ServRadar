@@ -171,3 +171,36 @@ func TestUncomparable(t *testing.T) {
 		}
 	}
 }
+
+func TestManager(t *testing.T) {
+	for _, test := range []struct {
+		stack, want string
+		files       []string
+	}{
+		{"node", "npm", []string{"package.json", "package-lock.json"}},
+		{"node", "pnpm", []string{"pnpm-lock.yaml"}},
+		{"node", "yarn", []string{"yarn.lock"}},
+		{"node", "", []string{"yarn.lock", "package-lock.json"}},
+		{"node", "", []string{"package.json"}},
+		{"php", "composer", []string{"composer.json", "composer.lock"}},
+		{"python", "pip", []string{"requirements.txt"}},
+		{"python", "uv", []string{"uv.lock", "requirements.txt"}},
+		{"python", "poetry", []string{"poetry.lock"}},
+		{"python", "", []string{"Pipfile.lock", "requirements.txt"}},
+	} {
+		folder := t.TempDir()
+		for _, name := range test.files {
+			if err := os.WriteFile(filepath.Join(folder, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dir, err := os.OpenRoot(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dir.Close()
+		if got := managerOf(dir, test.stack); got != test.want {
+			t.Errorf("%s %v: %q", test.stack, test.files, got)
+		}
+	}
+}

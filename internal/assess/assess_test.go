@@ -608,3 +608,14 @@ func TestServerScore(t *testing.T) {
 		}
 	}
 }
+
+// The text for the owner must be about the urgent problem, not about any.
+func TestImpactOfTheWorst(t *testing.T) {
+	bad, mild := vuln("1", critical, "1.0.1"), vuln("2", func(v *feeds.Vulnerability) { v.Severity = "low" }, "1.0.1")
+	bad.CWEs, bad.Summary = []string{"CWE-78"}, "runs commands"
+	mild.CWEs, mild.Summary = []string{"CWE-400"}, "slow"
+	report := check(t, &fakeData{vulns: map[string][]feeds.Vulnerability{"p@1.0.0": {mild, bad}}}, open(project(npm("1.0.0"))))
+	if f := report.Findings[0]; !slices.Equal(f.CWEs, []string{"CWE-78"}) || f.Summary != "runs commands" {
+		t.Errorf("%v %q", f.CWEs, f.Summary)
+	}
+}

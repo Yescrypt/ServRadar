@@ -62,7 +62,7 @@ var eolPackages = []struct {
 var eolVariables = []struct{ variable, product string }{
 	{"NODE_VERSION", "nodejs"}, {"PHP_VERSION", "php"}, {"PYTHON_VERSION", "python"},
 	{"PG_VERSION", "postgresql"}, {"PG_MAJOR", "postgresql"},
-	{"MYSQL_VERSION", "mysql"}, {"REDIS_VERSION", "redis"},
+	{"MYSQL_VERSION", "mysql"}, {"MARIADB_VERSION", "mariadb"}, {"REDIS_VERSION", "redis"},
 }
 
 // eolFrameworks are the products that are packages of a project.

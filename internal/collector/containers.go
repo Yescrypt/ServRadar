@@ -206,7 +206,7 @@ func (v *dockerVersions) UnmarshalJSON(data []byte) error {
 		name, value, _ := strings.Cut(entry, "=")
 		switch name {
 		case "NODE_VERSION", "PHP_VERSION", "PYTHON_VERSION", "NGINX_VERSION",
-			"PG_VERSION", "PG_MAJOR", "MYSQL_VERSION", "REDIS_VERSION":
+			"PG_VERSION", "PG_MAJOR", "MYSQL_VERSION", "MARIADB_VERSION", "REDIS_VERSION":
 			(*v)[name] = model.CleanName(value)
 		}
 	}

@@ -252,7 +252,8 @@ func makeFinding(project model.Project, name string, plans []*plan) model.Findin
 	f := model.Finding{
 		Fingerprint: model.Fingerprint(model.KindPackage, project.ID, name),
 		Kind:        model.KindPackage, ProjectID: project.ID, Subject: name,
-		ProjectName: project.Name, Path: project.Path, OnlyRunning: project.OnlyRunning, Fixes: []model.Fix{},
+		ProjectName: project.Name, Path: project.Path, OnlyRunning: project.OnlyRunning,
+		Stack: project.Stack, Manager: project.Manager, Fixes: []model.Fix{},
 	}
 	if project.ContainerID != "" {
 		f.Container = project.Name
@@ -268,6 +269,7 @@ func makeFinding(project model.Project, name string, plans []*plan) model.Findin
 			for _, reason := range p.reasons {
 				reasons[reason] = true
 			}
+			f.CWEs, f.Summary = append(f.CWEs, p.cwes...), cmp.Or(f.Summary, p.summary)
 		}
 		for _, v := range p.vulns {
 			ids = append(ids, v.ID)
@@ -288,6 +290,8 @@ func makeFinding(project model.Project, name string, plans []*plan) model.Findin
 	if project.Source == model.SourceLock {
 		reasons[ReasonLockOnly] = true
 	}
+	slices.Sort(f.CWEs)
+	f.CWEs = slices.Compact(f.CWEs)
 	slices.Sort(ids)
 	f.VulnIDs = slices.Compact(ids)
 	f.Current, f.Target = strings.Join(current, ", "), strings.Join(targets, ", ")

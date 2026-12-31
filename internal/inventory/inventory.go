@@ -16,6 +16,7 @@ import (
 // Found is what one technology of a project folder uses.
 type Found struct {
 	Stack      string // "node", "php", "python"
+	Manager    string // see model.Project
 	Source     string // model.SourceInstalled, SourceLock or SourceNone
 	Packages   []model.Package
 	ManifestAt time.Time // change time of the file that was used
@@ -36,7 +37,11 @@ type reader func(ctx context.Context, dir *os.Root) *Found
 // Read returns one entry for every technology found in the folder itself.
 // Folders below it are not searched for other projects.
 func Read(ctx context.Context, dir *os.Root) []Found {
-	return readAll(ctx, dir, map[string]reader{"node": readNode, "php": readPHP, "python": readPython})
+	all := readAll(ctx, dir, map[string]reader{"node": readNode, "php": readPHP, "python": readPython})
+	for i := range all {
+		all[i].Manager = managerOf(dir, all[i].Stack)
+	}
+	return all
 }
 
 func readAll(ctx context.Context, dir *os.Root, readers map[string]reader) []Found {
@@ -47,6 +52,33 @@ func readAll(ctx context.Context, dir *os.Root, readers map[string]reader) []Fou
 		}
 	}
 	return all
+}
+
+// managerOf tells which program updates the packages. Two lock files of
+// different programs give no answer: the wrong command would break the project.
+func managerOf(dir *os.Root, stack string) string {
+	files := map[string][][2]string{
+		"node":   {{"package-lock.json", "npm"}, {"npm-shrinkwrap.json", "npm"}, {"yarn.lock", "yarn"}, {"pnpm-lock.yaml", "pnpm"}},
+		"php":    {{"composer.json", "composer"}, {"composer.lock", "composer"}},
+		"python": {{"poetry.lock", "poetry"}, {"uv.lock", "uv"}, {"Pipfile.lock", "pipenv"}},
+	}
+	manager := ""
+	for _, known := range files[stack] {
+		if !exists(dir, known[0]) || known[1] == manager {
+			continue
+		}
+		if manager != "" {
+			return ""
+		}
+		manager = known[1]
+	}
+	switch {
+	case manager == "pipenv": // no command for it in this version
+		return ""
+	case manager == "" && stack == "python" && exists(dir, "requirements.txt"):
+		return "pip"
+	}
+	return manager
 }
 
 // readSafely keeps a file that breaks one reader from stopping the scan.

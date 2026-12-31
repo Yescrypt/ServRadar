@@ -34,6 +34,8 @@ type plan struct {
 	vulns     []feeds.Vulnerability
 	severity  model.Severity
 	reasons   []string
+	cwes      []string // of the vulnerabilities that gave the severity
+	summary   string
 
 	known   []feeds.Vulnerability    // vulns, and those of the versions that were tried
 	parsed  map[string][]parsedRange // of known, by ID

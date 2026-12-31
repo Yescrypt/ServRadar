@@ -40,6 +40,7 @@ type Project struct {
 	Path        string    `json:"path"`         // full path, inside the container when there is one
 	ContainerID string    `json:"container_id"` // empty when not in Docker
 	Stack       string    `json:"stack"`        // "node", "php", "python"
+	Manager     string    `json:"manager"`      // "npm", "pnpm", "yarn", "composer", "pip", "poetry", "uv", or "" when not clear
 	Source      string    `json:"source"`
 	Packages    []Package `json:"packages"`
 	Running     string    `json:"running"`     // "yes", "no", "unknown"
@@ -116,6 +117,12 @@ type Finding struct {
 	Container   string `json:"container"`    // name, empty for the host
 	Path        string `json:"path"`         // empty when it cannot be shown
 	OnlyRunning bool   `json:"only_running"` // see Project
+	Stack       string `json:"stack"`        // see Project
+	Manager     string `json:"manager"`      // see Project
+	// What the most urgent vulnerabilities are about. Summary is the English
+	// text of the database, for when no CWE is known.
+	CWEs    []string `json:"cwes,omitempty"`
+	Summary string   `json:"summary,omitempty"`
 	// Fixes has one entry for every version in Current.
 	Fixes []Fix `json:"fixes"`
 }

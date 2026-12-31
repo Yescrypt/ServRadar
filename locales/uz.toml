@@ -136,6 +136,7 @@ advice_eol = "   {target} versiyasiga o'ting. Avval zaxira nusxa oling va nima o
 note_os_off = "  - Tizim yangilanishlarini tekshirish sozlamada o'chirilgan."
 note_eol_off = "  - Muddati tugagan versiyalarni tekshirish sozlamada o'chirilgan."
 note_ports_off = "  - Ochiq portlarni tekshirish sozlamada o'chirilgan."
+note_port_inside = "  - {service} ichki manzilda ishlayapti, port {port}. Provayder bu serverga tashqi manzil bergan bo'lsa, boshqa kompyuterdan tekshiring: nc -vz SERVER_IP {port}"
 note_ssh_off = "  - SSH tekshiruvi sozlamada o'chirilgan."
 note_secret_files_off = "  - Maxfiy fayllar tekshiruvi sozlamada o'chirilgan."
 note_ssh_unknown = "  - SSH sozlamalarini o'qib bo'lmadi."
