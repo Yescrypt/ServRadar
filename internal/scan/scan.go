@@ -54,15 +54,45 @@ type Result struct {
 
 // Run checks everything that is switched on and saves the findings.
 func Run(ctx context.Context, in Input) (*Result, error) {
+	seen, err := look(ctx, in, "")
+	if err != nil {
+		return nil, err
+	}
+	if in.Config.Checks == (config.Checks{}) {
+		return seen.result, nil
+	}
+	if err := in.Saved.SyncFindings(ctx, in.Now, seen.result.Findings, seen.covers); err != nil {
+		return nil, err
+	}
+	if err := in.Saved.PruneFeeds(ctx, in.Now.Add(-keepFeeds)); err != nil {
+		return nil, err
+	}
+	return seen.result, seen.result.rate(ctx, in.Saved)
+}
+
+// sight is what one look at the server gives, before anything is saved.
+type sight struct {
+	result *Result
+	server assess.Server
+	covers func(model.Finding) bool
+}
+
+// look runs the checks. With a project ID all other projects are left out.
+func look(ctx context.Context, in Input, projectID string) (*sight, error) {
 	result := &Result{At: in.Now, Findings: []model.Finding{}, Notes: offNotes(in.Config.Checks),
 		Ignored: []string{}, Unchecked: []model.Unchecked{}, Warnings: []string{}}
+	seen := &sight{result: result, covers: func(model.Finding) bool { return false }}
 	if in.Config.Checks == (config.Checks{}) {
-		return result, nil
+		return seen, nil
 	}
 	server, warnings, projectsErr := readServer(ctx, in.Socket)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	if projectID != "" {
+		server.Projects = slices.DeleteFunc(server.Projects, func(p model.Project) bool { return p.ID != projectID })
+	}
+	seen.server = server
 	result.Projects, result.Unchecked, result.Warnings = len(server.Projects), server.Unchecked, warnings
 	result.CollectorErr = projectsErr
 
@@ -80,15 +110,16 @@ func Run(ctx context.Context, in Input) (*Result, error) {
 		return nil, err
 	}
 	result.add(report.Findings, report.Notes)
+	seen.covers = func(f model.Finding) bool { return packages(f) && !runsOldCode(server, f) || report.Covers(f) }
+	return seen, nil
+}
 
-	covers := func(f model.Finding) bool { return packages(f) || report.Covers(f) }
-	if err := in.Saved.SyncFindings(ctx, in.Now, result.Findings, covers); err != nil {
-		return nil, err
-	}
-	if err := in.Saved.PruneFeeds(ctx, in.Now.Add(-keepFeeds)); err != nil {
-		return nil, err
-	}
-	return result, result.rate(ctx, in.Saved)
+// runsOldCode: the new package is on the disk, but the program was started
+// before that, so the old one still works in memory.
+func runsOldCode(server assess.Server, f model.Finding) bool {
+	return slices.ContainsFunc(server.Projects, func(p model.Project) bool {
+		return p.ID == f.ProjectID && p.Running == "yes" && !p.StartedAt.IsZero() && p.StartedAt.Before(p.ManifestAt)
+	})
 }
 
 // serverChecks are the ones that the owner did not switch off.
