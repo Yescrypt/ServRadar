@@ -1,0 +1,1264 @@
+{
+ "info": {
+  "name": "Django",
+  "version": "4.2.16",
+  "yanked": false
+ },
+ "last_serial": 44478314,
+ "urls": [
+  {
+   "comment_text": "",
+   "core-metadata": {
+    "sha256": "7a23e32bcfa43b280bc67f2276deac106c8d92b2149c4aecfa7e6dfbbe37625e"
+   },
+   "digests": {
+    "blake2b_256": "942c6b6c7e493d5ea789416918658ebfa16be7a64c77610307497ed09a93c8c4",
+    "md5": "3addd852809445c1f4541bed114025bb",
+    "sha256": "1ddc333a16fc139fd253035a1606bb24261951bbc3a6ca256717fa06cc41a898"
+   },
+   "downloads": -1,
+   "filename": "Django-4.2.16-py3-none-any.whl",
+   "has_sig": false,
+   "md5_digest": "3addd852809445c1f4541bed114025bb",
+   "packagetype": "bdist_wheel",
+   "python_version": "py3",
+   "requires_python": ">=3.8",
+   "size": 7992936,
+   "upload_time": "2024-09-03T14:01:55",
+   "upload_time_iso_8601": "2024-09-03T14:01:55.363767Z",
+   "url": "https://files.pythonhosted.org/packages/94/2c/6b6c7e493d5ea789416918658ebfa16be7a64c77610307497ed09a93c8c4/Django-4.2.16-py3-none-any.whl",
+   "yanked": false,
+   "yanked_reason": null
+  },
+  {
+   "comment_text": "",
+   "core-metadata": false,
+   "digests": {
+    "blake2b_256": "65d8a607ee443b54a4db4ad28902328b906ae6218aa556fb9b3ac45c0bcb313d",
+    "md5": "290c4b542590d86c700a04652d7cf1b7",
+    "sha256": "6f1616c2786c408ce86ab7e10f792b8f15742f7b7b7460243929cb371e7f1dad"
+   },
+   "downloads": -1,
+   "filename": "Django-4.2.16.tar.gz",
+   "has_sig": false,
+   "md5_digest": "290c4b542590d86c700a04652d7cf1b7",
+   "packagetype": "sdist",
+   "python_version": "source",
+   "requires_python": ">=3.8",
+   "size": 10436023,
+   "upload_time": "2024-09-03T14:02:02",
+   "upload_time_iso_8601": "2024-09-03T14:02:02.046515Z",
+   "url": "https://files.pythonhosted.org/packages/65/d8/a607ee443b54a4db4ad28902328b906ae6218aa556fb9b3ac45c0bcb313d/Django-4.2.16.tar.gz",
+   "yanked": false,
+   "yanked_reason": null
+  }
+ ],
+ "vulnerabilities": [
+  {
+   "aliases": [
+    "BIT-django-2025-26699",
+    "CVE-2025-26699",
+    "GHSA-p3fp-8748-vqfq"
+   ],
+   "details": "An issue was discovered in Django 5.1 before 5.1.7, 5.0 before 5.0.13, and 4.2 before 4.2.20. The django.utils.text.wrap() method and wordwrap template filter are subject to a potential denial-of-service attack when used with very long strings.",
+   "fixed_in": [
+    "5.1.7",
+    "5.0.13",
+    "4.2.20"
+   ],
+   "id": "PYSEC-2025-13",
+   "link": "https://osv.dev/vulnerability/PYSEC-2025-13",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-32873",
+    "CVE-2025-32873",
+    "GHSA-8j24-cjrq-gr2m"
+   ],
+   "details": "An issue was discovered in Django 4.2 before 4.2.21, 5.1 before 5.1.9, and 5.2 before 5.2.1. The django.utils.html.strip_tags() function is vulnerable to a potential denial-of-service (slow performance) when processing inputs containing large sequences of incomplete HTML tags. The template filter striptags is also vulnerable, because it is built on top of strip_tags().",
+   "fixed_in": [
+    "4.2.21",
+    "5.1.9",
+    "5.2.1"
+   ],
+   "id": "PYSEC-2025-37",
+   "link": "https://osv.dev/vulnerability/PYSEC-2025-37",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-32873",
+    "CVE-2025-32873",
+    "PYSEC-2025-37"
+   ],
+   "details": "An issue was discovered in Django 4.2 before 4.2.21, 5.1 before 5.1.9, and 5.2 before 5.2.1. The django.utils.html.strip_tags() function is vulnerable to a potential denial-of-service (slow performance) when processing inputs containing large sequences of incomplete HTML tags. The template filter striptags is also vulnerable, because it is built on top of strip_tags().",
+   "fixed_in": [
+    "4.2.21",
+    "5.1.9",
+    "5.2.1"
+   ],
+   "id": "GHSA-8j24-cjrq-gr2m",
+   "link": "https://osv.dev/vulnerability/GHSA-8j24-cjrq-gr2m",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2024-53907",
+    "CVE-2024-53907",
+    "PYSEC-2024-156"
+   ],
+   "details": "An issue was discovered in Django 5.1 before 5.1.4, 5.0 before 5.0.10, and 4.2 before 4.2.17. The strip_tags() method and striptags template filter are subject to a potential denial-of-service attack via certain inputs containing large sequences of nested incomplete HTML entities.",
+   "fixed_in": [
+    "5.1.4",
+    "4.2.17",
+    "5.0.10",
+    "5.1.4",
+    "5.0.10",
+    "4.2.17"
+   ],
+   "id": "GHSA-8498-2h75-472j",
+   "link": "https://osv.dev/vulnerability/GHSA-8498-2h75-472j",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2024-53908",
+    "CVE-2024-53908",
+    "PYSEC-2024-157"
+   ],
+   "details": "An issue was discovered in Django 5.1 before 5.1.4, 5.0 before 5.0.10, and 4.2 before 4.2.17. Direct usage of the django.db.models.fields.json.HasKey lookup, when an Oracle database is used, is subject to SQL injection if untrusted data is used as an lhs value. (Applications that use the jsonfield.has_key lookup via __ are unaffected.)",
+   "fixed_in": [
+    "5.0.10",
+    "5.1.4",
+    "4.2.17",
+    "5.1.4",
+    "5.0.10",
+    "4.2.17"
+   ],
+   "id": "GHSA-m9g8-fxxm-xg86",
+   "link": "https://osv.dev/vulnerability/GHSA-m9g8-fxxm-xg86",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2024-53908",
+    "CVE-2024-53908",
+    "GHSA-m9g8-fxxm-xg86"
+   ],
+   "details": "An issue was discovered in Django 5.1 before 5.1.4, 5.0 before 5.0.10, and 4.2 before 4.2.17. Direct usage of the django.db.models.fields.json.HasKey lookup, when an Oracle database is used, is subject to SQL injection if untrusted data is used as an lhs value. (Applications that use the jsonfield.has_key lookup via __ are unaffected.)",
+   "fixed_in": [
+    "5.1.4",
+    "5.0.10",
+    "4.2.17"
+   ],
+   "id": "PYSEC-2024-157",
+   "link": "https://osv.dev/vulnerability/PYSEC-2024-157",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2024-53907",
+    "CVE-2024-53907",
+    "GHSA-8498-2h75-472j"
+   ],
+   "details": "An issue was discovered in Django 5.1 before 5.1.4, 5.0 before 5.0.10, and 4.2 before 4.2.17. The strip_tags() method and striptags template filter are subject to a potential denial-of-service attack via certain inputs containing large sequences of nested incomplete HTML entities.",
+   "fixed_in": [
+    "5.1.4",
+    "5.0.10",
+    "4.2.17"
+   ],
+   "id": "PYSEC-2024-156",
+   "link": "https://osv.dev/vulnerability/PYSEC-2024-156",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2024-56374",
+    "CVE-2024-56374",
+    "GHSA-qcgg-j2x8-h9g8"
+   ],
+   "details": "An issue was discovered in Django 5.1 before 5.1.5, 5.0 before 5.0.11, and 4.2 before 4.2.18. Lack of upper-bound limit enforcement in strings passed when performing IPv6 validation could lead to a potential denial-of-service attack. The undocumented and private functions clean_ipv6_address and is_valid_ipv6_address are vulnerable, as is the django.forms.GenericIPAddressField form field. (The django.db.models.GenericIPAddressField model field is not affected.)",
+   "fixed_in": [
+    "5.1.5",
+    "5.0.11",
+    "4.2.18"
+   ],
+   "id": "PYSEC-2025-1",
+   "link": "https://osv.dev/vulnerability/PYSEC-2025-1",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2024-56374",
+    "CVE-2024-56374",
+    "PYSEC-2025-1"
+   ],
+   "details": "An issue was discovered in Django 5.1 before 5.1.5, 5.0 before 5.0.11, and 4.2 before 4.2.18. Lack of upper-bound limit enforcement in strings passed when performing IPv6 validation could lead to a potential denial-of-service attack. The undocumented and private functions `clean_ipv6_address` and `is_valid_ipv6_address` are vulnerable, as is the `django.forms.GenericIPAddressField` form field. (The django.db.models.GenericIPAddressField model field is not affected.)",
+   "fixed_in": [
+    "5.1.5",
+    "5.0.11",
+    "4.2.18",
+    "5.1.5",
+    "5.0.11",
+    "4.2.18"
+   ],
+   "id": "GHSA-qcgg-j2x8-h9g8",
+   "link": "https://osv.dev/vulnerability/GHSA-qcgg-j2x8-h9g8",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-26699",
+    "CVE-2025-26699",
+    "PYSEC-2025-13"
+   ],
+   "details": "An issue was discovered in Django 5.1 before 5.1.7, 5.0 before 5.0.13, and 4.2 before 4.2.20. The django.utils.text.wrap() method and wordwrap template filter are subject to a potential denial-of-service attack when used with very long strings.",
+   "fixed_in": [
+    "4.2.20",
+    "5.0.13",
+    "5.1.7"
+   ],
+   "id": "GHSA-p3fp-8748-vqfq",
+   "link": "https://osv.dev/vulnerability/GHSA-p3fp-8748-vqfq",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-48432",
+    "CVE-2025-48432",
+    "GHSA-7xr5-9hcq-chf9"
+   ],
+   "details": "An issue was discovered in Django 5.2 before 5.2.2, 5.1 before 5.1.10, and 4.2 before 4.2.22. Internal HTTP response logging does not escape request.path, which allows remote attackers to potentially manipulate log output via crafted URLs. This may lead to log injection or forgery when logs are viewed in terminals or processed by external systems.",
+   "fixed_in": [
+    "5.2.2",
+    "5.1.10",
+    "4.2.22"
+   ],
+   "id": "PYSEC-2025-47",
+   "link": "https://osv.dev/vulnerability/PYSEC-2025-47",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-48432",
+    "CVE-2025-48432",
+    "PYSEC-2025-47"
+   ],
+   "details": "An issue was discovered in Django 5.2 before 5.2.2, 5.1 before 5.1.10, and 4.2 before 4.2.22. Internal HTTP response logging does not escape request.path, which allows remote attackers to potentially manipulate log output via crafted URLs. This may lead to log injection or forgery when logs are viewed in terminals or processed by external systems.",
+   "fixed_in": [
+    "5.2.2",
+    "5.1.10",
+    "4.2.22"
+   ],
+   "id": "GHSA-7xr5-9hcq-chf9",
+   "link": "https://osv.dev/vulnerability/GHSA-7xr5-9hcq-chf9",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-57833",
+    "CVE-2025-57833",
+    "PYSEC-2025-105"
+   ],
+   "details": "An issue was discovered in Django 4.2 before 4.2.24, 5.1 before 5.1.12, and 5.2 before 5.2.6. FilteredRelation is subject to SQL injection in column aliases, using a suitably crafted dictionary, with dictionary expansion, as the **kwargs passed QuerySet.annotate() or QuerySet.alias().",
+   "fixed_in": [
+    "4.2.24",
+    "5.1.12",
+    "5.2.6"
+   ],
+   "id": "GHSA-6w2r-r2m5-xq5w",
+   "link": "https://osv.dev/vulnerability/GHSA-6w2r-r2m5-xq5w",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-59681",
+    "CVE-2025-59681",
+    "PYSEC-2025-106"
+   ],
+   "details": "An issue was discovered in Django 4.2 before 4.2.25, 5.1 before 5.1.13, and 5.2 before 5.2.7. QuerySet.annotate(), QuerySet.alias(), QuerySet.aggregate(), and QuerySet.extra() are subject to SQL injection in column aliases, when using a suitably crafted dictionary, with dictionary expansion, as the **kwargs passed to these methods (on MySQL and MariaDB).",
+   "fixed_in": [
+    "4.2.25",
+    "5.1.13",
+    "5.2.7"
+   ],
+   "id": "GHSA-hpr9-3m2g-3j9p",
+   "link": "https://osv.dev/vulnerability/GHSA-hpr9-3m2g-3j9p",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-59682",
+    "CVE-2025-59682",
+    "PYSEC-2026-1296"
+   ],
+   "details": "An issue was discovered in Django 4.2 before 4.2.25, 5.1 before 5.1.13, and 5.2 before 5.2.7. The django.utils.archive.extract() function, used by the \"startapp --template\" and \"startproject --template\" commands, allows partial directory traversal via an archive with file paths sharing a common prefix with the target directory.",
+   "fixed_in": [
+    "4.2.25",
+    "5.1.13",
+    "5.2.7"
+   ],
+   "id": "GHSA-q95w-c7qg-hrff",
+   "link": "https://osv.dev/vulnerability/GHSA-q95w-c7qg-hrff",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-64458",
+    "CVE-2025-64458",
+    "PYSEC-2025-107"
+   ],
+   "details": "An issue was discovered in 5.1 before 5.1.14, 4.2 before 4.2.26, and 5.2 before 5.2.8.\nNFKC normalization in Python is slow on Windows. As a consequence, `django.http.HttpResponseRedirect`, `django.http.HttpResponsePermanentRedirect`, and the shortcut `django.shortcuts.redirect`  were subject to a potential  denial-of-service attack via certain inputs with a very large number of Unicode characters.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Seokchan Yoon for reporting this issue.",
+   "fixed_in": [
+    "5.2.8",
+    "5.1.14",
+    "4.2.26"
+   ],
+   "id": "GHSA-qw25-v68c-qjf3",
+   "link": "https://osv.dev/vulnerability/GHSA-qw25-v68c-qjf3",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-64459",
+    "CVE-2025-64459",
+    "PYSEC-2025-108"
+   ],
+   "details": "An issue was discovered in 5.1 before 5.1.14, 4.2 before 4.2.26, and 5.2 before 5.2.8.\nThe methods `QuerySet.filter()`, `QuerySet.exclude()`, and `QuerySet.get()`, and the class `Q()`, are subject to SQL injection when using a suitably crafted dictionary, with dictionary expansion, as the `_connector` argument.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank cyberstan for reporting this issue.",
+   "fixed_in": [
+    "5.2.8",
+    "5.1.14",
+    "4.2.26"
+   ],
+   "id": "GHSA-frmv-pr5f-9mcr",
+   "link": "https://osv.dev/vulnerability/GHSA-frmv-pr5f-9mcr",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-13372",
+    "CVE-2025-13372",
+    "PYSEC-2025-104"
+   ],
+   "details": "An issue was discovered in 5.2 before 5.2.9, 5.1 before 5.1.15, and 4.2 before 4.2.27.\n`FilteredRelation` is subject to SQL injection in column aliases, using a suitably crafted dictionary, with dictionary expansion, as the `**kwargs` passed to `QuerySet.annotate()` or `QuerySet.alias()` on PostgreSQL.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Stackered for reporting this issue.",
+   "fixed_in": [
+    "5.2.9",
+    "5.1.15",
+    "4.2.27"
+   ],
+   "id": "GHSA-rqw2-ghq9-44m7",
+   "link": "https://osv.dev/vulnerability/GHSA-rqw2-ghq9-44m7",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-64460",
+    "CVE-2025-64460",
+    "PYSEC-2025-109"
+   ],
+   "details": "An issue was discovered in 5.2 before 5.2.9, 5.1 before 5.1.15, and 4.2 before 4.2.27.\nAlgorithmic complexity in `django.core.serializers.xml_serializer.getInnerText()` allows a remote attacker to cause a potential denial-of-service attack triggering CPU and memory exhaustion via specially crafted XML input processed by the XML `Deserializer`.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Seokchan Yoon for reporting this issue.",
+   "fixed_in": [
+    "5.2.9",
+    "5.1.15",
+    "4.2.27"
+   ],
+   "id": "GHSA-vrcr-9hj9-jcg6",
+   "link": "https://osv.dev/vulnerability/GHSA-vrcr-9hj9-jcg6",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-13473",
+    "CVE-2025-13473",
+    "PYSEC-2026-42"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\n\nThe `django.contrib.auth.handlers.modwsgi.check_password()` function for authentication via `mod_wsgi` allows remote attackers to enumerate users via a timing attack. Earlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\n\nDjango would like to thank Stackered for reporting this issue.",
+   "fixed_in": [
+    "6.0.2",
+    "5.2.11",
+    "4.2.28"
+   ],
+   "id": "GHSA-2mcm-79hx-8fxw",
+   "link": "https://osv.dev/vulnerability/GHSA-2mcm-79hx-8fxw",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-1207",
+    "CVE-2026-1207",
+    "PYSEC-2026-44"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\n\nRaster lookups on ``RasterField`` (only implemented on PostGIS) allows remote attackers to inject SQL via the band index parameter. Earlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\n\nDjango would like to thank Tarek Nakkouch for reporting this issue.",
+   "fixed_in": [
+    "6.0.2",
+    "5.2.11",
+    "4.2.28"
+   ],
+   "id": "GHSA-mwm9-4648-f68q",
+   "link": "https://osv.dev/vulnerability/GHSA-mwm9-4648-f68q",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-1312",
+    "CVE-2026-1312",
+    "PYSEC-2026-47"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\n\n`.QuerySet.order_by()` is subject to SQL injection in column aliases containing periods when the same alias is, using a suitably crafted dictionary, with dictionary expansion, used in `FilteredRelation`. Earlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\n\nDjango would like to thank Solomon Kebede for reporting this issue.",
+   "fixed_in": [
+    "6.0.2",
+    "5.2.11",
+    "4.2.28"
+   ],
+   "id": "GHSA-6426-9fv3-65x8",
+   "link": "https://osv.dev/vulnerability/GHSA-6426-9fv3-65x8",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-1287",
+    "CVE-2026-1287",
+    "PYSEC-2026-46"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\n\n`FilteredRelation` is subject to SQL injection in column aliases via control characters, using a suitably crafted dictionary, with dictionary expansion, as the `**kwargs` passed to `QuerySet` methods `annotate()`, `aggregate()`, `extra()`, `values()`, `values_list()`, and `alias()`. Earlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\n\nDjango would like to thank Solomon Kebede for reporting this issue.",
+   "fixed_in": [
+    "6.0.2",
+    "5.2.11",
+    "4.2.28"
+   ],
+   "id": "GHSA-gvg8-93h5-g6qq",
+   "link": "https://osv.dev/vulnerability/GHSA-gvg8-93h5-g6qq",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-1285",
+    "CVE-2026-1285",
+    "PYSEC-2026-45"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\n\n`django.utils.text.Truncator.chars()` and `Truncator.words()` methods (with `html=True`) and the `truncatechars_html` and `truncatewords_html` template filters allow a remote attacker to cause a potential denial-of-service via crafted inputs containing a large number of unmatched HTML end tags. Earlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\n\nDjango would like to thank Seokchan Yoon for reporting this issue.",
+   "fixed_in": [
+    "6.0.2",
+    "5.2.11",
+    "4.2.28"
+   ],
+   "id": "GHSA-4rrr-2h4v-f3j9",
+   "link": "https://osv.dev/vulnerability/GHSA-4rrr-2h4v-f3j9",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-14550",
+    "CVE-2025-14550",
+    "PYSEC-2026-43"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\n\n`ASGIRequest` allows a remote attacker to cause a potential denial-of-service via a crafted request with multiple duplicate headers.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\n\nDjango would like to thank Jiyong Yang for reporting this issue.",
+   "fixed_in": [
+    "6.0.2",
+    "5.2.11",
+    "4.2.28"
+   ],
+   "id": "GHSA-33mw-q7rj-mjwj",
+   "link": "https://osv.dev/vulnerability/GHSA-33mw-q7rj-mjwj",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-25674",
+    "CVE-2026-25674",
+    "PYSEC-2026-2449"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.3, 5.2 before 5.2.12, and 4.2 before 4.2.29.\n\nRace condition in file-system storage and file-based cache backends in Django allows an attacker to cause file system objects to be created with incorrect permissions via concurrent requests, where one thread's temporary `umask` change affects other threads in multi-threaded environments.\n\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Tarek Nakkouch for reporting this issue.",
+   "fixed_in": [
+    "6.0.3",
+    "5.2.12",
+    "4.2.29"
+   ],
+   "id": "GHSA-mjgh-79qc-68w3",
+   "link": "https://osv.dev/vulnerability/GHSA-mjgh-79qc-68w3",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-25673",
+    "CVE-2026-25673",
+    "PYSEC-2026-2448"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.3, 5.2 before 5.2.12, and 4.2 before 4.2.29.\n\n`URLField.to_python()` in Django calls `urllib.parse.urlsplit()`, which performs NFKC normalization on Windows that is disproportionately slow for certain Unicode characters, allowing a remote attacker to cause denial of service via large URL inputs containing these characters.\n\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Seokchan Yoon for reporting this issue.",
+   "fixed_in": [
+    "6.0.3",
+    "5.2.12",
+    "4.2.29"
+   ],
+   "id": "GHSA-8p8v-wh79-9r56",
+   "link": "https://osv.dev/vulnerability/GHSA-8p8v-wh79-9r56",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-33033",
+    "CVE-2026-33033",
+    "PYSEC-2026-48"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.4, 5.2 before 5.2.13, and 4.2 before 4.2.30. `MultiPartParser` allows remote attackers to degrade performance by submitting multipart uploads with `Content-Transfer-Encoding: base64` including excessive whitespace.\n\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Seokchan Yoon for reporting this issue.",
+   "fixed_in": [
+    "6.0.4",
+    "5.2.13",
+    "4.2.30"
+   ],
+   "id": "GHSA-5mf9-h53q-7mhq",
+   "link": "https://osv.dev/vulnerability/GHSA-5mf9-h53q-7mhq",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-33034",
+    "CVE-2026-33034",
+    "PYSEC-2026-49"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.4, 5.2 before 5.2.13, and 4.2 before 4.2.30. ASGI requests with a missing or understated `Content-Length` header could bypass the `DATA_UPLOAD_MAX_MEMORY_SIZE` limit when reading `HttpRequest.body`, allowing remote attackers to load an unbounded request body into memory.\n\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Superior for reporting this issue.",
+   "fixed_in": [
+    "6.0.4",
+    "5.2.13",
+    "4.2.30"
+   ],
+   "id": "GHSA-933h-hp56-hf7m",
+   "link": "https://osv.dev/vulnerability/GHSA-933h-hp56-hf7m",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-4292",
+    "CVE-2026-4292",
+    "PYSEC-2026-53"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.4, 5.2 before 5.2.13, and 4.2 before 4.2.30. Admin changelist forms using `ModelAdmin.list_editable` incorrectly allowed new instances to be created via forged `POST` data.\n\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Cantina for reporting this issue.",
+   "fixed_in": [
+    "6.0.4",
+    "5.2.13",
+    "4.2.30"
+   ],
+   "id": "GHSA-mmwr-2jhp-mc7j",
+   "link": "https://osv.dev/vulnerability/GHSA-mmwr-2jhp-mc7j",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-4277",
+    "CVE-2026-4277",
+    "PYSEC-2026-52"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.4, 5.2 before 5.2.13, and 4.2 before 4.2.30. Add permissions on inline model instances were not validated on submission of forged `POST` data in `GenericInlineModelAdmin`.\n\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank N05ec@LZU-DSLab for reporting this issue.",
+   "fixed_in": [
+    "6.0.4",
+    "5.2.13",
+    "4.2.30"
+   ],
+   "id": "GHSA-pwjp-ccjc-ghwg",
+   "link": "https://osv.dev/vulnerability/GHSA-pwjp-ccjc-ghwg",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-3902",
+    "CVE-2026-3902",
+    "PYSEC-2026-51"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.4, 5.2 before 5.2.13, and 4.2 before 4.2.30. `ASGIRequest` allows a remote attacker to spoof headers by exploiting an ambiguous mapping of two header variants (with hyphens or with underscores) to a single version with underscores.\n\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Tarek Nakkouch for reporting this issue.",
+   "fixed_in": [
+    "6.0.4",
+    "5.2.13",
+    "4.2.30"
+   ],
+   "id": "GHSA-mvfq-ggxm-9mc5",
+   "link": "https://osv.dev/vulnerability/GHSA-mvfq-ggxm-9mc5",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-14550",
+    "CVE-2025-14550",
+    "GHSA-33mw-q7rj-mjwj"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\n`ASGIRequest` allows a remote attacker to cause a potential denial-of-service via a crafted request with multiple duplicate headers.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Jiyong Yang for reporting this issue.",
+   "fixed_in": [
+    "4.2.28",
+    "5.2.11",
+    "6.0.2"
+   ],
+   "id": "PYSEC-2026-43",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-43",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-13473",
+    "CVE-2025-13473",
+    "GHSA-2mcm-79hx-8fxw"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\nThe `django.contrib.auth.handlers.modwsgi.check_password()` function for authentication via `mod_wsgi` allows remote attackers to enumerate users via a timing attack.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Stackered for reporting this issue.",
+   "fixed_in": [
+    "4.2.28",
+    "5.2.11",
+    "6.0.2"
+   ],
+   "id": "PYSEC-2026-42",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-42",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-64458",
+    "CVE-2025-64458",
+    "GHSA-qw25-v68c-qjf3"
+   ],
+   "details": "An issue was discovered in 5.1 before 5.1.14, 4.2 before 4.2.26, and 5.2 before 5.2.8.\nNFKC normalization in Python is slow on Windows. As a consequence, `django.http.HttpResponseRedirect`, `django.http.HttpResponsePermanentRedirect`, and the shortcut `django.shortcuts.redirect`  were subject to a potential  denial-of-service attack via certain inputs with a very large number of Unicode characters.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Seokchan Yoon for reporting this issue.",
+   "fixed_in": [
+    "4.2.26",
+    "5.1.14",
+    "5.2.8"
+   ],
+   "id": "PYSEC-2025-107",
+   "link": "https://osv.dev/vulnerability/PYSEC-2025-107",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-64460",
+    "CVE-2025-64460",
+    "GHSA-vrcr-9hj9-jcg6"
+   ],
+   "details": "An issue was discovered in 5.2 before 5.2.9, 5.1 before 5.1.15, and 4.2 before 4.2.27.\nAlgorithmic complexity in `django.core.serializers.xml_serializer.getInnerText()` allows a remote attacker to cause a potential denial-of-service attack triggering CPU and memory exhaustion via specially crafted XML input processed by the XML `Deserializer`.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Seokchan Yoon for reporting this issue.",
+   "fixed_in": [
+    "4.2.27",
+    "5.1.15",
+    "5.2.9"
+   ],
+   "id": "PYSEC-2025-109",
+   "link": "https://osv.dev/vulnerability/PYSEC-2025-109",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-1207",
+    "CVE-2026-1207",
+    "GHSA-mwm9-4648-f68q"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\nRaster lookups on ``RasterField`` (only implemented on PostGIS) allows remote attackers to inject SQL via the band index parameter.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Tarek Nakkouch for reporting this issue.",
+   "fixed_in": [
+    "4.2.28",
+    "5.2.11",
+    "6.0.2"
+   ],
+   "id": "PYSEC-2026-44",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-44",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-59681",
+    "CVE-2025-59681",
+    "GHSA-hpr9-3m2g-3j9p"
+   ],
+   "details": "An issue was discovered in Django 4.2 before 4.2.25, 5.1 before 5.1.13, and 5.2 before 5.2.7. QuerySet.annotate(), QuerySet.alias(), QuerySet.aggregate(), and QuerySet.extra() are subject to SQL injection in column aliases, when using a suitably crafted dictionary, with dictionary expansion, as the **kwargs passed to these methods (on MySQL and MariaDB).",
+   "fixed_in": [
+    "4.2.25",
+    "5.1.13",
+    "5.2.7"
+   ],
+   "id": "PYSEC-2025-106",
+   "link": "https://osv.dev/vulnerability/PYSEC-2025-106",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-64459",
+    "CVE-2025-64459",
+    "GHSA-frmv-pr5f-9mcr"
+   ],
+   "details": "An issue was discovered in 5.1 before 5.1.14, 4.2 before 4.2.26, and 5.2 before 5.2.8.\nThe methods `QuerySet.filter()`, `QuerySet.exclude()`, and `QuerySet.get()`, and the class `Q()`, are subject to SQL injection when using a suitably crafted dictionary, with dictionary expansion, as the `_connector` argument.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank cyberstan for reporting this issue.",
+   "fixed_in": [
+    "4.2.26",
+    "5.1.14",
+    "5.2.8"
+   ],
+   "id": "PYSEC-2025-108",
+   "link": "https://osv.dev/vulnerability/PYSEC-2025-108",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-1287",
+    "CVE-2026-1287",
+    "GHSA-gvg8-93h5-g6qq"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\n`FilteredRelation` is subject to SQL injection in column aliases via control characters, using a suitably crafted dictionary, with dictionary expansion, as the `**kwargs` passed to `QuerySet` methods `annotate()`, `aggregate()`, `extra()`, `values()`, `values_list()`, and `alias()`.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Solomon Kebede for reporting this issue.",
+   "fixed_in": [
+    "4.2.28",
+    "5.2.11",
+    "6.0.2"
+   ],
+   "id": "PYSEC-2026-46",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-46",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-1285",
+    "CVE-2026-1285",
+    "GHSA-4rrr-2h4v-f3j9"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\n`django.utils.text.Truncator.chars()` and `Truncator.words()` methods (with `html=True`) and the `truncatechars_html` and `truncatewords_html` template filters allow a remote attacker to cause a potential denial-of-service via crafted inputs containing a large number of unmatched HTML end tags.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Seokchan Yoon for reporting this issue.",
+   "fixed_in": [
+    "4.2.28",
+    "5.2.11",
+    "6.0.2"
+   ],
+   "id": "PYSEC-2026-45",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-45",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-13372",
+    "CVE-2025-13372",
+    "GHSA-rqw2-ghq9-44m7"
+   ],
+   "details": "An issue was discovered in 5.2 before 5.2.9, 5.1 before 5.1.15, and 4.2 before 4.2.27.\n`FilteredRelation` is subject to SQL injection in column aliases, using a suitably crafted dictionary, with dictionary expansion, as the `**kwargs` passed to `QuerySet.annotate()` or `QuerySet.alias()` on PostgreSQL.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Stackered for reporting this issue.",
+   "fixed_in": [
+    "4.2.27",
+    "5.1.15",
+    "5.2.9"
+   ],
+   "id": "PYSEC-2025-104",
+   "link": "https://osv.dev/vulnerability/PYSEC-2025-104",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-4292",
+    "CVE-2026-4292",
+    "GHSA-mmwr-2jhp-mc7j"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.4, 5.2 before 5.2.13, and 4.2 before 4.2.30.\nAdmin changelist forms using `ModelAdmin.list_editable` incorrectly allowed new\ninstances to be created via forged `POST` data.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Cantina for reporting this issue.",
+   "fixed_in": [
+    "4.2.30",
+    "5.2.13",
+    "6.0.4"
+   ],
+   "id": "PYSEC-2026-53",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-53",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-33033",
+    "CVE-2026-33033",
+    "GHSA-5mf9-h53q-7mhq"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.4, 5.2 before 5.2.13, and 4.2 before 4.2.30.\n`MultiPartParser` allows remote attackers to degrade performance by submitting multipart uploads with `Content-Transfer-Encoding: base64` including excessive whitespace.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Seokchan Yoon for reporting this issue.",
+   "fixed_in": [
+    "4.2.30",
+    "5.2.13",
+    "6.0.4"
+   ],
+   "id": "PYSEC-2026-48",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-48",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-33034",
+    "CVE-2026-33034",
+    "GHSA-933h-hp56-hf7m"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.4, 5.2 before 5.2.13, and 4.2 before 4.2.30.\nASGI requests with a missing or understated `Content-Length` header could\nbypass the `DATA_UPLOAD_MAX_MEMORY_SIZE` limit when reading\n`HttpRequest.body`, allowing remote attackers to load an unbounded request body into\nmemory.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Superior for reporting this issue.",
+   "fixed_in": [
+    "4.2.30",
+    "5.2.13",
+    "6.0.4"
+   ],
+   "id": "PYSEC-2026-49",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-49",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-4277",
+    "CVE-2026-4277",
+    "GHSA-pwjp-ccjc-ghwg"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.4, 5.2 before 5.2.13, and 4.2 before 4.2.30.\nAdd permissions on inline model instances were not validated on submission of\nforged `POST` data in `GenericInlineModelAdmin`.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank N05ec@LZU-DSLab for reporting this issue.",
+   "fixed_in": [
+    "4.2.30",
+    "5.2.13",
+    "6.0.4"
+   ],
+   "id": "PYSEC-2026-52",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-52",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-1312",
+    "CVE-2026-1312",
+    "GHSA-6426-9fv3-65x8"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.2, 5.2 before 5.2.11, and 4.2 before 4.2.28.\n`.QuerySet.order_by()` is subject to SQL injection in column aliases containing periods when the same alias is, using a suitably crafted dictionary, with dictionary expansion, used in `FilteredRelation`.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Solomon Kebede for reporting this issue.",
+   "fixed_in": [
+    "4.2.28",
+    "5.2.11",
+    "6.0.2"
+   ],
+   "id": "PYSEC-2026-47",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-47",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-3902",
+    "CVE-2026-3902",
+    "GHSA-mvfq-ggxm-9mc5"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.4, 5.2 before 5.2.13, and 4.2 before 4.2.30.\n`ASGIRequest` allows a remote attacker to spoof headers by exploiting an ambiguous mapping of two header variants (with hyphens or with underscores) to a single version with underscores.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Tarek Nakkouch for reporting this issue.",
+   "fixed_in": [
+    "4.2.30",
+    "5.2.13",
+    "6.0.4"
+   ],
+   "id": "PYSEC-2026-51",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-51",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2025-57833",
+    "CVE-2025-57833",
+    "GHSA-6w2r-r2m5-xq5w"
+   ],
+   "details": "An issue was discovered in Django 4.2 before 4.2.24, 5.1 before 5.1.12, and 5.2 before 5.2.6. FilteredRelation is subject to SQL injection in column aliases, using a suitably crafted dictionary, with dictionary expansion, as the **kwargs passed QuerySet.annotate() or QuerySet.alias().",
+   "fixed_in": [
+    "4.2.24",
+    "5.1.12",
+    "5.2.6"
+   ],
+   "id": "PYSEC-2025-105",
+   "link": "https://osv.dev/vulnerability/PYSEC-2025-105",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2025-59682",
+    "GHSA-q95w-c7qg-hrff"
+   ],
+   "details": "An issue was discovered in Django 4.2 before 4.2.25, 5.1 before 5.1.13, and 5.2 before 5.2.7. The django.utils.archive.extract() function, used by the \"startapp --template\" and \"startproject --template\" commands, allows partial directory traversal via an archive with file paths sharing a common prefix with the target directory.",
+   "fixed_in": [
+    "4.2.25",
+    "5.1.13",
+    "5.2.7"
+   ],
+   "id": "PYSEC-2026-1296",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-1296",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2026-25674",
+    "GHSA-mjgh-79qc-68w3"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.3, 5.2 before 5.2.12, and 4.2 before 4.2.29.\n\nRace condition in file-system storage and file-based cache backends in Django allows an attacker to cause file system objects to be created with incorrect permissions via concurrent requests, where one thread's temporary `umask` change affects other threads in multi-threaded environments.\n\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Tarek Nakkouch for reporting this issue.",
+   "fixed_in": [
+    "4.2.29",
+    "5.2.12",
+    "6.0.3"
+   ],
+   "id": "PYSEC-2026-2449",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-2449",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2026-25673",
+    "GHSA-8p8v-wh79-9r56"
+   ],
+   "details": "An issue was discovered in 6.0 before 6.0.3, 5.2 before 5.2.12, and 4.2 before 4.2.29.\n\n`URLField.to_python()` in Django calls `urllib.parse.urlsplit()`, which performs NFKC normalization on Windows that is disproportionately slow for certain Unicode characters, allowing a remote attacker to cause denial of service via large URL inputs containing these characters.\n\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Seokchan Yoon for reporting this issue.",
+   "fixed_in": [
+    "4.2.29",
+    "5.2.12",
+    "6.0.3"
+   ],
+   "id": "PYSEC-2026-2448",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-2448",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-15830",
+    "CVE-2026-15830",
+    "PYSEC-2026-3717"
+   ],
+   "details": "An issue was discovered in Django 5.2 before 5.2.17 and 6.0 before 6.0.8.\nGeoDjango's `django.contrib.gis.geos.GEOSGeometry` is subject to a potential denial-of-service when parsing deeply nested `GEOMETRYCOLLECTION` objects supplied as well-known text (WKT), well-known binary (WKB), or hex-encoded WKB, which triggers unbounded recursion and a segmentation fault in the underlying GEOS library. Spatial field lookups and the `django.contrib.gis.forms.GeometryField` form field are also affected.\nEarlier, unsupported Django series (such as 5.1.x, 5.0.x, and 4.2.x) were not evaluated and may also be affected.\nDjango would like to thank Andrew MacPherson and kimchunbok_ for reporting this issue.",
+   "fixed_in": [
+    "5.2.17",
+    "6.0.8",
+    "6.1.1"
+   ],
+   "id": "GHSA-q238-5cxm-5c9h",
+   "link": "https://osv.dev/vulnerability/GHSA-q238-5cxm-5c9h",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2026-15307"
+   ],
+   "details": "An issue was discovered in Django 5.2 before 5.2.17 and 6.0 before 6.0.8.\nGeoDjango spatial lookups optimistically parse the right-hand-side value as a raster by passing it to the `django.contrib.gis.gdal.GDALRaster` constructor. Any value used in a spatial lookup against a `GeometryField` or `RasterField` reaches this constructor, including untrusted input, for example a spatial-field filter submitted through the Django admin changelist query string by a staff user with view permission. A `dict`, or a `str` holding its JSON representation, is opened in write mode regardless of the constructor's `write=False` default, allowing a file with an attacker-chosen name and contents to be written through a file-backed GDAL driver. Any other `str` is treated as a datasource, allowing an outbound network request through a GDAL virtual filesystem handler. Writing a file to a location later imported by the application can result in remote code execution.\nEarlier, unsupported Django series (such as 5.1.x, 5.0.x, and 4.2.x) were not evaluated and may also be affected.\nDjango would like to thank Bence Nagy, localhost-detect, and kimchunbok_ for reporting this issue.",
+   "fixed_in": [
+    "5.2.17",
+    "6.0.8"
+   ],
+   "id": "GHSA-wvqv-fj8w-qmhm",
+   "link": "https://osv.dev/vulnerability/GHSA-wvqv-fj8w-qmhm",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-48587",
+    "CVE-2026-48587",
+    "PYSEC-2026-198"
+   ],
+   "details": "An issue was discovered in Django 5.2 before 5.2.15 and 6.0 before 6.0.6.\n`django.utils.cache.has_vary_header()` in Django does not strip leading or trailing whitespace from `Vary` response header values before comparison, which allows remote attackers to read cached responses via requests to URLs whose responses contain whitespace-padded Vary header values.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Navid Rezazadeh for reporting this issue.",
+   "fixed_in": [
+    "5.2.15",
+    "6.0.6"
+   ],
+   "id": "GHSA-923m-gv2p-w5qp",
+   "link": "https://osv.dev/vulnerability/GHSA-923m-gv2p-w5qp",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-6873",
+    "CVE-2026-6873",
+    "PYSEC-2026-199"
+   ],
+   "details": "An issue was discovered in Django 6.0 before 6.0.6 and 5.2 before 5.2.15.\n`django.http.HttpRequest.get_signed_cookie` in Django uses a non-injective salt derivation (concatenating the cookie name and salt argument), which allows a remote attacker to use a cookie in a context different from the one where it was signed, via distinct `(name, salt)` pairs that produce the same concatenation.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Peng Zhou for reporting this issue.",
+   "fixed_in": [
+    "5.2.15",
+    "6.0.6"
+   ],
+   "id": "GHSA-h7pc-vwp9-298g",
+   "link": "https://osv.dev/vulnerability/GHSA-h7pc-vwp9-298g",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-8404",
+    "CVE-2026-8404",
+    "PYSEC-2026-201"
+   ],
+   "details": "An issue was discovered in Django 5.2 before 5.2.15 and 6.0 before 6.0.6.\n`django.middleware.cache.UpdateCacheMiddleware` in Django does not match `Cache-Control` response directives case-insensitively, which allows remote attackers to read responses that were incorrectly cached because their `Cache-Control` directives used uppercase or mixed-case values.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Ahmed Badawe for reporting this issue.",
+   "fixed_in": [
+    "5.2.15",
+    "6.0.6"
+   ],
+   "id": "GHSA-8cjm-8mp7-r2xf",
+   "link": "https://osv.dev/vulnerability/GHSA-8cjm-8mp7-r2xf",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-48588",
+    "CVE-2026-48588",
+    "PYSEC-2026-2090"
+   ],
+   "details": "An issue was discovered in Django 6.0 before 6.0.7 and 5.2 before 5.2.16.\n`UpdateCacheMiddleware` and the `cache_page()` decorator cache responses that vary on cookies when the incoming request carries unrelated cookies, which allows remote attackers to read private data from the shared cache.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Chris Whyland for reporting this issue.",
+   "fixed_in": [
+    "5.2.16",
+    "6.0.7"
+   ],
+   "id": "GHSA-3h9f-r86x-qvjx",
+   "link": "https://osv.dev/vulnerability/GHSA-3h9f-r86x-qvjx",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-53877",
+    "CVE-2026-53877",
+    "PYSEC-2026-2091"
+   ],
+   "details": "An issue was discovered in Django 6.0 before 6.0.7 and 5.2 before 5.2.16.\n`django.contrib.gis.gdal.GDALRaster` over-reads its in-memory buffer when constructed from a bytes object, which can disclose adjacent memory or cause service degradation via a potential segmentation fault when the `vsi_buffer` property is accessed.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Bence Nagy for reporting this issue.",
+   "fixed_in": [
+    "5.2.16",
+    "6.0.7"
+   ],
+   "id": "GHSA-crhf-3pfg-w68w",
+   "link": "https://osv.dev/vulnerability/GHSA-crhf-3pfg-w68w",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-53878",
+    "CVE-2026-53878",
+    "PYSEC-2026-2092"
+   ],
+   "details": "An issue was discovered in Django 6.0 before 6.0.7 and 5.2 before 5.2.16.\n`DomainNameValidator` does not prohibit newlines in domain names (unless used via a form field, since `CharField` strips newlines). If an application uses values with newlines in an HTTP response, header injection can occur. Django itself is unaffected because `HttpResponse` prohibits newlines in HTTP headers.\nEarlier, unsupported Django series (such as 5.0.x, 4.1.x, and 3.2.x) were not evaluated and may also be affected.\nDjango would like to thank Bence Nagy for reporting this issue.",
+   "fixed_in": [
+    "5.2.16",
+    "6.0.7"
+   ],
+   "id": "GHSA-8qcx-xf44-272x",
+   "link": "https://osv.dev/vulnerability/GHSA-8qcx-xf44-272x",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "BIT-django-2026-15830",
+    "CVE-2026-15830",
+    "GHSA-q238-5cxm-5c9h"
+   ],
+   "details": "An issue was discovered in Django 5.2 before 5.2.17 and 6.0 before 6.0.8.\nGeoDjango's `django.contrib.gis.geos.GEOSGeometry` is subject to a potential denial-of-service when parsing deeply nested `GEOMETRYCOLLECTION` objects supplied as well-known text (WKT), well-known binary (WKB), or hex-encoded WKB, which triggers unbounded recursion and a segmentation fault in the underlying GEOS library. Spatial field lookups and the `django.contrib.gis.forms.GeometryField` form field are also affected.\nEarlier, unsupported Django series (such as 5.1.x, 5.0.x, and 4.2.x) were not evaluated and may also be affected.\nDjango would like to thank Andrew MacPherson and kimchunbok_ for reporting this issue.",
+   "fixed_in": [
+    "5.2.17",
+    "6.0.8"
+   ],
+   "id": "PYSEC-2026-3717",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-3717",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2026-15307",
+    "GHSA-wvqv-fj8w-qmhm"
+   ],
+   "details": "An issue was discovered in Django 5.2 before 5.2.17 and 6.0 before 6.0.8.\nGeoDjango spatial lookups optimistically parse the right-hand-side value as a raster by passing it to the `django.contrib.gis.gdal.GDALRaster` constructor. Any value used in a spatial lookup against a `GeometryField` or `RasterField` reaches this constructor, including untrusted input, for example a spatial-field filter submitted through the Django admin changelist query string by a staff user with view permission. A `dict`, or a `str` holding its JSON representation, is opened in write mode regardless of the constructor's `write=False` default, allowing a file with an attacker-chosen name and contents to be written through a file-backed GDAL driver. Any other `str` is treated as a datasource, allowing an outbound network request through a GDAL virtual filesystem handler. Writing a file to a location later imported by the application can result in remote code execution.\nEarlier, unsupported Django series (such as 5.1.x, 5.0.x, and 4.2.x) were not evaluated and may also be affected.\nDjango would like to thank Bence Nagy, localhost-detect, and kimchunbok_ for reporting this issue.",
+   "fixed_in": [
+    "5.2.17",
+    "6.0.8"
+   ],
+   "id": "PYSEC-2026-4035",
+   "link": "https://osv.dev/vulnerability/PYSEC-2026-4035",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2026-77050"
+   ],
+   "details": "An issue was discovered in Django 6.1 before 6.1.2, 6.0 before 6.0.9, and 5.2 before 5.2.18.\n`django.utils.translation.get_supported_language_variant()` is subject to\na potential denial-of-service attack when processing many distinct, very long\nlanguage codes, which are retained as keys in an in-memory cache and\nconsume process memory.\nEarlier, unsupported Django series (such as 5.1.x, 5.0.x, and 4.2.x) were not evaluated and may also be affected.\nDjango would like to thank Gleb Lizunov for reporting this issue.",
+   "fixed_in": [
+    "5.2.18",
+    "6.0.9",
+    "6.1.2"
+   ],
+   "id": "GHSA-mxcg-2f2x-4q92",
+   "link": "https://osv.dev/vulnerability/GHSA-mxcg-2f2x-4q92",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2026-87975"
+   ],
+   "details": "An issue was discovered in Django 6.1 before 6.1.2, 6.0 before 6.0.9, and 5.2 before 5.2.18.\n`django.forms.models.BaseModelFormSet.save_existing_objects()` used the presence of a primary key on a submitted form's instance as evidence that the instance belonged to the formset's limiting queryset. An object outside that queryset is represented by a newly constructed instance whose primary key can still be populated from submitted data when the model's primary key is a field accepted by the form, such as a `OneToOneField` or parent link used as the primary key of an inline formset's model, or a natural or UUID primary key included in the form's fields. This allows an authenticated user permitted to submit such a formset to delete rows outside the limiting queryset, without any permission on the targeted object, via forged management-form data marking an out-of-queryset object for deletion. Models using the default AutoField primary key are not affected.\nEarlier, unsupported Django series (such as 5.1.x, 5.0.x, and 4.2.x) were not evaluated and may also be affected.\nDjango would like to thank Seonggwon Yoon for reporting this issue.",
+   "fixed_in": [
+    "5.2.18",
+    "6.0.9",
+    "6.1.2"
+   ],
+   "id": "GHSA-x869-hccf-fv7r",
+   "link": "https://osv.dev/vulnerability/GHSA-x869-hccf-fv7r",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2026-114582"
+   ],
+   "details": "An issue was discovered in Django 6.1 before 6.1.3, 6.0 before 6.0.10, and 5.2 before 5.2.19. `django.contrib.gis.gdal.SpatialReference` (and related `transform()` methods and `srs`/`srid` setters) do not restrict GDAL’s file and network access when parsing string input, which allows attackers to trigger server-side requests or local file reads via crafted spatial reference strings. Earlier, unsupported Django series (such as 5.1.x, 5.0.x, and 4.2.x) were not evaluated and may also be affected. Django would like to thank Adraca for reporting this issue.",
+   "fixed_in": [
+    "5.2.19",
+    "6.0.10",
+    "6.1.3"
+   ],
+   "id": "GHSA-c37w-4pqp-2hm7",
+   "link": "https://osv.dev/vulnerability/GHSA-c37w-4pqp-2hm7",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2026-113593"
+   ],
+   "details": "An issue was discovered in Django 6.1 before 6.1.3, 6.0 before 6.0.10, and 5.2 before 5.2.19.\nThe `django.middleware.cache.UpdateCacheMiddleware` and the `django.views.decorators.cache.cache_page()` decorator generate identical cache keys for requests that omit a header listed in the response’s `Vary` header and requests that include that header with an empty value, potentially allowing remote attackers to access private data cached for another request.\nEarlier, unsupported Django series (such as 5.1.x, 5.0.x, and 4.2.x) were not evaluated and may also be affected.\nDjango would like to thank Andrew Gonzalez for reporting this issue.",
+   "fixed_in": [
+    "5.2.19",
+    "6.0.10",
+    "6.1.3"
+   ],
+   "id": "GHSA-rpcg-ffqj-qpjw",
+   "link": "https://osv.dev/vulnerability/GHSA-rpcg-ffqj-qpjw",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2026-84429"
+   ],
+   "details": "An issue was discovered in Django 6.1 before 6.1.2, 6.0 before 6.0.9, and 5.2 before 5.2.18.\n`django.utils.http.parse_header_parameters()` was subject to a potential denial-of-service attack due to quadratic time complexity when parsing a value with many separators inside a quoted parameter. An unauthenticated request could reach this parsing through headers such as `Accept` or `Content-Type`, for instance via the content negotiation performed by `HttpRequest.accepts()`. The per-call length limit does not bound the combined size of repeated headers.\nEarlier, unsupported Django series (such as 5.1.x, 5.0.x, and 4.2.x) were not evaluated and may also be affected.\nDjango would like to thank Jisung Chae for reporting this issue.",
+   "fixed_in": [
+    "5.2.18",
+    "6.0.9",
+    "6.1.2"
+   ],
+   "id": "GHSA-76g2-x83x-73r7",
+   "link": "https://osv.dev/vulnerability/GHSA-76g2-x83x-73r7",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  },
+  {
+   "aliases": [
+    "CVE-2026-87890"
+   ],
+   "details": "An issue was discovered in Django 6.1 before 6.1.2, 6.0 before 6.0.9, and 5.2 before 5.2.18.\nAn incomplete fix for CVE-2026-15307 in Django spatial lookups allows an attacker who can supply `bytes` values to cause the Django process to make network requests via a crafted VRT document referencing an external raster source.\nEarlier, unsupported Django series (such as 5.1.x, 5.0.x, and 4.2.x) were not evaluated and may also be affected.\nDjango would like to thank sicksec for reporting this issue.",
+   "fixed_in": [
+    "5.2.18",
+    "6.0.9",
+    "6.1.2"
+   ],
+   "id": "GHSA-7cqx-w4gp-37v7",
+   "link": "https://osv.dev/vulnerability/GHSA-7cqx-w4gp-37v7",
+   "source": "osv",
+   "summary": null,
+   "withdrawn": null
+  }
+ ]
+}

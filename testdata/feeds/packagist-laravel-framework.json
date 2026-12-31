@@ -1,0 +1,38 @@
+{
+ "minified": "composer/2.0",
+ "packages": {
+  "laravel/framework": [
+   {
+    "name": "laravel/framework",
+    "version": "v13.50.0",
+    "version_normalized": "13.50.0.0",
+    "type": "library",
+    "time": "2026-12-29T21:47:33+00:00",
+    "published-time": "2026-12-29T21:47:43+00:00"
+   },
+   {
+    "version": "v13.49.0",
+    "version_normalized": "13.49.0.0",
+    "time": "2026-12-22T15:23:42+00:00",
+    "published-time": "2026-12-22T15:23:52+00:00"
+   },
+   {
+    "version": "v13.48.0",
+    "version_normalized": "13.48.0.0",
+    "time": "2026-12-16T15:02:24+00:00",
+    "published-time": "2026-12-16T15:02:34+00:00"
+   },
+   {
+    "version": "v10.36.0",
+    "version_normalized": "10.36.0.0",
+    "published-time": "2023-12-12T16:23:22+00:00"
+   }
+  ]
+ },
+ "security-advisories": [
+  {
+   "advisoryId": "PKSA-8xww-thk8-8pd2",
+   "affectedVersions": "<12.75.0|>=13.0.0,<13.45.0"
+  }
+ ]
+}

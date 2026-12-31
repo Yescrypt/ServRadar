@@ -1,0 +1,293 @@
+{
+ "schema_version": "1.2.1",
+ "generated_at": "2026-12-31T08:23:06+00:00",
+ "last_modified": "2026-12-20T00:07:07+00:00",
+ "result": {
+  "name": "ubuntu",
+  "aliases": [
+   "ubuntu-linux"
+  ],
+  "label": "Ubuntu",
+  "category": "os",
+  "tags": [
+   "linux-distribution",
+   "os"
+  ],
+  "versionCommand": "cat /etc/os-release",
+  "identifiers": [
+   {
+    "type": "cpe",
+    "id": "cpe:2.3:o:canonical:ubuntu_linux"
+   },
+   {
+    "type": "cpe",
+    "id": "cpe:/o:canonical:ubuntu_linux"
+   }
+  ],
+  "labels": {
+   "eoas": "Hardware & Maintenance",
+   "discontinued": null,
+   "eol": "Maintenance & Security Support",
+   "eoes": "Expanded Security Maintenance"
+  },
+  "links": {
+   "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/ubuntu.svg",
+   "html": "https://endoflife.date/ubuntu",
+   "releasePolicy": "https://ubuntu.com/project/docs/release-team/list-of-releases/"
+  },
+  "releases": [
+   {
+    "name": "26.10",
+    "codename": "Stonking Stingray",
+    "label": "26.10 'Stonking Stingray'",
+    "releaseDate": "2026-10-15",
+    "isLts": false,
+    "ltsFrom": null,
+    "isEoas": false,
+    "eoasFrom": "2027-07-15",
+    "isEol": false,
+    "eolFrom": "2027-07-15",
+    "isEoes": null,
+    "eoesFrom": null,
+    "isMaintained": true,
+    "latest": {
+     "name": "26.10",
+     "date": "2026-10-15",
+     "link": "https://wiki.ubuntu.com/StonkingStingray/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "26.04",
+    "codename": "Resolute Raccoon",
+    "label": "26.04 'Resolute Raccoon' (LTS)",
+    "releaseDate": "2026-04-23",
+    "isLts": true,
+    "ltsFrom": null,
+    "isEoas": false,
+    "eoasFrom": "2031-05-29",
+    "isEol": false,
+    "eolFrom": "2031-05-29",
+    "isEoes": false,
+    "eoesFrom": "2036-04-23",
+    "isMaintained": true,
+    "latest": {
+     "name": "26.04.1",
+     "date": "2026-08-27",
+     "link": "https://wiki.ubuntu.com/ResoluteRaccoon/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "25.10",
+    "codename": "Questing Quokka",
+    "label": "25.10 'Questing Quokka'",
+    "releaseDate": "2025-10-09",
+    "isLts": false,
+    "ltsFrom": null,
+    "isEoas": true,
+    "eoasFrom": "2026-07-09",
+    "isEol": true,
+    "eolFrom": "2026-07-09",
+    "isEoes": null,
+    "eoesFrom": null,
+    "isMaintained": false,
+    "latest": {
+     "name": "25.10",
+     "date": "2025-10-09",
+     "link": "https://wiki.ubuntu.com/QuestingQuokka/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "25.04",
+    "codename": "Plucky Puffin",
+    "label": "25.04 'Plucky Puffin'",
+    "releaseDate": "2025-04-17",
+    "isLts": false,
+    "ltsFrom": null,
+    "isEoas": true,
+    "eoasFrom": "2026-01-15",
+    "isEol": true,
+    "eolFrom": "2026-01-15",
+    "isEoes": null,
+    "eoesFrom": null,
+    "isMaintained": false,
+    "latest": {
+     "name": "25.04",
+     "date": "2025-04-17",
+     "link": "https://wiki.ubuntu.com/PluckyPuffin/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "24.10",
+    "codename": "Oracular Oriole",
+    "label": "24.10 'Oracular Oriole'",
+    "releaseDate": "2024-10-10",
+    "isLts": false,
+    "ltsFrom": null,
+    "isEoas": true,
+    "eoasFrom": "2025-07-10",
+    "isEol": true,
+    "eolFrom": "2025-07-10",
+    "isEoes": null,
+    "eoesFrom": null,
+    "isMaintained": false,
+    "latest": {
+     "name": "24.10",
+     "date": "2024-10-10",
+     "link": "https://wiki.ubuntu.com/OracularOriole/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "24.04",
+    "codename": "Noble Numbat",
+    "label": "24.04 'Noble Numbat' (LTS)",
+    "releaseDate": "2024-04-25",
+    "isLts": true,
+    "ltsFrom": null,
+    "isEoas": false,
+    "eoasFrom": "2029-05-31",
+    "isEol": false,
+    "eolFrom": "2029-05-31",
+    "isEoes": false,
+    "eoesFrom": "2034-04-25",
+    "isMaintained": true,
+    "latest": {
+     "name": "24.04.5",
+     "date": "2026-09-10",
+     "link": "https://wiki.ubuntu.com/NobleNumbat/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "23.10",
+    "codename": "Mantic Minotaur",
+    "label": "23.10 'Mantic Minotaur'",
+    "releaseDate": "2023-10-12",
+    "isLts": false,
+    "ltsFrom": null,
+    "isEoas": true,
+    "eoasFrom": "2024-07-12",
+    "isEol": true,
+    "eolFrom": "2024-07-12",
+    "isEoes": null,
+    "eoesFrom": null,
+    "isMaintained": false,
+    "latest": {
+     "name": "23.10",
+     "date": "2023-10-12",
+     "link": "https://wiki.ubuntu.com/ManticMinotaur/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "23.04",
+    "codename": "Lunar Lobster",
+    "label": "23.04 'Lunar Lobster'",
+    "releaseDate": "2023-04-20",
+    "isLts": false,
+    "ltsFrom": null,
+    "isEoas": true,
+    "eoasFrom": "2024-01-20",
+    "isEol": true,
+    "eolFrom": "2024-01-20",
+    "isEoes": null,
+    "eoesFrom": null,
+    "isMaintained": false,
+    "latest": {
+     "name": "23.04",
+     "date": "2023-04-20",
+     "link": "https://wiki.ubuntu.com/LunarLobster/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "22.10",
+    "codename": "Kinetic Kudu",
+    "label": "22.10 'Kinetic Kudu'",
+    "releaseDate": "2022-10-20",
+    "isLts": false,
+    "ltsFrom": null,
+    "isEoas": true,
+    "eoasFrom": "2023-07-20",
+    "isEol": true,
+    "eolFrom": "2023-07-20",
+    "isEoes": null,
+    "eoesFrom": null,
+    "isMaintained": false,
+    "latest": {
+     "name": "22.10",
+     "date": "2022-10-20",
+     "link": "https://wiki.ubuntu.com/KineticKudu/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "22.04",
+    "codename": "Jammy Jellyfish",
+    "label": "22.04 'Jammy Jellyfish' (LTS)",
+    "releaseDate": "2022-04-21",
+    "isLts": true,
+    "ltsFrom": null,
+    "isEoas": true,
+    "eoasFrom": "2024-09-30",
+    "isEol": false,
+    "eolFrom": "2027-06-01",
+    "isEoes": false,
+    "eoesFrom": "2032-04-21",
+    "isMaintained": true,
+    "latest": {
+     "name": "22.04.5",
+     "date": "2024-09-12",
+     "link": "https://wiki.ubuntu.com/JammyJellyfish/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "21.10",
+    "codename": "Impish Indri",
+    "label": "21.10 'Impish Indri'",
+    "releaseDate": "2021-10-14",
+    "isLts": false,
+    "ltsFrom": null,
+    "isEoas": true,
+    "eoasFrom": "2022-07-14",
+    "isEol": true,
+    "eolFrom": "2022-07-14",
+    "isEoes": null,
+    "eoesFrom": null,
+    "isMaintained": false,
+    "latest": {
+     "name": "21.10",
+     "date": "2021-10-14",
+     "link": "https://wiki.ubuntu.com/ImpishIndri/ReleaseNotes/"
+    },
+    "custom": null
+   },
+   {
+    "name": "21.04",
+    "codename": "Hirsute Hippo",
+    "label": "21.04 'Hirsute Hippo'",
+    "releaseDate": "2021-04-22",
+    "isLts": false,
+    "ltsFrom": null,
+    "isEoas": true,
+    "eoasFrom": "2022-01-20",
+    "isEol": true,
+    "eolFrom": "2022-01-20",
+    "isEoes": null,
+    "eoesFrom": null,
+    "isMaintained": false,
+    "latest": {
+     "name": "21.04",
+     "date": "2021-04-22",
+     "link": "https://wiki.ubuntu.com/HirsuteHippo/ReleaseNotes/"
+    },
+    "custom": null
+   }
+  ]
+ }
+}

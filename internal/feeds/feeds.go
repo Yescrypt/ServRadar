@@ -1,0 +1,102 @@
+// Package feeds asks the free databases on the internet about packages and
+// products: OSV, CISA KEV, EPSS, endoflife.date and the package registries.
+// Good answers are saved, so that it keeps working without the internet, and
+// every result tells how old it is. What is not known is reported as such.
+package feeds
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/servradar/internal/store"
+)
+
+// The sources that Status reports.
+const (
+	SourceOSV  = "osv"
+	SourceKEV  = "kev"
+	SourceEPSS = "epss"
+	SourceEOL  = "endoflife"
+)
+
+// staleAfter is the age after which the owner has to know about it.
+const staleAfter = 48 * time.Hour
+
+// Feeds answers questions about packages and products.
+type Feeds struct {
+	client  *client
+	store   *store.Store
+	private []string // lower case, see isPrivate
+}
+
+// New needs the version of this program for the User-Agent, and the names from
+// the setting private_scopes, which are never sent anywhere.
+func New(saved *store.Store, version string, privateScopes []string) *Feeds {
+	f := &Feeds{client: newClient(version), store: saved}
+	for _, scope := range privateScopes {
+		scope = strings.ToLower(strings.TrimRight(strings.TrimSpace(scope), "/*"))
+		if scope != "" {
+			f.private = append(f.private, scope)
+		}
+	}
+	return f
+}
+
+// isPrivate must be asked before a package name goes into any request. "@acme"
+// covers "@acme/ui", "acme" covers "acme/billing" and the package "acme".
+func (f *Feeds) isPrivate(p model.Package) bool {
+	name := strings.ToLower(p.Name)
+	for _, scope := range f.private {
+		if name == scope || strings.HasPrefix(name, scope+"/") {
+			return true
+		}
+		// The names of PyPI are normalized before they come here.
+		if p.Ecosystem == ecosystemPyPI && name == strings.NewReplacer("_", "-", ".", "-").Replace(scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// The names that OSV uses.
+const (
+	ecosystemNPM       = "npm"
+	ecosystemPackagist = "Packagist"
+	ecosystemPyPI      = "PyPI"
+)
+
+// SourceStatus tells how fresh the data of one source is.
+type SourceStatus struct {
+	Source    string
+	UpdatedAt time.Time // zero when it never worked
+	Stale     bool      // older than 48 hours, or never fetched
+}
+
+// Status returns one entry for every source.
+func (f *Feeds) Status(ctx context.Context) ([]SourceStatus, error) {
+	sources := []string{SourceOSV, SourceKEV, SourceEPSS, SourceEOL}
+	keys := make([]string, len(sources))
+	for i, source := range sources {
+		keys[i] = statusKey(source)
+	}
+	saved, err := f.store.Feeds(ctx, keys...)
+	if err != nil {
+		return nil, err
+	}
+	all := []SourceStatus{}
+	for i, source := range sources {
+		at := saved[keys[i]].FetchedAt
+		all = append(all, SourceStatus{source, at, f.client.now().Sub(at) > staleAfter})
+	}
+	return all, nil
+}
+
+func statusKey(source string) string { return "status:" + source }
+
+// updated is the entry to save when a source has answered everything it was
+// asked. A partial success must not make the data look fresh.
+func (f *Feeds) updated(source string) store.FeedEntry {
+	return store.FeedEntry{Key: statusKey(source), FetchedAt: f.client.now()}
+}
