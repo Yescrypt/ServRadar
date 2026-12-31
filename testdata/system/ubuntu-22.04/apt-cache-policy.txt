@@ -1,0 +1,83 @@
+nginx:
+  Installed: 1.30.8-1~jammy
+  Candidate: 1.30.9-1~jammy
+  Version table:
+     1.30.9-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+ *** 1.30.8-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+        100 /var/lib/dpkg/status
+     1.30.7-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.30.6-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.30.5-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.30.4-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.30.3-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.30.2-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.30.1-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.30.0-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.28.3-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.28.2-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.28.1-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.28.0-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.26.3-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.26.2-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.26.1-2~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.26.1-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.26.0-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.24.0-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.22.1-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.22.0-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.20.2-1~jammy 500
+        500 http://nginx.org/packages/ubuntu jammy/nginx amd64 Packages
+     1.18.0-6ubuntu14.25 500
+        500 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 Packages
+        500 http://security.ubuntu.com/ubuntu jammy-security/main amd64 Packages
+     1.18.0-6ubuntu14 500
+        500 http://archive.ubuntu.com/ubuntu jammy/main amd64 Packages
+php-cli:
+  Installed: 2:8.1+92ubuntu1
+  Candidate: 2:8.1+92ubuntu1
+  Version table:
+ *** 2:8.1+92ubuntu1 500
+        500 http://archive.ubuntu.com/ubuntu jammy/main amd64 Packages
+        100 /var/lib/dpkg/status
+php8.1-cli:
+  Installed: 8.1.2-1ubuntu2.32
+  Candidate: 8.1.2-1ubuntu2.32
+  Version table:
+ *** 8.1.2-1ubuntu2.32 500
+        500 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 Packages
+        500 http://security.ubuntu.com/ubuntu jammy-security/main amd64 Packages
+        100 /var/lib/dpkg/status
+     8.1.2-1ubuntu2 500
+        500 http://archive.ubuntu.com/ubuntu jammy/main amd64 Packages
+openssl:
+  Installed: 3.0.2-0ubuntu1.31
+  Candidate: 3.0.2-0ubuntu1.31
+  Version table:
+ *** 3.0.2-0ubuntu1.31 500
+        500 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 Packages
+        500 http://security.ubuntu.com/ubuntu jammy-security/main amd64 Packages
+        100 /var/lib/dpkg/status
+     3.0.2-0ubuntu1 500
+        500 http://archive.ubuntu.com/ubuntu jammy/main amd64 Packages

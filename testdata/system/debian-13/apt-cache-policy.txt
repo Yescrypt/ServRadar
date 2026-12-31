@@ -1,0 +1,62 @@
+nginx:
+  Installed: 1.30.8-1~trixie
+  Candidate: 1.30.9-1~trixie
+  Version table:
+     1.30.9-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+ *** 1.30.8-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+        100 /var/lib/dpkg/status
+     1.30.7-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.30.6-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.30.5-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.30.4-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.30.3-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.30.2-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.30.1-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.30.0-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.28.3-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.28.2-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.28.1-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.28.0-1~trixie 500
+        500 http://nginx.org/packages/debian trixie/nginx amd64 Packages
+     1.26.3-3+deb13u12 500
+        500 http://deb.debian.org/debian-security trixie-security/main amd64 Packages
+     1.26.3-3+deb13u10 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+php-cli:
+  Installed: 2:8.4+96
+  Candidate: 2:8.4+96
+  Version table:
+ *** 2:8.4+96 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+        100 /var/lib/dpkg/status
+php8.4-cli:
+  Installed: 8.4.29-1~deb13u1
+  Candidate: 8.4.29-1~deb13u1
+  Version table:
+ *** 8.4.29-1~deb13u1 500
+        500 http://deb.debian.org/debian-security trixie-security/main amd64 Packages
+        100 /var/lib/dpkg/status
+     8.4.27-1~deb13u1 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages
+openssl:
+  Installed: 3.5.10-1~deb13u1
+  Candidate: 3.5.10-1~deb13u1
+  Version table:
+ *** 3.5.10-1~deb13u1 500
+        500 http://deb.debian.org/debian-security trixie-security/main amd64 Packages
+        100 /var/lib/dpkg/status
+     3.5.9-1~deb13u1 500
+        500 http://deb.debian.org/debian trixie/main amd64 Packages

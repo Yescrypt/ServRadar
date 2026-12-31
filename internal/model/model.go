@@ -94,16 +94,19 @@ const KindPackage = "package"
 // Finding is one problem that the owner can solve. All vulnerabilities of one
 // package in one project are one finding.
 type Finding struct {
-	Fingerprint string   `json:"fingerprint"` // same problem -> same value on every scan
-	Kind        string   `json:"kind"`
-	Severity    Severity `json:"severity"`
-	ProjectID   string   `json:"project_id"`
-	Subject     string   `json:"subject"`    // package, port or file name
-	Current     string   `json:"current"`    // several versions are separated by ", "
-	Target      string   `json:"target"`     // recommended version, may be empty
-	BreakRisk   string   `json:"break_risk"` // "low", "medium", "high", ""
-	Reasons     []string `json:"reasons"`    // rule codes, the most important first
-	VulnIDs     []string `json:"vuln_ids"`
+	Fingerprint string    `json:"fingerprint"` // same problem -> same value on every scan
+	Kind        string    `json:"kind"`
+	Severity    Severity  `json:"severity"`
+	ProjectID   string    `json:"project_id"`
+	Subject     string    `json:"subject"`    // package, port or file name
+	Current     string    `json:"current"`    // several versions are separated by ", "
+	Target      string    `json:"target"`     // recommended version, may be empty
+	BreakRisk   string    `json:"break_risk"` // "low", "medium", "high", ""
+	Reasons     []string  `json:"reasons"`    // rule codes, the most important first
+	VulnIDs     []string  `json:"vuln_ids"`
+	Port        int       `json:"port,omitempty"`   // of a finding about a port
+	Names       []string  `json:"names,omitempty"`  // packages or units that it is about, may be shortened
+	EndsAt      time.Time `json:"ends_at,omitzero"` // end of support
 
 	// Where the project is, to tell whether that place was checked later.
 	ProjectName string `json:"project_name"`

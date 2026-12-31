@@ -1,0 +1,146 @@
+NOTE: This is only a simulation!
+      apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following NEW packages will be installed:
+  linux-headers-6.8.0-163 linux-headers-6.8.0-163-generic
+  linux-image-6.8.0-163-generic linux-modules-6.8.0-163-generic
+  linux-tools-6.8.0-163 linux-tools-6.8.0-163-generic
+The following packages will be upgraded:
+  cryptsetup cryptsetup-bin cryptsetup-initramfs curl dpkg jq krb5-locales
+  libarchive13t64 libbpf1 libc-bin libc-dev-bin libc-devtools libc6 libc6-dev
+  libcryptsetup12 libcurl3t64-gnutls libcurl4t64 liberror-perl libexpat1
+  libgd3 libgssapi-krb5-2 libgstreamer1.0-0 libheif-plugin-aomdec
+  libheif-plugin-aomenc libheif1 libjq1 libk5crypto3 libkrb5-3 libkrb5support0
+  libperl5.38t64 libsqlite3-0 libtirpc-common libtirpc3t64
+  linux-headers-generic linux-headers-virtual linux-image-virtual
+  linux-libc-dev linux-tools-common linux-virtual locales login passwd patch
+  perl perl-base perl-modules-5.38 rsync rsyslog sudo vim vim-common
+  vim-runtime vim-tiny wget xxd
+55 upgraded, 6 newly installed, 0 to remove and 0 not upgraded.
+Inst dpkg [1.22.6ubuntu6.6] (1.22.6ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf dpkg (1.22.6ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst login [1:4.13+dfsg1-4ubuntu3.2] (1:4.13+dfsg1-4ubuntu3.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf login (1:4.13+dfsg1-4ubuntu3.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libperl5.38t64 [5.38.2-3.2ubuntu0.7] (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) [perl:amd64 ]
+Inst perl [5.38.2-3.2ubuntu0.7] (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst perl-base [5.38.2-3.2ubuntu0.7] (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Conf perl-base (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst perl-modules-5.38 [5.38.2-3.2ubuntu0.7] (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst libheif-plugin-aomenc [1.17.6-1ubuntu4.11] (1.17.6-1ubuntu4.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libheif1 [1.17.6-1ubuntu4.11] (1.17.6-1ubuntu4.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) [libheif-plugin-aomdec:amd64 ]
+Inst libheif-plugin-aomdec [1.17.6-1ubuntu4.11] (1.17.6-1ubuntu4.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libgd3 [2.3.3-9ubuntu5] (2.3.3-9ubuntu5.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libc-devtools [2.39-0ubuntu8.13] (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libc6-dev [2.39-0ubuntu8.13] (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libc-dev-bin [2.39-0ubuntu8.13] (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst linux-libc-dev [6.8.0-155.155] (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libc6 [2.39-0ubuntu8.13] (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libc6 (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libc-bin [2.39-0ubuntu8.13] (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libc-bin (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst rsync [3.2.8-0ubuntu0.24.04.1] (3.2.8-0ubuntu0.24.04.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst passwd [1:4.13+dfsg1-4ubuntu3.2] (1:4.13+dfsg1-4ubuntu3.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf passwd (1:4.13+dfsg1-4ubuntu3.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst krb5-locales [1.20.1-6ubuntu2.12] (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst libbpf1 [1:1.3.0-2build2] (1:1.3.0-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libcryptsetup12 [2:2.7.0-1ubuntu4.2] (2:2.7.0-1ubuntu4.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libexpat1 [2.6.1-2ubuntu0.9] (2.6.1-2ubuntu0.10 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libk5crypto3 [1.20.1-6ubuntu2.12] (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libgssapi-krb5-2 [1.20.1-6ubuntu2.12] (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libkrb5support0 [1.20.1-6ubuntu2.12] (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) [libkrb5-3:amd64 ]
+Inst libkrb5-3 [1.20.1-6ubuntu2.12] (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libsqlite3-0 [3.45.1-1ubuntu2.12] (3.45.1-1ubuntu2.15 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libtirpc-common [1.3.4+ds-1.1build1] (1.3.4+ds-1.1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst libtirpc3t64 [1.3.4+ds-1.1build1] (1.3.4+ds-1.1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst locales [2.39-0ubuntu8.13] (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst rsyslog [8.2312.0-3ubuntu9.7] (8.2312.0-3ubuntu9.8 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst sudo [1.9.15p5-3ubuntu5.24.04.4] (1.9.15p5-3ubuntu5.24.04.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst vim [2:9.1.0016-1ubuntu7.20] (2:9.1.0016-1ubuntu7.22 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst vim-common [2:9.1.0016-1ubuntu7.20] (2:9.1.0016-1ubuntu7.22 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all]) [vim-tiny:amd64 ]
+Inst vim-tiny [2:9.1.0016-1ubuntu7.20] (2:9.1.0016-1ubuntu7.22 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst vim-runtime [2:9.1.0016-1ubuntu7.20] (2:9.1.0016-1ubuntu7.22 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst xxd [2:9.1.0016-1ubuntu7.20] (2:9.1.0016-1ubuntu7.22 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst wget [1.21.4-1ubuntu4.5] (1.21.4-1ubuntu4.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst cryptsetup-initramfs [2:2.7.0-1ubuntu4.2] (2:2.7.0-1ubuntu4.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all]) []
+Inst cryptsetup-bin [2:2.7.0-1ubuntu4.2] (2:2.7.0-1ubuntu4.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst cryptsetup [2:2.7.0-1ubuntu4.2] (2:2.7.0-1ubuntu4.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst curl [8.5.0-2ubuntu10.16] (8.5.0-2ubuntu10.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libcurl4t64 [8.5.0-2ubuntu10.16] (8.5.0-2ubuntu10.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst jq [1.7.1-3ubuntu0.24.04.3] (1.7.1-3ubuntu0.24.04.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libjq1 [1.7.1-3ubuntu0.24.04.3] (1.7.1-3ubuntu0.24.04.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libarchive13t64 [3.7.2-2ubuntu0.9] (3.7.2-2ubuntu0.10 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libcurl3t64-gnutls [8.5.0-2ubuntu10.16] (8.5.0-2ubuntu10.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst liberror-perl [0.17029-2] (0.17029-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst libgstreamer1.0-0 [1.24.2-1ubuntu0.2] (1.24.2-1ubuntu0.3 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-headers-6.8.0-163 (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst linux-headers-6.8.0-163-generic (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-modules-6.8.0-163-generic (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-image-6.8.0-163-generic (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-virtual [6.8.0-155.155] (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst linux-image-virtual [6.8.0-155.155] (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst linux-headers-virtual [6.8.0-155.155] (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst linux-headers-generic [6.8.0-155.155] (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-tools-common [6.8.0-155.155] (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst linux-tools-6.8.0-163 (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-tools-6.8.0-163-generic (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst patch [2.7.6-7ubuntu0.24.04.1] (2.7.6-7ubuntu0.24.04.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libperl5.38t64 (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf perl (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf perl-modules-5.38 (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf libheif-plugin-aomenc (1.17.6-1ubuntu4.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libheif1 (1.17.6-1ubuntu4.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libheif-plugin-aomdec (1.17.6-1ubuntu4.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libgd3 (2.3.3-9ubuntu5.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libc-devtools (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libc6-dev (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libc-dev-bin (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-libc-dev (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf rsync (3.2.8-0ubuntu0.24.04.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf krb5-locales (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf libbpf1 (1:1.3.0-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libcryptsetup12 (2:2.7.0-1ubuntu4.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libexpat1 (2.6.1-2ubuntu0.10 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libk5crypto3 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libgssapi-krb5-2 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libkrb5support0 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libkrb5-3 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libsqlite3-0 (3.45.1-1ubuntu2.15 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libtirpc-common (1.3.4+ds-1.1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf libtirpc3t64 (1.3.4+ds-1.1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf locales (2.39-0ubuntu8.14 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf rsyslog (8.2312.0-3ubuntu9.8 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf sudo (1.9.15p5-3ubuntu5.24.04.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf vim (2:9.1.0016-1ubuntu7.22 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf vim-common (2:9.1.0016-1ubuntu7.22 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf vim-tiny (2:9.1.0016-1ubuntu7.22 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf vim-runtime (2:9.1.0016-1ubuntu7.22 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf xxd (2:9.1.0016-1ubuntu7.22 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf wget (1.21.4-1ubuntu4.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf cryptsetup-initramfs (2:2.7.0-1ubuntu4.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf cryptsetup-bin (2:2.7.0-1ubuntu4.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf cryptsetup (2:2.7.0-1ubuntu4.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf curl (8.5.0-2ubuntu10.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libcurl4t64 (8.5.0-2ubuntu10.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf jq (1.7.1-3ubuntu0.24.04.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libjq1 (1.7.1-3ubuntu0.24.04.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libarchive13t64 (3.7.2-2ubuntu0.10 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libcurl3t64-gnutls (8.5.0-2ubuntu10.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf liberror-perl (0.17029-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf libgstreamer1.0-0 (1.24.2-1ubuntu0.3 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-headers-6.8.0-163 (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf linux-headers-6.8.0-163-generic (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-modules-6.8.0-163-generic (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-image-6.8.0-163-generic (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-virtual (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-image-virtual (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-headers-virtual (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-headers-generic (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-tools-common (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf linux-tools-6.8.0-163 (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-tools-6.8.0-163-generic (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf patch (2.7.6-7ubuntu0.24.04.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])

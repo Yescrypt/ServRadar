@@ -1,0 +1,4 @@
+total 8
+drwxr-xr-x 2 root root 4096 2026-12-13 12:55:40.069066103 +0000 .
+drwxr-xr-x 5 root root 4096 2026-12-31 14:28:48.680414060 +0000 ..
+-rw-r--r-- 1 root root    0 2026-12-31 13:33:12.453999639 +0000 update-success-stamp
