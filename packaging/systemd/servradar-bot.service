@@ -1,0 +1,50 @@
+[Unit]
+Description=ServRadar bot (checks and Telegram messages)
+Documentation=https://github.com/Yescrypt/servradar
+Wants=network-online.target servradar-collector.socket
+After=network-online.target servradar-collector.socket
+# A bot that gave up after repeated crashes would lose urgent alerts silently.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/servradar bot
+User=servradar
+Group=servradar
+Restart=always
+RestartSec=60
+StateDirectory=servradar
+StateDirectoryMode=0700
+UMask=0077
+# The token file stays root-only; systemd hands the bot a private copy.
+LoadCredential=token:/etc/servradar/token
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# AF_NETLINK: name resolution and interface listing need it.
+# No IPAddressDeny=any: the bot has to reach Telegram and the vulnerability feeds.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~ptrace process_vm_readv process_vm_writev
+MemoryMax=300M
+CPUQuota=25%
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

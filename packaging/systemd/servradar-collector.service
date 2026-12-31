@@ -1,0 +1,35 @@
+[Unit]
+Description=ServRadar collector (read-only, privileged)
+Documentation=https://github.com/Yescrypt/servradar
+Requires=servradar-collector.socket
+After=servradar-collector.socket
+
+[Service]
+ExecStart=/usr/bin/servradar collector
+User=root
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+# The collector never uses the network; it only serves a unix socket.
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+# No PrivateNetwork=yes: /proc/net would then list an empty network, not the host ports.
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# CAP_SYS_PTRACE is needed to read /proc/PID/fd, exe and maps of other processes. The
+# filter stops attaching to them, but /proc/PID/mem stays reachable: a hijacked collector
+# could still read their memory. See docs/SECURITY-MODEL.md.
+SystemCallFilter=~ptrace process_vm_readv process_vm_writev
+MemoryMax=300M
+Nice=10

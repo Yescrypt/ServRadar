@@ -1,0 +1,12 @@
+[Unit]
+Description=ServRadar collector socket
+Documentation=https://github.com/Yescrypt/servradar
+
+[Socket]
+ListenStream=/run/servradar/collector.sock
+SocketUser=root
+SocketGroup=servradar
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target
