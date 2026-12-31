@@ -93,11 +93,16 @@ func defaultChannels() []Channel {
 	}
 }
 
-// Load reads the file at path. A missing file gives the defaults.
-// Any other failure is returned as *Error.
+// Load reads the file at path. Every failure is returned as *Error.
+// Only the default file may be missing: a path given by hand that does not
+// exist is probably mistyped.
 func Load(path string) (Config, error) {
+	return load(path, path == DefaultPath)
+}
+
+func load(path string, mayBeMissing bool) (Config, error) {
 	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	if mayBeMissing && errors.Is(err, fs.ErrNotExist) {
 		return defaults(), nil
 	}
 	problems := &Error{}

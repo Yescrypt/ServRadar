@@ -60,12 +60,20 @@ ssh = false
 }
 
 func TestLoadMissingFile(t *testing.T) {
-	got, err := Load(filepath.Join(t.TempDir(), "none.toml"))
+	path := filepath.Join(t.TempDir(), "none.toml")
+	got, err := load(path, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, defaults()) {
 		t.Errorf("got %+v, want defaults", got)
+	}
+
+	// A path given by hand must exist.
+	_, err = Load(path)
+	var bad *Error
+	if !errors.As(err, &bad) || bad.Problems[0].Code != "config.unreadable" {
+		t.Errorf("got %v, want config.unreadable", err)
 	}
 }
 
