@@ -99,12 +99,14 @@ func (t terminal) withConfig(command string, rest []string, stderr io.Writer) in
 		return t.badUsage(stderr)
 	}
 
+	if command == "collector" {
+		// It needs no settings yet. An error in the file must not stop it:
+		// systemd would give up on the socket after a few failed starts.
+		return runCollector()
+	}
 	if _, err := config.Load(*path); err != nil {
 		t.configError(stderr, *path, err)
 		return exitError
-	}
-	if command == "collector" {
-		return runCollector()
 	}
 	t.say(stderr, "cli.not_ready", map[string]string{"command": command})
 	return exitError

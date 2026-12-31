@@ -111,6 +111,15 @@ func TestLanguage(t *testing.T) {
 	}
 }
 
+func TestCollectorIgnoresBrokenConfig(t *testing.T) {
+	path := writeConfig(t, "nonsense = 1\n")
+	_, stdout, stderr := runWith(nil, "collector", "--config", path)
+	checkStream(t, "stdout", stdout, "collector stopped") // it got as far as asking for its socket
+	if stderr != "" {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
 func TestTokenInConfigIsHidden(t *testing.T) {
 	secret := strings.Repeat("Ab_-9", 7)
 	token := strings.Repeat("1", 9) + ":" + secret

@@ -36,5 +36,7 @@ UMask=0077
 RestrictRealtime=yes
 ProtectClock=yes
 ProtectHostname=yes
+# A core dump could contain passwords from container environments.
+LimitCORE=0
 MemoryMax=300M
 Nice=10
