@@ -23,30 +23,24 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Yescrypt/servradar/internal/assess"
+	"github.com/Yescrypt/servradar/internal/checks"
 	"github.com/Yescrypt/servradar/internal/collectclient"
-	"github.com/Yescrypt/servradar/internal/collector"
 	"github.com/Yescrypt/servradar/internal/config"
 	"github.com/Yescrypt/servradar/internal/feeds"
 	"github.com/Yescrypt/servradar/internal/logging"
 	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/servradar/internal/scan"
 	"github.com/Yescrypt/servradar/internal/store"
 )
 
 // serviceUser is the user of the bot. It may talk to the collector.
 const serviceUser = "servradar"
 
-// Vulnerability IDs shown for one finding. All of them are in the JSON.
-const shownIDs = 3
-
-// scanResult is what "scan --json" prints.
-type scanResult struct {
-	*assess.Report
-	Score     *int              `json:"score"`     // null: nothing was checked
-	Ignored   []string          `json:"ignored"`   // fingerprints that the owner ignores, not in the score
-	Unchecked []model.Unchecked `json:"unchecked"` // places where projects may be missing
-	Warnings  []string          `json:"warnings"`  // of the collector
-}
+// How many are shown for one finding. All of them are in the JSON.
+const (
+	shownIDs   = 3
+	shownNames = 8
+)
 
 // scan runs one check without Telegram and without changing the database.
 func (t terminal) scan(configPath string, asJSON bool, stdout, stderr io.Writer) int {
@@ -204,24 +198,14 @@ func credentialOf(name string) (*syscall.Credential, error) {
 	return &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}, nil
 }
 
-func newFeeds(saved *store.Store, cfg config.Config) assess.Databases {
+func newFeeds(saved *store.Store, cfg config.Config) scan.Databases {
 	return feeds.New(saved, version, cfg.Projects.PrivateScopes)
 }
 
 // scanOnce works on a private copy of the database: the answers saved there
 // make it fast, and the owner's choices ("ignore") are known.
 func scanOnce(ctx context.Context, cfg config.Config, socket, database string,
-	open func(*store.Store, config.Config) assess.Databases) (*scanResult, error) {
-	now := time.Now()
-	if !cfg.Checks.Packages {
-		return &scanResult{Report: &assess.Report{At: now, Findings: []model.Finding{},
-			Notes: []assess.Note{{Code: "packages_off"}}},
-			Ignored: []string{}, Unchecked: []model.Unchecked{}, Warnings: []string{}}, nil
-	}
-	server, warnings, err := readServer(ctx, socket)
-	if err != nil {
-		return nil, err
-	}
+	open func(*store.Store, config.Config) scan.Databases) (*scan.Result, error) {
 	dir, err := os.MkdirTemp("", "servradar-scan-")
 	if err != nil {
 		return nil, err
@@ -232,90 +216,23 @@ func scanOnce(ctx context.Context, cfg config.Config, socket, database string,
 		return nil, err
 	}
 	defer saved.Close()
-
-	report, err := assess.Run(ctx, open(saved, cfg), server, now)
+	result, err := scan.Run(ctx, scan.Input{Config: cfg, Socket: socket, Saved: saved, Data: open(saved, cfg), Now: time.Now()})
 	if err != nil {
 		return nil, err
 	}
-	// Saving into the copy applies the same rules as in the bot, for example
-	// that an ignored finding comes back when it is attacked.
-	if err := assess.Save(ctx, saved, report); err != nil {
-		return nil, err
+	// Somebody waits at the terminal and can start the collector.
+	if result.CollectorErr != nil {
+		return nil, result.CollectorErr
 	}
-	stored, err := saved.Findings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	ignored := map[string]bool{}
-	for _, f := range stored {
-		ignored[f.Fingerprint] = f.Status == "ignored"
-	}
-	result := &scanResult{Report: report, Ignored: []string{}, Unchecked: server.Unchecked, Warnings: warnings}
-	for _, f := range report.Findings {
-		if ignored[f.Fingerprint] {
-			result.Ignored = append(result.Ignored, f.Fingerprint)
-		}
-	}
-	score := assess.Score(result.count(model.Red), result.count(model.Yellow))
-	result.Score = &score
 	return result, nil
 }
 
-// readServer asks the collector. Without the projects there is nothing to
-// check. Without the ports the check goes on and expects the worst.
-func readServer(ctx context.Context, socket string) (assess.Server, []string, error) {
-	server := assess.Server{}
-	projects, unchecked, warnings, err := collectclient.Projects(ctx, socket)
-	if err != nil {
-		return server, nil, err
-	}
-	server.Projects, server.ProjectsRead = projects, true
-	server.Unchecked = append([]model.Unchecked{}, unchecked...) // not null in the JSON
-	server.NoDocker = slices.Contains(warnings, collector.WarnDockerMissing)
-
-	ports, portWarnings, err := collectclient.Ports(ctx, socket)
-	if err != nil {
-		slog.Warn("cannot read the ports", "error", err)
-	}
-	server.Ports, server.NetworkRead = ports, err == nil && len(portWarnings) == 0
-	containers, containerWarnings, err := collectclient.Containers(ctx, socket)
-	if err != nil {
-		slog.Warn("cannot read the containers", "error", err)
-	}
-	server.Containers = containers
-	server.NetworkRead = server.NetworkRead && err == nil && !slices.ContainsFunc(containerWarnings, hidesContainers)
-	all := slices.Concat([]string{}, warnings, portWarnings, containerWarnings)
-	// Most servers have no Docker, and that is no problem.
-	all = slices.DeleteFunc(all, func(warning string) bool { return warning == collector.WarnDockerMissing })
-	return server, all, ctx.Err()
-}
-
-// hidesContainers is false for the warnings that say that there are none.
-func hidesContainers(warning string) bool {
-	return warning != collector.WarnDockerMissing && warning != collector.WarnDockerNotRunning
-}
-
-func (r *scanResult) isIgnored(f model.Finding) bool {
-	return slices.Contains(r.Ignored, f.Fingerprint)
-}
-
-// count returns the findings of one severity that the owner does not ignore.
-func (r *scanResult) count(severity model.Severity) int {
-	n := 0
-	for _, f := range r.Findings {
-		if f.Severity == severity && !r.isIgnored(f) {
-			n++
-		}
-	}
-	return n
-}
-
 // scanText is the result for a person.
-func (t terminal) scanText(r *scanResult) string {
+func (t terminal) scanText(r *scan.Result) string {
 	var out strings.Builder
 	out.WriteString("\n")
 	for _, f := range r.Findings {
-		if !r.isIgnored(f) {
+		if !r.IsIgnored(f) {
 			t.findingText(&out, f)
 		}
 	}
@@ -325,45 +242,91 @@ func (t terminal) scanText(r *scanResult) string {
 	}
 	if len(r.Notes)+len(r.Warnings) > 0 {
 		t.say(&out, "scan.unknown_title", nil)
+		said := ""
 		for _, note := range r.Notes {
-			t.say(&out, "scan.note_"+note.Code, note.Params)
+			// Notes that differ only in a detail of the JSON have the same text.
+			line := t.text("scan.note_"+note.Code, note.Params) + "\n"
+			if !strings.Contains(said, line) {
+				said += line
+			}
 		}
+		out.WriteString(said)
 		if len(r.Warnings) > 0 {
 			t.say(&out, "scan.warnings", map[string]string{"count": strconv.Itoa(len(r.Warnings))})
 		}
 		out.WriteString("\n")
 	}
 	if r.Score != nil {
+		gaps := ""
+		if len(r.Notes)+len(r.Warnings) > 0 {
+			gaps = t.text("scan.gaps", nil)
+		}
 		t.say(&out, "scan.summary", map[string]string{
-			"score": strconv.Itoa(*r.Score), "projects": strconv.Itoa(r.Projects),
-			"red": strconv.Itoa(r.count(model.Red)), "yellow": strconv.Itoa(r.count(model.Yellow)),
-			"grey": strconv.Itoa(r.count(model.Grey)), "ignored": strconv.Itoa(len(r.Ignored)),
+			"score": strconv.Itoa(*r.Score), "gaps": gaps, "projects": strconv.Itoa(r.Projects),
+			"red": strconv.Itoa(r.Count(model.Red)), "yellow": strconv.Itoa(r.Count(model.Yellow)),
+			"grey": strconv.Itoa(r.Count(model.Grey)), "ignored": strconv.Itoa(len(r.Ignored)),
 		})
 	}
 	return out.String()
 }
 
 func (t terminal) findingText(out io.Writer, f model.Finding) {
-	place := f.ProjectName
-	if f.Path != "" {
-		place += ", " + f.Path
-	}
+	places := []string{f.ProjectName, f.Path}
 	if f.Container != "" {
-		place += ", " + t.text("scan.container", map[string]string{"name": f.Container})
+		places = append(places, t.text("scan.container", map[string]string{"name": f.Container}))
 	}
-	t.say(out, "scan.finding_"+string(f.Severity), map[string]string{"package": f.Subject, "place": place})
+	places = slices.DeleteFunc(places, func(place string) bool { return place == "" })
+	date := t.text("scan.date_unknown", nil)
+	if !f.EndsAt.IsZero() {
+		date = f.EndsAt.Format("2006-01-02") // a day, not a moment: no time zone
+	}
+	params := map[string]string{"subject": f.Subject, "current": f.Current, "target": f.Target,
+		"port": strconv.Itoa(f.Port), "date": date, "names": shorten(f.Names, shownNames)}
+
+	title := t.text(titleKey(f), params)
+	if len(places) > 0 {
+		title += " (" + strings.Join(places, ", ") + ")"
+	}
+	t.say(out, "scan.finding_"+string(f.Severity), map[string]string{"title": title})
 	for _, reason := range f.Reasons {
-		t.say(out, "scan.reason_"+reason, nil)
+		t.say(out, "scan.reason_"+reason, params)
+	}
+	if len(f.Names) > 0 {
+		t.say(out, "scan.names", params)
 	}
 	for _, fix := range f.Fixes {
 		t.fixText(out, fix)
 	}
-	ids := strings.Join(f.VulnIDs[:min(shownIDs, len(f.VulnIDs))], ", ")
-	if len(f.VulnIDs) > shownIDs {
-		ids += ", ..."
+	switch f.Kind {
+	case checks.KindEOL:
+		if f.Target != "" {
+			t.say(out, "scan.advice_eol", params)
+		}
+	case checks.KindPort, checks.KindSecretFile:
+		t.say(out, "scan.advice_"+f.Kind, params)
+	case checks.KindSSH:
+		t.say(out, "scan.advice_ssh_"+f.Subject, params)
 	}
-	t.say(out, "scan.vulnerabilities", map[string]string{"count": strconv.Itoa(len(f.VulnIDs)), "ids": ids})
+	if len(f.VulnIDs) > 0 {
+		t.say(out, "scan.vulnerabilities", map[string]string{"count": strconv.Itoa(len(f.VulnIDs)), "ids": shorten(f.VulnIDs, shownIDs)})
+	}
 	fmt.Fprintln(out)
+}
+
+// titleKey: some kinds have a code as the subject, others a name.
+func titleKey(f model.Finding) string {
+	switch f.Kind {
+	case checks.KindOS, checks.KindAutoUpdate, checks.KindReboot, checks.KindRestart, checks.KindSSH:
+		return "scan.title_" + f.Kind + "_" + f.Subject
+	}
+	return "scan.title_" + f.Kind
+}
+
+func shorten(list []string, most int) string {
+	if len(list) > most {
+		return strings.Join(list[:most], ", ") + ", ..."
+	}
+	return strings.Join(list, ", ")
 }
 
 func (t terminal) fixText(out io.Writer, fix model.Fix) {

@@ -1,0 +1,21 @@
+server {
+    server_name shop.example.com www.shop.example.com; # both
+    # server_name old.example.com;
+    root /var/www/${host}/public;
+
+    location ~ /\.(?!well-known) { deny all; }
+    location ~* "^/x{2,3}\"$" { return 404; }
+    location /old { if ($arg_a) { return 444; } }
+
+    include snippets/ssl.conf;
+    listen unix:/run/shop.sock;
+}
+server {
+    if ($host = shop.example.com) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+    listen 80;
+    server_name shop.example.com;
+    return 404; # managed by Certbot
+}

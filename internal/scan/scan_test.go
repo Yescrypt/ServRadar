@@ -1,0 +1,108 @@
+package scan
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/Yescrypt/servradar/internal/assess"
+	"github.com/Yescrypt/servradar/internal/config"
+	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/servradar/internal/store"
+)
+
+const failed = `{"v":1,"ok":false,"error":"failed"}`
+
+func answer(data string) string { return `{"v":1,"ok":true,"data":` + data + `,"warnings":[]}` }
+
+func fakeCollector(t *testing.T, answers map[string]string) string {
+	t.Helper()
+	socket := filepath.Join(t.TempDir(), "c.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			var request struct{ Op string }
+			data, _ := io.ReadAll(conn)
+			_ = json.Unmarshal(data, &request)
+			_, _ = io.WriteString(conn, answers[request.Op])
+			conn.Close()
+		}
+	}()
+	return socket
+}
+
+// The checks do not depend on each other: a failed one hides nothing that the
+// others find, solves no old problem, and is told.
+func TestChecksAreIndependent(t *testing.T) {
+	ctx := context.Background()
+	saved, err := store.Open(ctx, filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer saved.Close()
+	run := func(answers map[string]string) *Result {
+		t.Helper()
+		result, err := Run(ctx, Input{Config: config.Config{Checks: config.Checks{Ports: true, SSH: true}},
+			Socket: fakeCollector(t, answers), Saved: saved, Now: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	stored := func() (kinds []string) {
+		t.Helper()
+		list, err := saved.Findings(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range list {
+			kinds = append(kinds, f.Kind)
+		}
+		slices.Sort(kinds)
+		return kinds
+	}
+	redis := answer(`[{"proto":"tcp","address":"0.0.0.0","port":6379,"process":"redis-server"}]`)
+	password := answer(`{"installed":true,"known":true,"password_authentication":"yes","kbd_interactive_authentication":"no",
+		"permit_root_login":"no","permit_empty_passwords":"no","pubkey_authentication":"yes"}`)
+
+	first := run(map[string]string{"projects": failed, "ports": redis, "containers": answer("[]"), "ssh_config": password})
+	if first.CollectorErr == nil || len(first.Findings) != 2 || first.Findings[0].Severity != model.Red || *first.Score > 40 {
+		t.Errorf("without projects: %+v, score %v", first, first.Score)
+	}
+	second := run(map[string]string{"projects": answer("[]"), "ports": failed, "containers": failed, "ssh_config": failed})
+	for _, code := range []string{"network_unknown", "check_failed_ssh"} {
+		if !slices.ContainsFunc(second.Notes, func(n assess.Note) bool { return n.Code == code }) {
+			t.Errorf("no note %s: %+v", code, second.Notes)
+		}
+	}
+	if got := stored(); !slices.Equal(got, []string{"port", "ssh"}) {
+		t.Errorf("a failed check solved something: %v", got)
+	}
+	closed := answer(`[{"proto":"tcp","address":"127.0.0.1","port":6379,"process":"redis-server"}]`)
+	third := run(map[string]string{"projects": answer("[]"), "ports": closed, "containers": answer("[]"), "ssh_config": password})
+	if got := stored(); !slices.Equal(got, []string{"ssh"}) || len(third.Findings) != 1 {
+		t.Errorf("the closed port is still there: %v, %+v", got, third.Findings)
+	}
+}
+
+func TestNginxContainers(t *testing.T) {
+	version := map[string]string{"NGINX_VERSION": "1.27"}
+	got := nginxContainers([]model.Container{{Name: "web", State: "running", Versions: version},
+		{Name: "old", State: "exited", Versions: version}, {Name: "db", State: "running"}})
+	if len(got) != 1 || got[0].Params["name"] != "Nginx (web)" {
+		t.Errorf("%+v", got)
+	}
+}

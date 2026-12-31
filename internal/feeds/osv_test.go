@@ -549,3 +549,22 @@ func TestPackagesLargeDetail(t *testing.T) {
 		t.Errorf("%+v", vulns)
 	}
 }
+
+func TestSystemCVEs(t *testing.T) {
+	osv := &fakeOSV{batch: listing(map[string][]string{
+		"linux": {"UBUNTU-CVE-2024-1086", "USN-1-1", "DEBIAN-CVE-2025-12345", "UBUNTU-CVE-2024-1x"}})}
+	f := testFeeds(t, osv.ServeHTTP)
+	linux := model.Package{Ecosystem: "Ubuntu:24.04:LTS", Name: "linux", Version: "6.8.0-45.45"}
+	clean := model.Package{Ecosystem: "Ubuntu:24.04:LTS", Name: "clean", Version: "1"}
+	got, complete, err := f.SystemCVEs(t.Context(), []model.Package{linux, clean, {Ecosystem: "Ubuntu:24.04:LTS"}, linux})
+	if err != nil || !complete || len(got) != 4 {
+		t.Fatal(got, complete, err)
+	}
+	want := []string{"CVE-2024-1086", "CVE-2025-12345"}
+	if !slices.Equal(got[0], want) || !slices.Equal(got[3], want) || got[1] == nil || len(got[1]) != 0 || got[2] != nil {
+		t.Errorf("%#v", got)
+	}
+	if len(osv.details) != 0 {
+		t.Errorf("details were loaded: %v", osv.details)
+	}
+}

@@ -580,7 +580,8 @@ func TestSaveAndResolve(t *testing.T) {
 	data := &fakeData{vulns: map[string][]feeds.Vulnerability{"p@1.0.0": {vuln("1", critical, "1.0.1")}}}
 	count := func(server Server) int {
 		t.Helper()
-		if err := Save(t.Context(), saved, check(t, data, server)); err != nil {
+		report := check(t, data, server)
+		if err := saved.SyncFindings(t.Context(), report.At, report.Findings, report.Covers); err != nil {
 			t.Fatal(err)
 		}
 		list, err := saved.Findings(t.Context())

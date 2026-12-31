@@ -90,6 +90,7 @@ const (
 var (
 	// An ID goes into an address and to the user, so only plain ones pass.
 	osvIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$`)
+	osvSystemID  = regexp.MustCompile(`^(?:UBUNTU|DEBIAN)-(CVE-\d{4}-\d{4,})$`)
 	osvCVEID     = regexp.MustCompile(`^CVE-\d{4}-\d{4,19}$`)
 	osvCVEInText = regexp.MustCompile(`CVE-\d{4}-\d{4,19}`)
 )
@@ -123,10 +124,54 @@ func (q *osvQuery) key() string {
 // limit of its own project. complete is false when OSV did not answer
 // everything. When all calls were complete, call OSVUpdated.
 func (f *Feeds) Packages(ctx context.Context, packages []model.Package) (results []PackageResult, complete bool, err error) {
+	results, asked, queries, complete, err := f.osvFind(ctx, packages)
+	if err != nil {
+		return nil, false, err
+	}
+	details, all, err := f.osvDetails(ctx, queries)
+	if err != nil {
+		return nil, false, err
+	}
+	osvJoinAll(queries, details)
+	for i, q := range asked {
+		if q != nil {
+			results[i].Vulns, results[i].CheckedAt, results[i].Reason = q.vulns, q.checked, q.reason
+		}
+	}
+	return results, complete && all, nil
+}
+
+// SystemCVEs returns the CVEs of packages of Ubuntu or Debian, in the same
+// order, nil when nothing is known about a package. These two have one record
+// for every CVE and its ID contains the number, so no details are loaded: an
+// old kernel alone has 13000 of them. Their other records (USN, DSA) only
+// repeat the same CVEs.
+func (f *Feeds) SystemCVEs(ctx context.Context, packages []model.Package) (cves [][]string, complete bool, err error) {
+	_, asked, _, complete, err := f.osvFind(ctx, packages)
+	if err != nil {
+		return nil, false, err
+	}
+	cves = make([][]string, len(packages))
+	for i, q := range asked {
+		if q == nil || q.reason != "" {
+			continue
+		}
+		cves[i] = []string{}
+		for _, listed := range q.found {
+			if match := osvSystemID.FindStringSubmatch(listed.ID); match != nil {
+				cves[i] = append(cves[i], match[1])
+			}
+		}
+	}
+	return cves, complete, nil
+}
+
+// osvFind asks for the list of IDs of every package. asked is nil for packages
+// that are not asked, equal packages share one of the queries.
+func (f *Feeds) osvFind(ctx context.Context, packages []model.Package) (results []PackageResult, asked, queries []*osvQuery, complete bool, err error) {
 	results = make([]PackageResult, len(packages))
-	asked := make([]*osvQuery, len(packages)) // nil when the package is not asked
+	asked = make([]*osvQuery, len(packages))
 	unique := map[string]*osvQuery{}
-	queries := []*osvQuery{}
 	for i, p := range packages {
 		results[i] = PackageResult{Package: p, Reason: f.osvSkip(p)}
 		if results[i].Reason != "" {
@@ -146,11 +191,11 @@ func (f *Feeds) Packages(ctx context.Context, packages []model.Package) (results
 	for batch := range slices.Chunk(queries, osvBatchSize) {
 		f.osvAsk(ctx, batch, &refused)
 		if err := ctx.Err(); err != nil {
-			return nil, false, err
+			return nil, nil, nil, false, err
 		}
 		all, err := f.osvLists(ctx, batch)
 		if err != nil {
-			return nil, false, err
+			return nil, nil, nil, false, err
 		}
 		complete = complete && all
 		for _, q := range batch {
@@ -160,17 +205,7 @@ func (f *Feeds) Packages(ctx context.Context, packages []model.Package) (results
 			}
 		}
 	}
-	details, all, err := f.osvDetails(ctx, queries)
-	if err != nil {
-		return nil, false, err
-	}
-	osvJoinAll(queries, details)
-	for i, q := range asked {
-		if q != nil {
-			results[i].Vulns, results[i].CheckedAt, results[i].Reason = q.vulns, q.checked, q.reason
-		}
-	}
-	return results, complete && all, nil
+	return results, asked, queries, complete, nil
 }
 
 // OSVUpdated remembers that OSV has answered everything of a whole scan.

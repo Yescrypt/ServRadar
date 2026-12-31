@@ -15,10 +15,12 @@ import (
 	"time"
 
 	"github.com/Yescrypt/servradar/internal/assess"
+	"github.com/Yescrypt/servradar/internal/checks"
 	"github.com/Yescrypt/servradar/internal/config"
 	"github.com/Yescrypt/servradar/internal/feeds"
 	"github.com/Yescrypt/servradar/internal/i18n"
 	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/servradar/internal/scan"
 	"github.com/Yescrypt/servradar/internal/store"
 )
 
@@ -79,7 +81,17 @@ func (fakeDatabases) ReleaseDate(context.Context, model.Package) (feeds.ReleaseD
 	return feeds.ReleaseDate{Known: true, At: time.Now().AddDate(-1, 0, 0)}, nil
 }
 
-func openFake(*store.Store, config.Config) assess.Databases { return fakeDatabases{} }
+func (fakeDatabases) SystemCVEs(context.Context, []model.Package) ([][]string, bool, error) {
+	return nil, false, nil
+}
+func (fakeDatabases) Lifecycles(context.Context) (map[string]feeds.Lifecycle, error) { return nil, nil }
+
+func openFake(*store.Store, config.Config) scan.Databases { return fakeDatabases{} }
+
+// notes leaves out the checks that the test itself switched off.
+func notes(r *scan.Result) []assess.Note {
+	return slices.DeleteFunc(slices.Clone(r.Notes), func(n assess.Note) bool { return strings.HasSuffix(n.Code, "_off") })
+}
 
 var packagesOn = config.Config{Checks: config.Checks{Packages: true}}
 
@@ -102,11 +114,11 @@ func TestScanOnce(t *testing.T) {
 	if len(result.Findings) != 1 || result.Findings[0].Target != "4.17.21" || !slices.Equal(result.Warnings, []string{"w1"}) {
 		t.Fatalf("got %+v", result)
 	}
-	if len(result.Notes) != 0 { // a server without Docker is not a gap
+	if len(notes(result)) != 0 { // a server without Docker is not a gap
 		t.Errorf("notes %+v", result.Notes)
 	}
 	first := result.Findings[0]
-	want := assess.Score(result.count(model.Red), result.count(model.Yellow))
+	want := assess.Score(result.Count(model.Red), result.Count(model.Yellow))
 	if want == 100 || *result.Score != want {
 		t.Errorf("score %d, want %d and less than 100", *result.Score, want)
 	}
@@ -158,7 +170,7 @@ func TestScanUnknownNetwork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(result.Notes) != 1 || result.Notes[0].Code != "network_unknown" || result.Findings[0].Severity != model.Red {
+		if len(notes(result)) != 1 || notes(result)[0].Code != "network_unknown" || result.Findings[0].Severity != model.Red {
 			t.Errorf("%s: notes %+v, severity %s", name, result.Notes, result.Findings[0].Severity)
 		}
 	}
@@ -171,7 +183,7 @@ func TestScanWithoutProjects(t *testing.T) {
 		t.Errorf("got %+v", result)
 	}
 	result, err := scanOnce(context.Background(), config.Config{}, socket, "", openFake)
-	if err != nil || result.Score != nil || result.Notes[0].Code != "packages_off" {
+	if err != nil || result.Score != nil || len(result.Notes) != 6 {
 		t.Errorf("switched off: %+v, %v", result, err)
 	}
 }
@@ -182,12 +194,11 @@ func TestScanText(t *testing.T) {
 		t.Fatal(err)
 	}
 	score := 40
-	report := &assess.Report{Projects: 1, Findings: []model.Finding{
-		{Severity: model.Red, Fingerprint: "a", ProjectName: "shop\x1b[2J", Path: "/srv/shop", Subject: "<b>x</b>", Reasons: []string{"kev"},
+	result := &scan.Result{Projects: 1, Score: &score, Ignored: []string{"b"}, Findings: []model.Finding{
+		{Kind: model.KindPackage, Severity: model.Red, Fingerprint: "a", ProjectName: "shop\x1b[2J", Path: "/srv/shop", Subject: "<b>x</b>", Reasons: []string{"kev"},
 			Fixes: []model.Fix{{Current: "1.0", Target: "1.1", BreakRisk: "low"}}, VulnIDs: []string{"A", "B", "C", "D"}},
 		{Severity: model.Grey, Fingerprint: "b", Subject: "hidden"},
 	}}
-	result := &scanResult{Report: report, Score: &score, Ignored: []string{"b"}}
 	text := terminal{texts: texts, lang: "en"}.scanText(result)
 	for _, want := range []string{"🔴 <b>x</b> (shop[2J, /srv/shop)", "1.0 → 1.1", "low", "4 (A, B, C, ...)", "40/100", "Ignored: 1"} {
 		if !strings.Contains(text, want) {
@@ -211,11 +222,25 @@ func TestScanTextsExist(t *testing.T) {
 		{"assess/severity.go", `Reason\w+\s+= "(\w+)"`, "scan.reason_"},
 		{"assess/target.go", `Note\w+\s+= "(\w+)"`, "scan.fix_"},
 		{"assess/assess.go", `a\.note\("(\w+[a-z])"`, "scan.note_"},
+		{"checks/*.go", `Reason\w+\s+= "(\w+)"`, "scan.reason_"},
+		{"checks/*.go", `(?:Code: |note\()"(\w+[a-z])"`, "scan.note_"},
+		{"checks/*.go", `Name: "(\w+)", Kinds`, "scan.note_check_failed_"},
+		{"scan/scan.go", `"(\w+_off)"`, "scan.note_"},
 		{"feeds/osv.go", `Reason\w+\s+= "(\w+)"`, "scan.note_packages_"},
 	} {
-		data, err := os.ReadFile("../../internal/" + source.file)
+		files, err := filepath.Glob("../../internal/" + source.file)
 		if err != nil {
 			t.Fatal(err)
+		}
+		data := []byte{}
+		for _, file := range files {
+			text, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(file, "_test.go") {
+				data = append(data, text...)
+			}
 		}
 		codes := regexp.MustCompile(source.pattern).FindAllStringSubmatch(string(data), -1)
 		if len(codes) < 5 {
@@ -265,5 +290,36 @@ func TestScanWithoutCollector(t *testing.T) {
 	code := run([]string{"scan", "--json", "--config", writeConfig(t, "")}, &out, &errOut, func(string) string { return "" })
 	if code != exitError || out.Len() != 0 || !strings.Contains(errOut.String(), "Cannot reach the collector") {
 		t.Errorf("code %d, stdout %q, stderr %q", code, out.String(), errOut.String())
+	}
+}
+
+// Every kind of finding has a title, and the SSH advice says first how not to
+// lock oneself out.
+func TestServerFindingTexts(t *testing.T) {
+	texts, err := i18n.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lang := range []string{"en", "uz"} {
+		for kind, subjects := range map[string][]string{
+			checks.KindOS:         {checks.SubjectSecurityUpdates, checks.SubjectOtherRepository, checks.SubjectOldLists},
+			checks.KindAutoUpdate: {checks.SubjectAutoUpdateOff, checks.SubjectNotRunning},
+			checks.KindReboot:     {checks.SubjectReboot}, checks.KindRestart: {checks.SubjectServices},
+			checks.KindSSH: {checks.SubjectEmptyPasswords, checks.SubjectPasswords},
+			checks.KindEOL: {"php"}, checks.KindPort: {"redis 6379/tcp"}, checks.KindSecretFile: {"example.com/.env"},
+		} {
+			for _, subject := range subjects {
+				var out strings.Builder
+				terminal{texts: texts, lang: lang}.findingText(&out, model.Finding{Kind: kind, Subject: subject,
+					Severity: model.Yellow, Target: "9", Port: 6379, Names: []string{"nginx"}})
+				if text := out.String(); strings.Contains(text, "scan.") || strings.Contains(text, "{") || strings.Contains(text, "()") {
+					t.Errorf("%s %s %s:\n%s", lang, kind, subject, text)
+				}
+				if warning := strings.Index(out.String(), "⚠️"); kind == checks.KindSSH &&
+					(warning < 0 || strings.Index(out.String(), "systemctl reload") < warning) {
+					t.Errorf("%s: no warning before the SSH advice:\n%s", lang, out.String())
+				}
+			}
+		}
 	}
 }

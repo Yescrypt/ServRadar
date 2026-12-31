@@ -15,14 +15,12 @@ import (
 
 	"github.com/Yescrypt/servradar/internal/feeds"
 	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/store"
 )
 
 const (
 	projectTime = 15 * time.Minute // the first look at a project can need thousands of records
 	allTime     = 2 * time.Hour
 	oldAfter    = 48 * time.Hour
-	keepFeeds   = 30 * 24 * time.Hour
 
 	// A user can invent many bad projects. Their findings must not fill the memory.
 	allFindings     = 10_000
@@ -357,14 +355,6 @@ func (r *Report) mayHide(f model.Finding) bool {
 		folder := strings.TrimRight(place.Path, "/")
 		return f.Path == "" || f.Path == folder || strings.HasPrefix(f.Path, folder+"/")
 	})
-}
-
-// Save writes the findings of a report and forgets old answers of the feeds.
-func Save(ctx context.Context, saved *store.Store, r *Report) error {
-	if err := saved.SyncFindings(ctx, r.At, r.Findings, r.Covers); err != nil {
-		return err
-	}
-	return saved.PruneFeeds(ctx, r.At.Add(-keepFeeds))
 }
 
 // Score is 100 for a server without problems. One red finding keeps it at 40
