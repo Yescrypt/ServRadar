@@ -1,0 +1,34 @@
+[start]
+welcome = "👋 <b>Xush kelibsiz!</b>\nBotdan foydalanish uchun kanallarimizga obuna bo'ling:"
+joined = "✅ Obuna bo'ldim"
+
+[cli]
+usage = """
+ServRadar serveringizdagi eskirgan va ochiq qolgan narsalarni topib, sizga aytadi.
+
+Ishlatish: servradar BUYRUQ [--config PATH]
+
+Buyruqlar:
+  version    versiya va commit'ni ko'rsatadi
+  setup      birinchi marta sozlash
+  bot        asosiy servis
+  collector  tizim holatini o'qiydigan root qismi
+  scan       bir marta tekshirib, natijani terminalda ko'rsatadi
+
+Bayroqlar:
+  --config PATH  sozlama fayli qayerdaligi
+"""
+not_ready = "\"{command}\" buyrug'i hali tayyor emas."
+unknown_command = "Noma'lum buyruq: {command}"
+config_error = "{path} sozlama faylida xatolar bor:"
+
+[config]
+unreadable = "{path} faylini o'qib bo'lmadi."
+syntax = "Faylning {line}-qatori noto'g'ri yozilgan."
+unknown_key = "Noma'lum sozlama: {key}. Yozilishini tekshiring."
+not_absolute = "{key}: yo'l / belgisidan boshlanishi kerak (hozir: {value})."
+dotdot = "{key}: yo'lda .. bo'lmasligi kerak (hozir: {value})."
+bad_channel_url = "Kanal havolasi https://t.me/ bilan boshlanishi kerak (hozir: {value})."
+bad_time = "Vaqt 09:00 ko'rinishida yozilishi kerak (hozir: {value})."
+bad_timezone = "Noma'lum vaqt mintaqasi: {value}. Masalan: Asia/Tashkent."
+bad_weekday = "Kun inglizcha yozilishi kerak, masalan monday (hozir: {value})."

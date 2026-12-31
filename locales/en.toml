@@ -1,0 +1,34 @@
+[start]
+welcome = "👋 <b>Welcome!</b>\nTo use the bot, please join our channels:"
+joined = "✅ I have joined"
+
+[cli]
+usage = """
+ServRadar finds outdated and exposed things on your server and tells you about them.
+
+Usage: servradar COMMAND [--config PATH]
+
+Commands:
+  version    show the version and commit
+  setup      first-time setup
+  bot        main service
+  collector  the root part that reads the state of the system
+  scan       run one check and show the result in the terminal
+
+Flags:
+  --config PATH  where the settings file is
+"""
+not_ready = "The command \"{command}\" is not ready yet."
+unknown_command = "Unknown command: {command}"
+config_error = "There are problems in the settings file {path}:"
+
+[config]
+unreadable = "Cannot read the file {path}."
+syntax = "The file is written incorrectly at line {line}."
+unknown_key = "Unknown setting {key}. Check the spelling."
+not_absolute = "{key}: the path must start with / (now: {value})."
+dotdot = "{key}: the path must not contain .. (now: {value})."
+bad_channel_url = "The channel link must start with https://t.me/ (now: {value})."
+bad_time = "The time must look like 09:00 (now: {value})."
+bad_timezone = "Unknown time zone: {value}. Example: Asia/Tashkent."
+bad_weekday = "The day must be an English day name such as monday (now: {value})."
