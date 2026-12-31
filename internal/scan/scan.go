@@ -5,6 +5,7 @@ package scan
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"time"
 
@@ -79,10 +80,6 @@ func Run(ctx context.Context, in Input) (*Result, error) {
 		return nil, err
 	}
 	result.add(report.Findings, report.Notes)
-	if in.Config.Checks.SecretFiles {
-		result.add(nil, nginxContainers(server.Containers))
-	}
-	slices.SortStableFunc(result.Findings, func(a, b model.Finding) int { return b.Severity.Rank() - a.Severity.Rank() })
 
 	covers := func(f model.Finding) bool { return packages(f) || report.Covers(f) }
 	if err := in.Saved.SyncFindings(ctx, in.Now, result.Findings, covers); err != nil {
@@ -98,9 +95,6 @@ func Run(ctx context.Context, in Input) (*Result, error) {
 func (in Input) serverChecks(server assess.Server) []checks.Check {
 	on := in.Config.Checks
 	all := []checks.Check{}
-	if on.SecretFiles {
-		all = append(all, checks.SecretFiles())
-	}
 	if on.Ports {
 		all = append(all, checks.Ports(server, func(ctx context.Context, open []store.KnownPort) ([]store.KnownPort, error) {
 			return in.Saved.SyncPorts(ctx, in.Now, open)
@@ -113,7 +107,7 @@ func (in Input) serverChecks(server assess.Server) []checks.Check {
 	}
 	if on.OS {
 		all = append(all, checks.OSUpdates(in.Data))
-		all = append(all, checks.AutoUpdate(func(ctx context.Context) ([]model.Service, []string, error) {
+		all = append(all, checks.AutoUpdate(in.Data, func(ctx context.Context) ([]model.Service, []string, error) {
 			return collectclient.Services(ctx, in.Socket)
 		})...)
 	}
@@ -121,19 +115,10 @@ func (in Input) serverChecks(server assess.Server) []checks.Check {
 		all = append(all, checks.EOL(checks.EOLInput{System: checks.ReadSystem, Origins: checks.ReadOrigins,
 			Lifecycles: in.Data.Lifecycles, Server: server, ESM: checks.ReadESM, Now: in.Now}))
 	}
-	return all
-}
-
-// nginxContainers: their settings are inside, where the check of secret files
-// does not look, and silence would sound like "nothing found".
-func nginxContainers(containers []model.Container) []assess.Note {
-	notes := []assess.Note{}
-	for _, c := range containers {
-		if c.State == "running" && c.Versions["NGINX_VERSION"] != "" {
-			notes = append(notes, assess.Note{Code: "secret_other_server", Params: map[string]string{"name": "Nginx (" + c.Name + ")"}})
-		}
+	if on.SecretFiles {
+		all = append(all, checks.SecretFiles(server)) // the slowest one is the last
 	}
-	return notes
+	return all
 }
 
 // offNotes: a check that is switched off must not look like a good result.
@@ -155,7 +140,7 @@ func (r *Result) add(findings []model.Finding, notes []assess.Note) {
 	r.Findings = append(r.Findings, findings...)
 	for _, note := range notes {
 		// Two checks can miss the same thing, such as the list of ports.
-		if len(note.Params) > 0 || !slices.ContainsFunc(r.Notes, func(other assess.Note) bool { return other.Code == note.Code }) {
+		if !slices.ContainsFunc(r.Notes, func(other assess.Note) bool { return other.Code == note.Code && maps.Equal(other.Params, note.Params) }) {
 			r.Notes = append(r.Notes, note)
 		}
 	}
@@ -170,7 +155,14 @@ func (r *Result) rate(ctx context.Context, saved *store.Store) error {
 	ignored := map[string]bool{}
 	for _, f := range stored {
 		ignored[f.Fingerprint] = f.Status == "ignored"
+		for i := range r.Findings {
+			// The store keeps a higher severity when a source did not answer.
+			if r.Findings[i].Unsure && r.Findings[i].Fingerprint == f.Fingerprint {
+				r.Findings[i] = f.Finding
+			}
+		}
 	}
+	slices.SortStableFunc(r.Findings, func(a, b model.Finding) int { return b.Severity.Rank() - a.Severity.Rank() })
 	for _, f := range r.Findings {
 		if ignored[f.Fingerprint] {
 			r.Ignored = append(r.Ignored, f.Fingerprint)

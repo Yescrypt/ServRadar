@@ -36,19 +36,19 @@ func distroLabel(label string) bool {
 		label == "Debian Backports" || strings.HasPrefix(label, "UbuntuESM")
 }
 
-// parseSimulation reads "apt-get -s dist-upgrade". kept is the number of
+// parseSimulation reads "apt-get -s dist-upgrade". kept has the names of the
 // packages that are held back.
-func parseSimulation(output string) (upgrades []upgrade, kept int, err error) {
+func parseSimulation(output string) (upgrades []upgrade, kept []string, err error) {
 	broken := errors.New("unexpected output of apt-get")
 	summary := summaryLine.FindStringSubmatch(output)
 	if summary == nil {
-		return nil, 0, broken
+		return nil, nil, broken
 	}
 	inKept := false
 	for line := range strings.Lines(output) {
 		line = strings.TrimRight(line, "\n")
 		if inKept && strings.HasPrefix(line, "  ") {
-			kept += len(strings.Fields(line))
+			kept = append(kept, strings.Fields(line)...)
 			continue
 		}
 		inKept = line == "The following packages have been kept back:"
@@ -57,7 +57,7 @@ func parseSimulation(output string) (upgrades []upgrade, kept int, err error) {
 		}
 		part := instLine.FindStringSubmatch(line)
 		if part == nil {
-			return nil, 0, broken
+			return nil, nil, broken
 		}
 		u := upgrade{name: part[1], old: part[2], new: part[3]}
 		for _, text := range strings.Split(part[4], ", ") {
@@ -71,7 +71,7 @@ func parseSimulation(output string) (upgrades []upgrade, kept int, err error) {
 	upgraded, _ := strconv.Atoi(summary[1])
 	added, _ := strconv.Atoi(summary[2])
 	if len(upgrades) < upgraded+added {
-		return nil, 0, broken
+		return nil, nil, broken
 	}
 	return upgrades, kept, nil
 }

@@ -6,7 +6,6 @@ package checks
 import (
 	"context"
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,9 +62,9 @@ func (m machine) osUpdates(data SystemFeeds) Check {
 		if err != nil {
 			return Result{}, err
 		}
-		result := m.judgeUpgrades(ctx, data, system, upgrades)
-		if kept > 0 {
-			result.Notes = append(result.Notes, assess.Note{Code: "os_kept_back", Params: map[string]string{"count": strconv.Itoa(kept)}})
+		result := m.judgeUpgrades(ctx, data, system, upgrades, kept)
+		if len(kept) > 0 {
+			result.Notes = append(result.Notes, assess.Note{Code: "os_kept_back", Params: map[string]string{"count": strconv.Itoa(len(kept))}})
 		}
 		m.judgeLists(&result)
 		return result, nil
@@ -74,28 +73,54 @@ func (m machine) osUpdates(data SystemFeeds) Check {
 
 func coversNothing(model.Finding) bool { return false }
 
-func (m machine) judgeUpgrades(ctx context.Context, data SystemFeeds, system *System, upgrades []upgrade) Result {
-	security, other := []upgrade{}, []upgrade{}
+// judgeUpgrades: apt names only the newest repository of an update. A security
+// fix that a later ordinary update contains looks ordinary, so for those OSV is
+// asked whether they fix something. Packages that are held back are not in the
+// list of updates, but stay as dangerous as before.
+func (m machine) judgeUpgrades(ctx context.Context, data SystemFeeds, system *System, upgrades []upgrade, kept []string) Result {
+	security, other := []string{}, []string{}
+	doubtful, changes := []string{}, []change{} // of the same length
 	for _, u := range upgrades {
-		switch {
-		case u.old == "": // a new package replaces nothing
-		case !slices.ContainsFunc(u.repos, func(r aptRepo) bool { return distroLabel(r.label) }):
-			other = append(other, u)
-		case slices.ContainsFunc(u.repos, isSecurity):
-			security = append(security, u)
+		distro := slices.ContainsFunc(u.repos, func(r aptRepo) bool { return distroLabel(r.label) })
+		if u.old == "" {
+			if strings.HasPrefix(u.name, "linux-image-") && distro {
+				// A new kernel is a new package beside the old one, such as
+				// linux-image-6.8.0-163-generic. It replaces the one that runs.
+				doubtful, changes = append(doubtful, u.name), append(changes, m.kernelChange(system, u.new))
+			}
+			continue // any other new package replaces nothing
 		}
+		if !distro {
+			other = append(other, u.name)
+			continue
+		}
+		if slices.ContainsFunc(u.repos, isSecurity) {
+			security = append(security, u.name)
+		}
+		doubtful, changes = append(doubtful, u.name), append(changes, system.change(u.name, u.new))
 	}
-	result := Result{}
+	for _, name := range kept {
+		doubtful, changes = append(doubtful, name), append(changes, system.change(name, ""))
+	}
+
+	rated, notes, complete := rateChanges(ctx, data, system, changes)
+	// OSV answers with an empty list, not an error, for a release that it does
+	// not have. A waiting security update always closes something.
+	if complete && len(security) > 0 && !slices.ContainsFunc(rated, func(r rating) bool { return r.vulnerable }) {
+		complete = false
+		notes = append(notes, assess.Note{Code: "os_updates_not_rated"})
+	}
+	exploited := []string{}
+	for i, r := range rated {
+		if r.fixes || len(r.exploited) > 0 {
+			security = append(security, doubtful[i])
+		}
+		exploited = append(exploited, r.exploited...)
+	}
+	result := Result{Notes: notes, Covers: func(f model.Finding) bool { return complete || f.Subject != SubjectSecurityUpdates }}
 	if len(security) > 0 {
 		f := packagesFinding(SubjectSecurityUpdates, ReasonOSSecurity, security)
-		exploited, complete := exploitedCVEs(ctx, data, system, slices.Concat(security, m.kernelUpgrades(system, upgrades)))
-		if len(exploited) > 0 {
-			f.Severity, f.VulnIDs = model.Red, exploited
-			f.Reasons = append([]string{ReasonOSExploited}, f.Reasons...)
-		}
-		if !complete {
-			result.Notes = append(result.Notes, assess.Note{Code: "os_updates_not_rated"})
-		}
+		markExploited(&f, exploited, complete)
 		result.Findings = append(result.Findings, f)
 	}
 	if len(other) > 0 {
@@ -104,16 +129,27 @@ func (m machine) judgeUpgrades(ctx context.Context, data SystemFeeds, system *Sy
 	return result
 }
 
+// markExploited makes a finding red when it is about CVEs used in attacks.
+func markExploited(f *model.Finding, cves []string, complete bool) {
+	if len(cves) > 0 {
+		cves = slices.Clone(cves)
+		slices.Sort(cves)
+		f.Severity, f.VulnIDs = model.Red, slices.Compact(cves)
+		f.Reasons = append([]string{ReasonOSExploited}, f.Reasons...)
+	}
+	f.Unsure = !complete
+}
+
 func isSecurity(r aptRepo) bool {
 	return distroLabel(r.label) &&
 		(strings.HasSuffix(r.suite, "-security") || r.label == "Debian-Security" || strings.HasPrefix(r.label, "UbuntuESM"))
 }
 
 // packagesFinding: Current is the number of packages, Names are some of them.
-func packagesFinding(subject, reason string, upgrades []upgrade) model.Finding {
+func packagesFinding(subject, reason string, packages []string) model.Finding {
 	names := []string{}
-	for _, u := range upgrades {
-		names = append(names, model.CleanName(u.name))
+	for _, name := range packages {
+		names = append(names, model.CleanName(name))
 	}
 	slices.Sort(names)
 	names = slices.Compact(names)
@@ -122,93 +158,93 @@ func packagesFinding(subject, reason string, upgrades []upgrade) model.Finding {
 	return f
 }
 
-// kernelUpgrades: a new kernel is a new package beside the old one, such as
-// linux-image-6.8.0-163-generic. What it replaces is the kernel that runs now.
-func (m machine) kernelUpgrades(system *System, upgrades []upgrade) []upgrade {
-	kernels := []upgrade{}
-	release, _ := m.readFile("proc/sys/kernel/osrelease")
-	running := "linux-image-" + strings.TrimSpace(string(release))
-	for _, u := range upgrades {
-		if u.old != "" || !strings.HasPrefix(u.name, "linux-image-") || !slices.ContainsFunc(u.repos, isSecurity) {
-			continue
-		}
-		u.name = running
-		for _, p := range system.Installed {
-			if p.Name == running {
-				u.old = p.Version // else it stays unknown, which is told
-			}
-		}
-		kernels = append(kernels, u)
-	}
-	return kernels
+// change is one source package that gets another version.
+type change struct {
+	source, before string // empty when the installed package is not known
+	after          string // empty when it is not known
 }
 
-// exploitedCVEs returns the CVEs that the waiting updates fix and that are used
-// in attacks. complete is false when that could not be told for every package.
-func exploitedCVEs(ctx context.Context, data SystemFeeds, system *System, upgrades []upgrade) (found []string, complete bool) {
-	kev, err := data.KEV(ctx)
-	if err != nil || kev.CheckedAt.IsZero() {
-		return nil, false
+// change of an installed binary package.
+func (s *System) change(name, newVersion string) change {
+	name, _, _ = strings.Cut(name, ":") // apt adds the architecture to foreign ones
+	i := slices.IndexFunc(s.Installed, func(p Installed) bool { return p.Name == name })
+	if i < 0 {
+		return change{}
 	}
-	asked, pairs, complete := osvQuestions(system, upgrades)
+	p := s.Installed[i]
+	// The signed kernel is built from the source "linux" or "linux-aws", with
+	// the same version. Debian also adds the architecture.
+	if rest, signed := strings.CutPrefix(p.Source, "linux-signed"); signed {
+		if s.ID == "debian" {
+			rest = ""
+		}
+		return change{"linux" + rest, p.Version, newVersion}
+	}
+	// Only then the new source version is known too.
+	if p.SourceVersion != p.Version {
+		newVersion = ""
+	}
+	return change{p.Source, p.SourceVersion, newVersion}
+}
+
+// rating of one change.
+type rating struct {
+	vulnerable bool     // the installed version has known problems
+	fixes      bool     // the new version has fewer of them
+	exploited  []string // CVEs that are used in attacks and that it fixes
+}
+
+// rateChanges compares the changes with OSV and KEV. complete is false when
+// something could not be told, and a note then says so.
+func rateChanges(ctx context.Context, data SystemFeeds, system *System, changes []change) (rated []rating, notes []assess.Note, complete bool) {
+	rated = make([]rating, len(changes))
+	if len(changes) == 0 {
+		return rated, nil, true
+	}
+	incomplete := []assess.Note{{Code: "os_updates_not_rated"}}
+	kev, err := data.KEV(ctx)
+	complete = err == nil && !kev.CheckedAt.IsZero()
+	if age := time.Since(kev.CheckedAt); complete && age > listsMaxAge {
+		notes = append(notes, assess.Note{Code: "kev_old", Params: map[string]string{"days": strconv.Itoa(int(age / (24 * time.Hour)))}})
+	}
+	// Two questions for every change. OSV skips the ones without a version.
+	asked := []model.Package{}
+	for _, c := range changes {
+		for _, version := range []string{c.before, c.after} {
+			asked = append(asked, model.Package{Ecosystem: osEcosystem(system), Name: c.source, Version: version})
+		}
+	}
 	// Less than the time of the check: a slow OSV must not lose the finding.
 	limited, cancel := context.WithTimeout(ctx, checkTime*8/10)
 	defer cancel()
 	cves, answered, err := data.SystemCVEs(limited, asked)
 	if err != nil {
-		return nil, false
+		return rated, append(notes, incomplete...), false
 	}
-	exploited := map[string]bool{}
-	for _, pair := range pairs {
-		before, after := cves[pair[0]], []string{}
-		complete = complete && before != nil
-		if pair[1] >= 0 {
-			after = cves[pair[1]] // what the new version still has, the update does not fix
+	complete = complete && answered
+	for i := range changes {
+		before, after := cves[2*i], cves[2*i+1]
+		complete = complete && before != nil && (after != nil || changes[i].after == "")
+		rated[i].vulnerable = len(before) > 0
+		// What the new version still has, the update does not fix.
+		left := map[string]bool{}
+		for _, cve := range after {
+			left[cve] = true
 		}
 		for _, cve := range before {
-			if _, known := kev.CVEs[cve]; known && !slices.Contains(after, cve) {
-				exploited[cve] = true
+			if left[cve] {
+				continue
+			}
+			rated[i].fixes = rated[i].fixes || after != nil
+			if _, attacked := kev.CVEs[cve]; attacked {
+				rated[i].exploited = append(rated[i].exploited, cve)
 			}
 		}
 	}
-	return slices.Sorted(maps.Keys(exploited)), complete && answered
-}
-
-// osvQuestions lists what OSV is asked. A pair holds the places of the
-// installed and of the new version in that list, -1 when the latter is unknown.
-func osvQuestions(system *System, upgrades []upgrade) (asked []model.Package, pairs [][2]int, complete bool) {
-	installed := map[[2]string]Installed{}
-	for _, p := range system.Installed {
-		installed[[2]string{p.Name, p.Version}] = p
+	if !complete {
+		notes = append(notes, incomplete...)
 	}
-	complete = true
-	ecosystem := osEcosystem(system)
-	for _, u := range upgrades {
-		name, _, _ := strings.Cut(u.name, ":") // apt adds the architecture to foreign ones
-		p, found := installed[[2]string{name, u.old}]
-		if !found {
-			complete = false
-			continue
-		}
-		source, version := p.Source, p.SourceVersion
-		// The signed kernel is built from the source "linux" or "linux-aws",
-		// with the same version. Debian also adds the architecture.
-		if rest, signed := strings.CutPrefix(source, "linux-signed"); signed {
-			source, version = "linux"+rest, p.Version
-			if system.ID == "debian" {
-				source = "linux"
-			}
-		}
-		pair := [2]int{len(asked), -1}
-		asked = append(asked, model.Package{Ecosystem: ecosystem, Name: source, Version: version})
-		// Only then the new source version is known too.
-		if version == p.Version {
-			pair[1] = len(asked)
-			asked = append(asked, model.Package{Ecosystem: ecosystem, Name: source, Version: u.new})
-		}
-		pairs = append(pairs, pair)
-	}
-	return asked, pairs, complete
+	return rated, notes, complete
 }
 
 // osEcosystem is the name that OSV uses: "Ubuntu:24.04:LTS", "Ubuntu:25.10", "Debian:13".
@@ -236,11 +272,12 @@ func (m machine) judgeLists(result *Result) {
 		f.Current = strconv.Itoa(int(age / (24 * time.Hour)))
 		result.Findings = append(result.Findings, f)
 	}
+	rated := result.Covers
 	result.Covers = func(f model.Finding) bool {
 		if f.Subject == SubjectOldLists {
 			return known
 		}
-		return fresh
+		return fresh && rated(f)
 	}
 }
 

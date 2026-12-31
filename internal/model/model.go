@@ -107,6 +107,9 @@ type Finding struct {
 	Port        int       `json:"port,omitempty"`   // of a finding about a port
 	Names       []string  `json:"names,omitempty"`  // packages or units that it is about, may be shortened
 	EndsAt      time.Time `json:"ends_at,omitzero"` // end of support
+	// Unsure: a source did not answer, so it may be worse. The store then keeps
+	// an older, higher severity.
+	Unsure bool `json:"-"`
 
 	// Where the project is, to tell whether that place was checked later.
 	ProjectName string `json:"project_name"`

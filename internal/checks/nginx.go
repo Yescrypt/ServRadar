@@ -19,6 +19,9 @@ const (
 	maxNginxSize     = 16 << 20 // of all files together
 	maxNginxDepth    = 50       // blocks and includes inside each other
 	maxNginxServers  = 1000
+	maxNginxLookups  = 5000   // folders and files that includes look for
+	maxNginxEntries  = 20_000 // names and addresses of all server blocks
+	maxNginxPattern  = 4096
 )
 
 const nginxFolder = "/etc/nginx"
@@ -63,6 +66,11 @@ type nginxReader struct {
 	open   map[string]bool // files we are inside of, to stop an include loop
 	files  int
 	size   int
+
+	// One site owner could write includes that match nothing, or millions of
+	// names, to keep the whole scan busy.
+	lookups int
+	entries int
 }
 
 // nginxScope tells which block we are in. The same directive can mean something
@@ -249,6 +257,12 @@ func (r *nginxReader) directive(name string, args []string, scope nginxScope, de
 	if scope.kind != "server" {
 		return
 	}
+	if name == "server_name" || name == "listen" {
+		if r.entries += len(args); r.entries > maxNginxEntries {
+			r.fail(r.path)
+			return
+		}
+	}
 	switch name {
 	case "server_name":
 		scope.server.names = append(scope.server.names, args...)
@@ -311,12 +325,20 @@ func (r *nginxReader) expand(pattern string) []string {
 	if !strings.HasPrefix(pattern, "/") {
 		pattern = nginxFolder + "/" + pattern
 	}
+	if len(pattern) > maxNginxPattern {
+		r.fail(r.path)
+		return nil
+	}
 	paths, globbed := []string{"/"}, false
 	for _, part := range strings.Split(filepath.Clean(pattern), "/")[1:] {
 		isGlob := strings.ContainsAny(part, "*?[")
 		globbed = globbed || isGlob
 		next := []string{}
 		for _, path := range paths {
+			if r.lookups++; r.lookups > maxNginxLookups {
+				r.fail(r.path)
+				return nil
+			}
 			switch {
 			case isGlob:
 				next = append(next, r.match(path, part)...)

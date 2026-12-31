@@ -23,9 +23,10 @@ func TestAutomaticUpdates(t *testing.T) {
 		{"on, no stamps yet", on, installed, nil, ""},
 		{"on and running", on, installed, map[string]time.Duration{"update-stamp": day, "upgrade-stamp": day}, ""},
 		{"stopped", on, installed, map[string]time.Duration{"update-stamp": day, "upgrade-stamp": 9 * day}, "not_running auto_update_stale"},
-		{"every 14 days", on + `APT::Periodic::Unattended-Upgrade "14";` + "\n", installed, map[string]time.Duration{"upgrade-stamp": 9 * day}, ""},
+		{"every 14 days", on + `APT::Periodic::Unattended-Upgrade "14";` + "\n", installed, map[string]time.Duration{"update-stamp": day, "upgrade-stamp": 9 * day}, ""},
 		{"last value counts", on + `APT::Periodic::Unattended-Upgrade "0";` + "\n", installed, nil, "off auto_update_off"},
 		{"all switched off", sample(t, "ubuntu-22.04", "apt-config.txt"), installed, nil, "off auto_update_off"},
+		{"switched off for everything", on + `APT::Periodic::Enable "0";` + "\n", installed, nil, "off auto_update_off"},
 		{"not installed", on, other, nil, "off auto_update_not_installed"},
 		{"debian image", sample(t, "debian-13", "apt-config.txt"), other, nil, "off auto_update_not_installed auto_update_off"},
 	} {
@@ -44,6 +45,9 @@ func TestAutomaticUpdates(t *testing.T) {
 		if got != test.want {
 			t.Errorf("%s: %q", test.name, got)
 		}
+		if never := test.name == "on, no stamps yet"; never != (len(result.Notes) == 1 && !result.Covers(model.Finding{})) {
+			t.Errorf("%s: notes %v", test.name, result.Notes)
+		}
 	}
 }
 
@@ -55,13 +59,13 @@ func TestCutConfig(t *testing.T) {
 }
 
 func TestReboot(t *testing.T) {
-	m := fakeMachine(t, "", nil)
-	if result, err := m.reboot(context.Background()); err != nil || len(result.Findings) != 0 {
+	m := fakeMachine(t, "ID=fedora\nVERSION_ID=43\n", nil)
+	if result, err := m.reboot(context.Background(), fakeOSV{}); err != nil || len(result.Findings) != 0 {
 		t.Fatal(result, err)
 	}
 	writeFile(t, m.root, "run/reboot-required", "", 0)
 	writeFile(t, m.root, "run/reboot-required.pkgs", "linux-base\n\x1b[31mevil\nlinux-base\n"+strings.Repeat("a", 500)+"\n", 0)
-	result, err := m.reboot(context.Background())
+	result, err := m.reboot(context.Background(), fakeOSV{})
 	if err != nil || len(result.Findings) != 1 {
 		t.Fatal(result, err)
 	}
@@ -86,12 +90,17 @@ func TestRestart(t *testing.T) {
 			}
 			return list, test.warnings, nil
 		}
-		report, err := Run(context.Background(), fakeMachine(t, "", nil).autoUpdate(services)[2:])
+		report, err := Run(context.Background(), fakeMachine(t, "", nil).autoUpdate(fakeOSV{}, services)[2:])
 		if err != nil || len(report.Findings) != test.findings || report.Covers(model.Finding{Kind: KindRestart}) != test.covered {
 			t.Error(test, report, err)
 		}
 		if test.findings == 1 && !slices.Equal(report.Findings[0].Names, []string{"cron.service", "nginx.service"}) {
 			t.Error(report.Findings[0].Names)
 		}
+	}
+	// Nobody must be told to restart the session that he sits in.
+	f := judgeServices([]model.Service{{Unit: "user-1000.slice"}, {Unit: ""}}, nil).Findings
+	if len(f) != 1 || len(f[0].Names) != 0 || !slices.Equal(f[0].Reasons, []string{ReasonRestartSessions}) {
+		t.Errorf("%+v", f)
 	}
 }

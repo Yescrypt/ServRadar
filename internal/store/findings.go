@@ -174,6 +174,9 @@ func checkUnique(found []model.Finding) error {
 
 // seen returns the new state of the row of a finding that the scan found.
 func seen(old findingRow, known bool, f model.Finding, now time.Time) findingRow {
+	if known && f.Unsure && old.severity.Rank() > f.Severity.Rank() {
+		f.Severity, f.Reasons, f.VulnIDs = old.severity, old.data.Reasons, old.data.VulnIDs
+	}
 	// Not when it is only yellow or grey, for example because nothing runs.
 	attacked := f.Severity == model.Red && slices.Contains(f.Reasons, "kev")
 	malicious := f.Severity == model.Red && slices.Contains(f.Reasons, "malicious")

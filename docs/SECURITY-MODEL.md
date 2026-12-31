@@ -92,6 +92,20 @@ starts the same program again as the user `servradar` and passes its output on.
   file next to it, as every reader does while the bot runs.
 - It does not have the other limits that systemd sets for the bot, such as the memory limit.
 
+## Checking the server itself
+
+The bot does this without root rights. Only the settings of SSH, the ports, the containers and
+the services that need a restart come from the collector.
+
+- `dpkg-query`, `apt-get -s`, `apt-cache` and `apt-config` are started with their full path, a
+  fixed list of arguments and an empty environment. `apt update` is never called.
+- The search for open secret files (`/.env`, `/.git/HEAD` and others) connects only to addresses
+  of this server, uses no DNS and follows no redirects. At most 10 requests go to one domain.
+  What a file contains is compared with a pattern and forgotten: it is in no finding, log or error.
+- The Nginx settings can be written by the owner of a site, so reading them has limits for
+  files, folders, names and size.
+- A check that fails is told as "could not be checked" and solves no older finding.
+
 ## If the bot is broken into
 
 The attacker **gets**: the bot token, the database, the answers to the five requests

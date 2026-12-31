@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -28,7 +29,16 @@ const (
 	secretBodySize   = 4 << 10
 	secretHeaderSize = 64 << 10
 	// Less than checkTime: when that one ends, all results are thrown away.
-	secretTotalTime = 5 * time.Minute
+	secretTotalTime  = 5 * time.Minute
+	secretDomainTime = 15 * time.Second
+)
+
+// Reason codes of open secret files.
+const (
+	ReasonSecretEnv    = "secret_env"
+	ReasonSecretGit    = "secret_git"
+	ReasonSecretBackup = "secret_backup"
+	ReasonSecretInside = "secret_inside" // still red: a proxy may bring visitors there
 )
 
 // secretFile is one path that must not be public. The path alone proves
@@ -40,14 +50,14 @@ type secretFile struct {
 }
 
 var secretFiles = []secretFile{
-	{"/.env", "secret_env", looksLikeEnv},
-	{"/.env.backup", "secret_env", looksLikeEnv},
-	{"/.env.local", "secret_env", looksLikeEnv},
-	{"/.git/HEAD", "secret_git", looksLikeGitHead},
-	{"/.git/config", "secret_git", looksLikeGitConfig},
-	{"/backup.zip", "secret_backup", looksLikeZip},
-	{"/backup.sql", "secret_backup", looksLikeSQL},
-	{"/dump.sql", "secret_backup", looksLikeSQL},
+	{"/.env", ReasonSecretEnv, looksLikeEnv},
+	{"/.env.backup", ReasonSecretEnv, looksLikeEnv},
+	{"/.env.local", ReasonSecretEnv, looksLikeEnv},
+	{"/.git/HEAD", ReasonSecretGit, looksLikeGitHead},
+	{"/.git/config", ReasonSecretGit, looksLikeGitConfig},
+	{"/backup.zip", ReasonSecretBackup, looksLikeZip},
+	{"/backup.sql", ReasonSecretBackup, looksLikeSQL},
+	{"/dump.sql", ReasonSecretBackup, looksLikeSQL},
 }
 
 var (
@@ -82,18 +92,20 @@ type secretCheck struct {
 	dial        func(ctx context.Context, network, address string) (net.Conn, error)
 	randomPath  func() string
 	requestTime time.Duration
+	server      assess.Server // containers, which can have sites too
 }
 
 // SecretFiles asks the Nginx of this server for files that nobody should get,
 // such as /.env. All requests stay on this server. What the files contain is
 // looked at once and then forgotten: it is in no finding, note, log or error.
-func SecretFiles() Check {
+func SecretFiles(server assess.Server) Check {
 	check := secretCheck{
 		root:        "/",
 		local:       interfaceAddresses,
 		dial:        (&net.Dialer{}).DialContext,
 		randomPath:  func() string { return "/servradar-test-" + strings.ToLower(rand.Text()) },
 		requestTime: 5 * time.Second,
+		server:      server,
 	}
 	return check.check()
 }
@@ -118,9 +130,10 @@ func interfaceAddresses() ([]netip.Addr, error) {
 
 func (c secretCheck) run(ctx context.Context) (Result, error) {
 	result := Result{Notes: c.otherServers()}
+	// A site that is not here any more may have moved to another web server,
+	// which we cannot ask. Then its file may still be open.
+	moved := len(result.Notes) > 0 || !c.server.NetworkRead
 	if !c.hasAny("etc/nginx/nginx.conf", "usr/sbin/nginx", "usr/local/nginx", "usr/local/openresty") {
-		// The sites may have moved to the other web server, which we cannot ask.
-		moved := len(result.Notes) > 0
 		result.Covers = func(model.Finding) bool { return !moved }
 		return result, nil
 	}
@@ -138,7 +151,8 @@ func (c secretCheck) run(ctx context.Context) (Result, error) {
 	complete := config.problem == "" && config.dropped == 0
 	result.Covers = func(f model.Finding) bool {
 		domain, _, _ := strings.Cut(f.Subject, "/")
-		return complete && !scan.unchecked[domain]
+		known := slices.ContainsFunc(scan.domains, func(d *secretDomain) bool { return d.name == domain })
+		return complete && !scan.unchecked[domain] && (known || !moved)
 	}
 	return result, ctx.Err()
 }
@@ -157,6 +171,11 @@ func (c secretCheck) otherServers() []assess.Note {
 	if c.hasAny("etc/caddy/Caddyfile", "usr/bin/caddy", "usr/local/bin/caddy") {
 		add("Caddy")
 	}
+	for _, container := range c.server.Containers {
+		if container.State == "running" && container.Versions["NGINX_VERSION"] != "" {
+			add("Nginx (" + container.Name + ")")
+		}
+	}
 	return notes
 }
 
@@ -172,6 +191,7 @@ func (c secretCheck) hasAny(paths ...string) bool {
 type secretSite struct {
 	target netip.AddrPort
 	tls    bool
+	inside bool // it listens only for this server or a private network
 }
 
 // secretDomain is one name with all server blocks that have it.
@@ -194,6 +214,12 @@ func (s *secretScan) all(ctx context.Context) {
 	limited, cancel := context.WithTimeout(ctx, secretTotalTime)
 	defer cancel()
 	s.findDomains()
+	// Another order every day: slow or countless sites of one owner must not
+	// always take the time of the same other sites.
+	day := uint64(time.Now().Unix() / (24 * 60 * 60))
+	mathrand.New(mathrand.NewPCG(day, 0)).Shuffle(len(s.domains), func(i, j int) {
+		s.domains[i], s.domains[j] = s.domains[j], s.domains[i]
+	})
 	tooMany := s.config.dropped
 	for i, domain := range s.domains {
 		if i >= maxSecretDomains || limited.Err() != nil {
@@ -305,13 +331,14 @@ func (d *secretDomain) addSite(site secretSite) {
 // bestSite takes one address of a server block, HTTPS if there is one: the same
 // block gives the same files on all its addresses.
 func (s *secretScan) bestSite(server *nginxServer, listens []nginxListen) (best secretSite, found bool) {
+	inside := !slices.ContainsFunc(listens, func(l nginxListen) bool { return scopeOf(l.address.Addr().String()) == ScopePublic })
 	for _, listen := range listens {
 		if listen.tls && server.rejectTLS {
 			continue
 		}
 		target, ok := s.target(listen.address)
 		if ok && (!found || listen.tls && !best.tls) {
-			best, found = secretSite{target, listen.tls}, true
+			best, found = secretSite{target, listen.tls, inside}, true
 		}
 	}
 	return best, found
@@ -346,6 +373,8 @@ func (s *secretScan) isLocal(address netip.Addr) bool {
 // important file. If that is no redirect to HTTPS, the block may give other
 // files, for which no requests are left, and a note says so.
 func (s *secretScan) askDomain(ctx context.Context, domain *secretDomain) {
+	ctx, cancel := context.WithTimeout(ctx, secretDomainTime)
+	defer cancel()
 	if len(domain.sites) == 0 {
 		s.note("secret_no_answer", domain.name)
 		return
@@ -375,8 +404,11 @@ func (s *secretScan) askDomain(ctx context.Context, domain *secretDomain) {
 	}
 	for _, file := range secretFiles {
 		if found[file.path] {
-			s.result.Findings = append(s.result.Findings,
-				finding(KindSecretFile, model.Red, domain.name+file.path, file.reason))
+			f := finding(KindSecretFile, model.Red, domain.name+file.path, file.reason)
+			if !slices.ContainsFunc(domain.sites, func(site secretSite) bool { return !site.inside }) {
+				f.Reasons = append(f.Reasons, ReasonSecretInside)
+			}
+			s.result.Findings = append(s.result.Findings, f)
 		}
 	}
 }

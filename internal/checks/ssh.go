@@ -44,6 +44,8 @@ func judgeSSH(c model.SSHConfig) Result {
 	about := []string{} // is true for every finding
 	if c.HasMatch {
 		about = append(about, ReasonSSHMatch)
+		// Also without a finding: a block can allow what is forbidden here.
+		result.Notes = append(result.Notes, assess.Note{Code: "ssh_match"})
 	}
 	if c.ReloadPending {
 		// The files are already better, but the running sshd may not know it.

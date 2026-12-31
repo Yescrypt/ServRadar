@@ -32,6 +32,7 @@ func TestSSH(t *testing.T) {
 			c.PasswordAuthentication, c.PermitEmptyPasswords, c.HasMatch = "yes", "yes", true
 		}),
 			"red empty_passwords ssh_empty_passwords ssh_match|yellow passwords ssh_password ssh_match", true},
+		{"allowed only for some", with(func(c *model.SSHConfig) { c.HasMatch = true }), "", true},
 		{"not loaded", with(func(c *model.SSHConfig) { c.ReloadPending = true }), "", false},
 		{"unknown", model.SSHConfig{Installed: true, PasswordAuthentication: "yes"}, "", false},
 		{"not installed", model.SSHConfig{}, "", true},
@@ -48,7 +49,7 @@ func TestSSH(t *testing.T) {
 		if strings.Join(got, "|") != test.want {
 			t.Errorf("%s: %q, want %q", test.name, got, test.want)
 		}
-		if report.Covers(model.Finding{Kind: KindSSH}) != test.covers || (len(report.Notes) == 0) != test.covers {
+		if report.Covers(model.Finding{Kind: KindSSH}) != test.covers || (len(report.Notes) == 0) != (test.covers && !test.config.HasMatch) {
 			t.Errorf("%s: covers %v, notes %+v", test.name, !test.covers, report.Notes)
 		}
 	}

@@ -166,6 +166,26 @@ func TestReadNginxLimits(t *testing.T) {
 	}
 }
 
+// Includes that match nothing and countless names cost only time and memory.
+func TestReadNginxHostileOwner(t *testing.T) {
+	for name, text := range map[string]string{
+		"lookups": strings.Repeat("include /*/*/x;\n", maxNginxLookups),
+		"names":   "server_name" + strings.Repeat(" a", maxNginxEntries) + "; server_name b;",
+		"listens": strings.Repeat("listen 80;", maxNginxEntries+1),
+		"pattern": "include /" + strings.Repeat("*", maxNginxPattern) + ";",
+	} {
+		root := writeNginx(t, map[string]string{"nginx.conf": "http { server { include bad; } server { server_name good.com; } }", "bad": text})
+		start := time.Now()
+		config := readNginx(root)
+		if config.problem != "/etc/nginx/bad" || len(config.servers) != 2 || len(config.servers[0].names) > maxNginxEntries {
+			t.Errorf("%s: problem %q", name, config.problem)
+		}
+		if spent := time.Since(start); spent > 5*time.Second {
+			t.Errorf("%s took %v", name, spent)
+		}
+	}
+}
+
 func FuzzReadNginxText(f *testing.F) {
 	f.Add(`http { server { listen 80; server_name "a" ${b}\; } }`)
 	f.Fuzz(func(t *testing.T, text string) {

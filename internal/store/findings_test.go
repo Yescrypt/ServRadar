@@ -478,3 +478,21 @@ func TestPruneKeepsKEV(t *testing.T) {
 		t.Errorf("left: %v", found)
 	}
 }
+
+// While a source does not answer, an attacked problem must not look harmless.
+func TestSyncUnsureKeepsSeverity(t *testing.T) {
+	s := findingStore(t)
+	red := finding("a", model.Red, "kev")
+	red.VulnIDs = []string{"CVE-2024-1"}
+	scan(t, s, 1, red)
+	unsure := finding("a", model.Yellow, "x")
+	unsure.Unsure = true
+	scan(t, s, 2, unsure)
+	if f := one(t, s); f.Severity != model.Red || f.Reasons[0] != "kev" || len(f.VulnIDs) != 1 {
+		t.Errorf("%+v", f)
+	}
+	scan(t, s, 3, finding("a", model.Yellow, "x"))
+	if f := one(t, s); f.Severity != model.Yellow || f.Reasons[0] != "x" {
+		t.Errorf("%+v", f)
+	}
+}

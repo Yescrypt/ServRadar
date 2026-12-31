@@ -16,6 +16,8 @@ type fakeOSV struct {
 	cves map[string]string
 	kev  []string
 	err  error
+	gap  bool // nothing is known about any package
+	part bool // OSV did not answer everything, old answers are used
 }
 
 func (f fakeOSV) KEV(context.Context) (feeds.KEV, error) {
@@ -30,12 +32,16 @@ func (f fakeOSV) SystemCVEs(_ context.Context, packages []model.Package) ([][]st
 	cves := [][]string{}
 	for _, p := range packages {
 		found := []string{}
+		if f.gap || p.Version == "" {
+			cves = append(cves, nil)
+			continue
+		}
 		if cve := f.cves[p.Ecosystem+" "+p.Name+"@"+p.Version]; cve != "" {
 			found = append(found, cve)
 		}
 		cves = append(cves, found)
 	}
-	return cves, true, f.err
+	return cves, !f.part, f.err
 }
 
 // checkOS runs the check on a sample whose lists have the age.
@@ -76,7 +82,8 @@ func TestOSUpdates(t *testing.T) {
 				t.Errorf("%s: %+v", test.system, f)
 			}
 		}
-		if got[SubjectSecurityUpdates] != test.security || got[SubjectOtherRepository] != test.other || len(report.Notes) != 0 {
+		if got[SubjectSecurityUpdates] != test.security || got[SubjectOtherRepository] != test.other ||
+			!slices.Equal(noteCodes(report), []string{"os_updates_not_rated"}) { // fakeOSV knows nothing, as for an unknown release
 			t.Errorf("%s: %v %v", test.system, got, report.Notes)
 		}
 	}
@@ -95,11 +102,16 @@ func TestExploited(t *testing.T) {
 		{"in KEV", fakeOSV{cves: map[string]string{old: "CVE-2024-1"}, kev: []string{"CVE-2024-1"}}, true, []string{}},
 		{"not in KEV", fakeOSV{cves: map[string]string{old: "CVE-2024-1"}}, false, []string{}},
 		{"not fixed by the update", fakeOSV{cves: map[string]string{old: "CVE-2024-1", new: "CVE-2024-1"}, kev: []string{"CVE-2024-1"}}, false, []string{}},
+		{"OSV does not know them", fakeOSV{gap: true}, false, []string{"os_updates_not_rated"}},
+		{"OSV answers in part", fakeOSV{part: true}, false, []string{"os_updates_not_rated"}},
 		{"OSV fails", fakeOSV{err: errors.New("down")}, false, []string{"os_updates_not_rated"}},
 	} {
 		report := checkOS(t, "ubuntu-22.04", simulation, test.data, 0)
 		f := report.Findings
 		i := slices.IndexFunc(f, func(f model.Finding) bool { return f.Subject == SubjectSecurityUpdates })
+		if rated := len(test.notes) == 0; report.Covers(model.Finding{Kind: KindOS, Subject: SubjectSecurityUpdates}) != rated || f[i].Unsure == rated {
+			t.Errorf("%s: an update that is not rated may be worse", test.name)
+		}
 		red := f[i].Severity == model.Red
 		if red != test.red || red != (f[i].Reasons[0] == "kev") || red != (len(f[i].VulnIDs) == 1) || !slices.Equal(noteCodes(report), test.notes) {
 			t.Errorf("%s: %+v %v", test.name, f[i], report.Notes)
@@ -153,39 +165,40 @@ func TestEcosystem(t *testing.T) {
 	}
 }
 
-// The new kernel is a package of its own, so apt shows no old version.
-func TestExploitedKernel(t *testing.T) {
-	const line = "Inst linux-image-6.8.0-163-generic (6.8.0-163.163 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])\n"
-	const debian = "Inst linux-image-6.12.57+deb13-amd64 (6.12.57-1 Debian-Security:13/stable-security [amd64])\n"
-	inst := func(name, version string) Installed {
-		return Installed{Name: name, Version: version, Source: "linux-signed", SourceVersion: version}
-	}
+// What apt itself does not call a security update can still be one.
+func TestHiddenSecurityUpdates(t *testing.T) {
+	const summary = "1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n"
+	const held = "The following packages have been kept back:\n  libssl3\n0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.\n"
+	const old, new = "Ubuntu:22.04:LTS openssl@3.0.2-0ubuntu1.18", "Ubuntu:22.04:LTS openssl@3.0.2-0ubuntu1.31"
+	ordinary := summary + "Inst libssl3 [3.0.2-0ubuntu1.18] (3.0.2-0ubuntu1.31 Ubuntu:22.04/jammy-updates [amd64])\n"
+	cve := map[string]string{old: "CVE-2024-1"}
+	kev := []string{"CVE-2024-1"}
 	for _, test := range []struct {
-		name, line, running string
-		system              System
-		cves                map[string]string
-		found, complete     bool
+		name, simulation string
+		data             fakeOSV
+		want             model.Severity
 	}{
-		{"ubuntu", line, "6.8.0-155-generic\n", System{ID: "ubuntu", Version: "24.04", Installed: []Installed{inst("linux-image-6.8.0-155-generic", "6.8.0-155.155")}},
-			map[string]string{"Ubuntu:24.04:LTS linux@6.8.0-155.155": "CVE-2024-1086"}, true, true},
-		{"still in the new one", line, "6.8.0-155-generic\n", System{ID: "ubuntu", Version: "24.04", Installed: []Installed{inst("linux-image-6.8.0-155-generic", "6.8.0-155.155")}},
-			map[string]string{"Ubuntu:24.04:LTS linux@6.8.0-155.155": "CVE-2024-1086", "Ubuntu:24.04:LTS linux@6.8.0-163.163": "CVE-2024-1086"}, false, true},
-		{"debian", debian, "6.12.43+deb13-amd64\n", System{ID: "debian", Version: "13", Installed: []Installed{
-			{Name: "linux-image-6.12.43+deb13-amd64", Version: "6.12.43-1", Source: "linux-signed-amd64", SourceVersion: "6.12.43+1"}}},
-			map[string]string{"Debian:13 linux@6.12.43-1": "CVE-2024-1086"}, true, true},
-		{"unknown kernel", line, "6.8.0-custom\n", System{ID: "ubuntu", Version: "24.04"}, nil, false, false},
+		{"fixes nothing", ordinary, fakeOSV{}, ""},
+		{"contains an older fix", ordinary, fakeOSV{cves: cve}, model.Yellow},
+		{"contains an urgent fix", ordinary, fakeOSV{cves: cve, kev: kev}, model.Red},
+		{"does not fix it", ordinary, fakeOSV{cves: map[string]string{old: "CVE-2024-1", new: "CVE-2024-1"}, kev: kev}, ""},
+		{"held back", held, fakeOSV{cves: cve}, ""}, // the new version is not known, a note tells the number
+		{"held back and unknown", held, fakeOSV{gap: true}, ""},
+		{"held back and attacked", held, fakeOSV{cves: cve, kev: kev}, model.Red},
 	} {
-		upgrades, _, err := parseSimulation("1 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.\n" +
-			"Inst x [1] (2 Ubuntu:24.04/noble-updates [amd64])\n" + test.line)
-		if err != nil {
-			t.Fatal(err)
+		report := checkOS(t, "ubuntu-22.04", test.simulation, test.data, 0)
+		got := model.Severity("")
+		for _, f := range report.Findings {
+			got = f.Severity
+			if f.Subject != SubjectSecurityUpdates || !slices.Equal(f.Names, []string{"libssl3"}) {
+				t.Errorf("%s: %+v", test.name, f)
+			}
 		}
-		m := fakeMachine(t, "", nil)
-		writeFile(t, m.root, "proc/sys/kernel/osrelease", test.running, 0)
-		data := fakeOSV{cves: test.cves, kev: []string{"CVE-2024-1086"}}
-		found, complete := exploitedCVEs(context.Background(), data, &test.system, m.kernelUpgrades(&test.system, upgrades))
-		if (len(found) == 1) != test.found || complete != test.complete {
-			t.Errorf("%s: %v %v", test.name, found, complete)
+		if got != test.want {
+			t.Errorf("%s: %q, want %q", test.name, got, test.want)
+		}
+		if slices.Contains(noteCodes(report), "os_updates_not_rated") != test.data.gap {
+			t.Errorf("%s: notes %v", test.name, report.Notes)
 		}
 	}
 }

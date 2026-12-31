@@ -30,6 +30,7 @@ const (
 	ReasonAutoStale        = "auto_update_stale"
 	ReasonReboot           = "reboot_required"
 	ReasonRestart          = "restart_needed"
+	ReasonRestartSessions  = "restart_sessions" // programs that are no service
 )
 
 const (
@@ -40,14 +41,14 @@ const (
 var configLine = regexp.MustCompile(`(?m)^(\S+) "(.*)";$`)
 
 // AutoUpdate checks automatic updates, a waiting reboot and waiting restarts.
-func AutoUpdate(services func(ctx context.Context) ([]model.Service, []string, error)) []Check {
-	return thisMachine.autoUpdate(services)
+func AutoUpdate(data SystemFeeds, services func(ctx context.Context) ([]model.Service, []string, error)) []Check {
+	return thisMachine.autoUpdate(data, services)
 }
 
-func (m machine) autoUpdate(services func(ctx context.Context) ([]model.Service, []string, error)) []Check {
+func (m machine) autoUpdate(data SystemFeeds, services func(ctx context.Context) ([]model.Service, []string, error)) []Check {
 	return []Check{
 		{Name: "auto_update", Kinds: []string{KindAutoUpdate}, Run: m.automaticUpdates},
-		{Name: "reboot", Kinds: []string{KindReboot}, Run: m.reboot},
+		{Name: "reboot", Kinds: []string{KindReboot}, Run: func(ctx context.Context) (Result, error) { return m.reboot(ctx, data) }},
 		{Name: "restart", Kinds: []string{KindRestart}, Run: func(ctx context.Context) (Result, error) {
 			running, warnings, err := services(ctx)
 			if err != nil {
@@ -92,9 +93,16 @@ func (m machine) automaticUpdates(ctx context.Context) (Result, error) {
 	// The stamps of /usr/lib/apt/apt.systemd.daily: update-stamp after the
 	// lists were loaded, upgrade-stamp after unattended-upgrade succeeded.
 	// The third is not written by that script, it counts when it is there.
-	days := max(m.overdue(lists, "update-stamp"), m.overdue(upgrades, "upgrade-stamp", "unattended-upgrades-stamp"))
+	listDays, listsKnown := m.overdue(lists, "update-stamp")
+	upgradeDays, upgradesKnown := m.overdue(upgrades, "upgrade-stamp", "unattended-upgrades-stamp")
+	days := max(listDays, upgradeDays)
 	if days == 0 {
-		return Result{}, nil
+		result := Result{}
+		if !listsKnown || !upgradesKnown { // a new server, or a timer that was switched off before it ever ran
+			result.Notes = []assess.Note{{Code: "auto_update_never"}}
+			result.Covers = coversNothing
+		}
+		return result, nil
 	}
 	f := finding(KindAutoUpdate, model.Yellow, SubjectNotRunning, ReasonAutoStale)
 	f.Current = strconv.Itoa(days)
@@ -104,8 +112,8 @@ func (m machine) automaticUpdates(ctx context.Context) (Result, error) {
 func isOff(interval string) bool { return interval == "" || interval == "0" }
 
 // overdue returns the days since the newest of the stamps, or 0 when that is
-// recent enough. Without a stamp nothing is known: a new server has none.
-func (m machine) overdue(interval string, stamps ...string) int {
+// recent enough. known is false without a stamp.
+func (m machine) overdue(interval string, stamps ...string) (days int, known bool) {
 	var newest time.Time
 	for _, stamp := range stamps {
 		info, err := os.Stat(filepath.Join(m.root, "var/lib/apt/periodic", stamp))
@@ -120,22 +128,41 @@ func (m machine) overdue(interval string, stamps ...string) int {
 	}
 	age := m.now().Sub(newest)
 	if newest.IsZero() || age <= time.Duration(allowed)*24*time.Hour {
-		return 0
+		return 0, !newest.IsZero()
 	}
-	return int(age / (24 * time.Hour))
+	return int(age / (24 * time.Hour)), true
 }
 
-func (m machine) reboot(context.Context) (Result, error) {
-	_, err := os.Stat(filepath.Join(m.root, "run/reboot-required"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return Result{}, nil
+// reboot also compares the kernels itself: the file is written only when a
+// certain package is installed, and an installed kernel protects nobody before
+// it runs.
+func (m machine) reboot(ctx context.Context, data SystemFeeds) (Result, error) {
+	_, fileErr := os.Stat(filepath.Join(m.root, "run/reboot-required"))
+	if fileErr != nil && !errors.Is(fileErr, fs.ErrNotExist) {
+		return Result{}, fileErr
 	}
+	system, err := m.readSystem(ctx)
 	if err != nil {
-		return Result{}, err
+		if fileErr != nil && !errors.Is(err, ErrUnsupported) {
+			return Result{}, err
+		}
+		system = &System{}
+	}
+	kernel := m.waitingKernel(system)
+	if fileErr != nil && kernel == nil {
+		return Result{}, nil
 	}
 	f := finding(KindReboot, model.Yellow, SubjectReboot, ReasonReboot)
 	f.Names = m.rebootPackages()
-	return Result{Findings: []model.Finding{f}}, nil
+	if kernel == nil {
+		return Result{Findings: []model.Finding{f}}, nil
+	}
+	if len(f.Names) == 0 {
+		f.Names = []string{model.CleanName(kernel.Name)}
+	}
+	rated, notes, complete := rateChanges(ctx, data, system, []change{m.kernelChange(system, kernel.Version)})
+	markExploited(&f, rated[0].exploited, complete)
+	return Result{Findings: []model.Finding{f}, Notes: notes}, nil
 }
 
 // rebootPackages only explains the finding, so a bad file gives no names.
@@ -165,14 +192,23 @@ func judgeServices(running []model.Service, warnings []string) Result {
 		result.Notes = []assess.Note{{Code: "services_incomplete"}}
 		result.Covers = coversNothing
 	}
-	units := []string{}
+	units, reasons := []string{}, []string{}
 	for _, s := range running {
-		units = append(units, model.CleanName(s.Unit))
+		if strings.HasSuffix(s.Unit, ".service") {
+			units = append(units, model.CleanName(s.Unit))
+		} else {
+			// The session of a user, or a program without a unit. Restarting
+			// "user-1000.slice" would end the SSH session of the owner.
+			reasons = []string{ReasonRestartSessions}
+		}
 	}
 	slices.Sort(units)
 	units = slices.Compact(units)
 	if len(units) > 0 {
-		f := finding(KindRestart, model.Yellow, SubjectServices, ReasonRestart)
+		reasons = append([]string{ReasonRestart}, reasons...)
+	}
+	if len(reasons) > 0 {
+		f := finding(KindRestart, model.Yellow, SubjectServices, reasons...)
 		f.Names = units[:min(len(units), maxUnits)]
 		result.Findings = []model.Finding{f}
 	}

@@ -22,8 +22,8 @@ func TestParseSimulation(t *testing.T) {
 				added++
 			}
 		}
-		if len(upgrades) != test.count || added != test.new || kept != 0 {
-			t.Errorf("%s: %d upgrades, %d new, %d kept", test.system, len(upgrades), added, kept)
+		if len(upgrades) != test.count || added != test.new || len(kept) != 0 {
+			t.Errorf("%s: %d upgrades, %d new, %d kept", test.system, len(upgrades), added, len(kept))
 		}
 	}
 }
@@ -33,7 +33,7 @@ func TestKeptBack(t *testing.T) {
 	_, kept, err := parseSimulation("The following packages have been kept back:\n" +
 		"  libcuda1 libegl-nvidia0 libgl1-nvidia-glvnd-glx libgles-nvidia1\n  nvidia-smi\n" +
 		"0 upgraded, 0 newly installed, 0 to remove and 5 not upgraded.\n")
-	if err != nil || kept != 5 {
+	if err != nil || len(kept) != 5 || kept[4] != "nvidia-smi" {
 		t.Error(kept, err)
 	}
 }
@@ -89,5 +89,15 @@ func TestRepositoriesOfSample(t *testing.T) {
 	}
 	if _, err := parseRepositories(whole[:len(whole)/2]); err == nil {
 		t.Error("cut output was accepted")
+	}
+}
+
+// A version that Ubuntu has, too, is fixed by Ubuntu, whatever comes after it.
+func TestOriginInTwoRepositories(t *testing.T) {
+	const output = "x:\n  Installed: 1\n  Version table:\n *** 1 500\n        500 http://ubuntu a\n        500 http://other b\n        100 /var/lib/dpkg/status\n"
+	origins := map[string]Origin{}
+	addOrigins(origins, output, map[string]string{"http://ubuntu a": "Ubuntu", "http://other b": "Other"})
+	if origins["x"] != OriginDistro {
+		t.Error(origins)
 	}
 }

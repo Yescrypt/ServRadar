@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yescrypt/servradar/internal/assess"
 	"github.com/Yescrypt/servradar/internal/model"
 )
 
@@ -103,6 +104,7 @@ func testCheck(t *testing.T, root string) secretCheck {
 		},
 		randomPath:  func() string { return "/random" },
 		requestTime: 5 * time.Second,
+		server:      assess.Server{NetworkRead: true},
 	}
 }
 
@@ -148,10 +150,15 @@ func covers(result Result, domain string) bool {
 
 func expect(t *testing.T, result Result, wantSubjects, wantNotes string) {
 	t.Helper()
-	if got := subjects(result); got != wantSubjects {
+	sorted := func(lines string) string { // the order of the sites changes every day
+		list := strings.Split(lines, "\n")
+		slices.Sort(list)
+		return strings.Join(list, "\n")
+	}
+	if got := subjects(result); sorted(got) != sorted(wantSubjects) {
 		t.Errorf("findings\n%s\nwant\n%s", got, wantSubjects)
 	}
-	if got := notes(result); got != wantNotes {
+	if got := notes(result); sorted(got) != sorted(wantNotes) {
 		t.Errorf("notes\n%s\nwant\n%s", got, wantNotes)
 	}
 }
@@ -237,6 +244,12 @@ func TestSecretFilesNotFound(t *testing.T) {
 		"env as HTML":      files(map[string]string{"/.env": htmlPage}),
 		"env with 403":     always(403, realEnv),
 		"redirect":         redirect,
+		"only .env is 403": func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/.env" {
+				w.WriteHeader(http.StatusForbidden)
+				io.WriteString(w, realEnv)
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := startSite(t, false, handler)
@@ -514,8 +527,14 @@ func TestSecretFilesTooMany(t *testing.T) {
 	}
 	result := scanConfig(t, config)
 	expect(t, result, "", "nginx_too_many 2")
-	if !covers(result, "d0.com") || covers(result, fmt.Sprintf("d%d.com", maxSecretDomains)) {
-		t.Error("wrong Covers")
+	covered := 0 // which ones is different every day
+	for i := range maxSecretDomains + 2 {
+		if covers(result, fmt.Sprintf("d%d.com", i)) {
+			covered++
+		}
+	}
+	if covered != maxSecretDomains {
+		t.Errorf("%d domains are covered", covered)
 	}
 }
 
@@ -539,7 +558,7 @@ func TestSecretFilesOtherServers(t *testing.T) {
 		"only a folder":       {files: []string{"etc/apache2/conf-available/x.conf"}, covers: true},
 		"caddy":               {files: []string{"usr/bin/caddy"}, notes: "secret_other_server Caddy"},
 		"nginx elsewhere":     {files: []string{"usr/local/nginx/conf/nginx.conf"}, notes: "nginx_unreadable /etc/nginx/nginx.conf"},
-		"nginx and an apache": {files: []string{"etc/nginx/nginx.conf", "usr/sbin/httpd"}, notes: "secret_other_server Apache", covers: true},
+		"nginx and an apache": {files: []string{"etc/nginx/nginx.conf", "usr/sbin/httpd"}, notes: "secret_other_server Apache"}, // a.com may be there now
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -559,6 +578,34 @@ func TestSecretFilesOtherServers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A site can move into a container, and its file is still open there.
+func TestSecretFilesMovedToContainer(t *testing.T) {
+	version := map[string]string{"NGINX_VERSION": "1.27"}
+	for _, test := range []struct {
+		server assess.Server
+		notes  string
+		covers bool
+	}{
+		{assess.Server{NetworkRead: true, Containers: []model.Container{{Name: "web", State: "running", Versions: version}}}, "secret_other_server Nginx (web)", false},
+		{assess.Server{NetworkRead: true, Containers: []model.Container{{Name: "old", State: "exited", Versions: version}, {Name: "db", State: "running"}}}, "", true},
+		{assess.Server{}, "", false}, // the containers are not known
+	} {
+		check := testCheck(t, t.TempDir())
+		check.server = test.server
+		result := scanWith(t, check)
+		expect(t, result, "", test.notes)
+		if covers(result, "a.com") != test.covers {
+			t.Errorf("%+v: wrong Covers", test.server)
+		}
+	}
+}
+
+func TestSecretFilesInside(t *testing.T) {
+	s := startSite(t, false, files(map[string]string{"/.env": realEnv}))
+	result := scanConfig(t, "server { server_name a.com; listen 127.0.0.1:"+s.port()+"; }")
+	expect(t, result, "a.com/.env secret_env,secret_inside", "")
 }
 
 func TestSecretFilesCancelled(t *testing.T) {

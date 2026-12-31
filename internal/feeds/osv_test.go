@@ -552,7 +552,7 @@ func TestPackagesLargeDetail(t *testing.T) {
 
 func TestSystemCVEs(t *testing.T) {
 	osv := &fakeOSV{batch: listing(map[string][]string{
-		"linux": {"UBUNTU-CVE-2024-1086", "USN-1-1", "DEBIAN-CVE-2025-12345", "UBUNTU-CVE-2024-1x"}})}
+		"linux": {"UBUNTU-CVE-2024-1086", "USN-1-1", "DEBIAN-CVE-2025-12345", "UBUNTU-CVE-2024-10861x"}})}
 	f := testFeeds(t, osv.ServeHTTP)
 	linux := model.Package{Ecosystem: "Ubuntu:24.04:LTS", Name: "linux", Version: "6.8.0-45.45"}
 	clean := model.Package{Ecosystem: "Ubuntu:24.04:LTS", Name: "clean", Version: "1"}

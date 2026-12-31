@@ -97,12 +97,3 @@ func TestChecksAreIndependent(t *testing.T) {
 		t.Errorf("the closed port is still there: %v, %+v", got, third.Findings)
 	}
 }
-
-func TestNginxContainers(t *testing.T) {
-	version := map[string]string{"NGINX_VERSION": "1.27"}
-	got := nginxContainers([]model.Container{{Name: "web", State: "running", Versions: version},
-		{Name: "old", State: "exited", Versions: version}, {Name: "db", State: "running"}})
-	if len(got) != 1 || got[0].Params["name"] != "Nginx (web)" {
-		t.Errorf("%+v", got)
-	}
-}
