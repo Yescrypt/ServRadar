@@ -1,0 +1,388 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/Yescrypt/servradar/internal/model"
+)
+
+var day0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func finding(fp string, severity model.Severity, reasons ...string) model.Finding {
+	return model.Finding{Fingerprint: fp, Kind: model.KindPackage, Severity: severity,
+		ProjectID: "p1", Subject: fp, Reasons: reasons}
+}
+
+func always(model.Finding) bool { return true }
+func never(model.Finding) bool  { return false }
+
+func findingStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// scan runs a sync on the given day, with every place checked.
+func scan(t *testing.T, s *Store, day int, found ...model.Finding) {
+	t.Helper()
+	must(t, s.SyncFindings(context.Background(), day0.AddDate(0, 0, day), found, always))
+}
+
+func list(t *testing.T, s *Store) []StoredFinding {
+	t.Helper()
+	all, err := s.Findings(context.Background())
+	must(t, err)
+	return all
+}
+
+func one(t *testing.T, s *Store) StoredFinding {
+	t.Helper()
+	all := list(t, s)
+	if len(all) != 1 {
+		t.Fatalf("want one finding, got %+v", all)
+	}
+	return all[0]
+}
+
+func pending(t *testing.T, s *Store) int {
+	t.Helper()
+	all, err := s.PendingFindings(context.Background())
+	must(t, err)
+	return len(all)
+}
+
+func told(t *testing.T, s *Store, severity model.Severity) {
+	t.Helper()
+	must(t, s.MarkNotified(context.Background(), "a", severity))
+}
+
+func expect(t *testing.T, s *Store, status string, notified model.Severity) {
+	t.Helper()
+	f := one(t, s)
+	if f.Status != status || f.NotifiedSeverity != notified {
+		t.Fatalf("got status %q notified %q, want %q %q", f.Status, f.NotifiedSeverity, status, notified)
+	}
+}
+
+func TestSyncNewThenSame(t *testing.T) {
+	s := findingStore(t)
+	scan(t, s, 0, finding("a", model.Red, "kev"))
+	expect(t, s, "open", "")
+	first := one(t, s)
+	if pending(t, s) != 1 || !first.SnoozedUntil.IsZero() || !first.FirstSeen.Equal(day0) {
+		t.Fatalf("new finding: %+v", first)
+	}
+	scan(t, s, 1, finding("a", model.Red, "kev"))
+	second := one(t, s)
+	first.LastSeen = day0.AddDate(0, 0, 1)
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("only last_seen may change:\n%+v\n%+v", first, second)
+	}
+}
+
+func TestSyncSeverityFallAndRise(t *testing.T) {
+	s := findingStore(t)
+	scan(t, s, 0, finding("a", model.Yellow))
+	told(t, s, model.Yellow)
+	scan(t, s, 1, finding("a", model.Red))
+	if pending(t, s) != 1 {
+		t.Fatal("yellow to red must be pending again")
+	}
+	told(t, s, model.Red)
+	told(t, s, model.Grey) // never lowers
+	expect(t, s, "open", model.Red)
+	scan(t, s, 2, finding("a", model.Yellow))
+	expect(t, s, "open", model.Yellow)
+	told(t, s, model.Red) // a late message about the old severity
+	expect(t, s, "open", model.Yellow)
+	scan(t, s, 3, finding("a", model.Red))
+	if pending(t, s) != 1 {
+		t.Fatal("a later rise must be told again")
+	}
+}
+
+func TestSyncResolve(t *testing.T) {
+	s := findingStore(t)
+	ctx := context.Background()
+	scan(t, s, 0, finding("a", model.Red))
+	told(t, s, model.Red)
+	before := one(t, s)
+
+	must(t, s.SyncFindings(ctx, day0.AddDate(0, 0, 1), nil, never))
+	if after := one(t, s); !reflect.DeepEqual(before, after) {
+		t.Fatalf("an unchecked place changed: %+v", after)
+	}
+
+	var asked []string
+	must(t, s.SyncFindings(ctx, day0.AddDate(0, 0, 2), nil, func(f model.Finding) bool {
+		asked = append(asked, f.Subject)
+		return true
+	}))
+	if len(list(t, s)) != 0 || !slices.Equal(asked, []string{"a"}) {
+		t.Fatalf("not resolved, asked %v", asked)
+	}
+	for _, err := range []error{
+		s.MarkNotified(ctx, "a", model.Red),
+		s.SnoozeFinding(ctx, "a", day0.AddDate(1, 0, 0)),
+		s.IgnoreFinding(ctx, "a"),
+		s.IgnoreFinding(ctx, "unknown"),
+	} {
+		if !errors.Is(err, ErrNoFinding) {
+			t.Fatalf("want ErrNoFinding, got %v", err)
+		}
+	}
+
+	scan(t, s, 3, finding("a", model.Red))
+	expect(t, s, "open", "")
+	if !one(t, s).FirstSeen.Equal(day0.AddDate(0, 0, 3)) {
+		t.Fatal("a returned finding is new")
+	}
+}
+
+func TestSyncSnoozed(t *testing.T) {
+	tests := []struct {
+		name     string
+		day      int
+		severity model.Severity
+		status   string
+		notified model.Severity
+	}{
+		{"still asleep", 1, model.Yellow, "snoozed", model.Yellow},
+		{"severity fell", 1, model.Grey, "snoozed", model.Grey},
+		{"time passed", 5, model.Yellow, "open", ""},
+		{"severity rose", 1, model.Red, "open", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s := findingStore(t)
+			scan(t, s, 0, finding("a", model.Yellow))
+			told(t, s, model.Yellow)
+			must(t, s.SnoozeFinding(context.Background(), "a", day0.AddDate(0, 0, 5)))
+			if pending(t, s) != 0 || !one(t, s).SnoozedUntil.Equal(day0.AddDate(0, 0, 5)) {
+				t.Fatal("not snoozed")
+			}
+			scan(t, s, test.day, finding("a", test.severity))
+			expect(t, s, test.status, test.notified)
+			if one(t, s).SnoozedUntil.IsZero() != (test.status == "open") {
+				t.Fatalf("snoozed_until: %v", one(t, s).SnoozedUntil)
+			}
+		})
+	}
+}
+
+func TestSnoozeZeroTime(t *testing.T) {
+	s := findingStore(t)
+	scan(t, s, 0, finding("a", model.Yellow))
+	if s.SnoozeFinding(context.Background(), "a", time.Time{}) == nil {
+		t.Fatal("zero time accepted")
+	}
+	expect(t, s, "open", "")
+}
+
+func TestSyncIgnoredReopensOnce(t *testing.T) {
+	for _, reason := range []string{"kev", "malicious"} {
+		t.Run(reason, func(t *testing.T) {
+			s := findingStore(t)
+			ctx := context.Background()
+			scan(t, s, 0, finding("a", model.Yellow))
+			told(t, s, model.Yellow)
+			must(t, s.IgnoreFinding(ctx, "a"))
+			scan(t, s, 1, finding("a", model.Red))
+			expect(t, s, "ignored", model.Yellow)
+			scan(t, s, 2, finding("a", model.Red, reason))
+			expect(t, s, "open", "")
+			must(t, s.IgnoreFinding(ctx, "a"))
+			scan(t, s, 3, finding("a", model.Red))
+			scan(t, s, 4, finding("a", model.Red, reason))
+			expect(t, s, "ignored", "")
+		})
+	}
+}
+
+func TestSyncUrgentMarker(t *testing.T) {
+	s := findingStore(t)
+	ctx := context.Background()
+	// Seen while open: ignoring it later is final.
+	scan(t, s, 0, finding("a", model.Red, "kev"))
+	must(t, s.IgnoreFinding(ctx, "a"))
+	scan(t, s, 1, finding("a", model.Red, "kev"))
+	expect(t, s, "ignored", "")
+	// Resolved and back: the marker starts again.
+	scan(t, s, 2)
+	scan(t, s, 3, finding("a", model.Red))
+	must(t, s.IgnoreFinding(ctx, "a"))
+	scan(t, s, 4, finding("a", model.Red, "kev"))
+	expect(t, s, "open", "")
+}
+
+func TestSyncUnreadableRow(t *testing.T) {
+	s := findingStore(t)
+	scan(t, s, 0, finding("a", model.Red))
+	_, err := s.db.Exec("UPDATE findings SET data_json = 'broken'")
+	must(t, err)
+	scan(t, s, 1) // left as it is, although everything was checked
+	if len(list(t, s)) != 0 {
+		t.Fatal("an unreadable row must be skipped")
+	}
+	var status string
+	must(t, s.db.QueryRow("SELECT status FROM findings").Scan(&status))
+	if status != "open" {
+		t.Fatalf("status %q", status)
+	}
+	scan(t, s, 2, finding("a", model.Red))
+	if f := one(t, s); f.Subject != "a" {
+		t.Fatalf("not replaced: %+v", f)
+	}
+}
+
+func TestSyncDuplicateAndCancel(t *testing.T) {
+	s := findingStore(t)
+	ctx := context.Background()
+	twice := []model.Finding{finding("a", model.Red), finding("a", model.Red)}
+	if s.SyncFindings(ctx, day0, twice, always) == nil || len(list(t, s)) != 0 {
+		t.Fatal("duplicate fingerprint accepted")
+	}
+
+	scan(t, s, 0, finding("a", model.Red))
+	before := one(t, s)
+	cancelled, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// Cancel in the middle: the new finding is already written by then.
+	err := s.SyncFindings(cancelled, day0.AddDate(0, 0, 1), []model.Finding{finding("b", model.Red)},
+		func(model.Finding) bool { cancel(); return true })
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if after := one(t, s); !reflect.DeepEqual(before, after) {
+		t.Fatalf("not rolled back: %+v", after)
+	}
+}
+
+func TestFindingsOrder(t *testing.T) {
+	s := findingStore(t)
+	scan(t, s, 0, finding("y", model.Yellow), finding("g", model.Grey))
+	scan(t, s, 1, finding("y", model.Yellow), finding("g", model.Grey),
+		finding("r2", model.Red), finding("r1", model.Red), finding("a", model.Yellow))
+	var got []string
+	for _, f := range list(t, s) {
+		got = append(got, f.Fingerprint)
+	}
+	if want := []string{"r1", "r2", "y", "a", "g"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	must(t, err)
+	return body
+}
+
+func openCopy(t *testing.T, path string) *Store {
+	t.Helper()
+	s, err := OpenCopy(context.Background(), path, t.TempDir())
+	must(t, err)
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func TestOpenCopyWithWAL(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db")
+	original, err := Open(context.Background(), path)
+	must(t, err)
+	defer original.Close()
+	scan(t, original, 0, finding("a", model.Red))
+	main, wal := readFile(t, path), readFile(t, path+"-wal")
+	if len(wal) == 0 {
+		t.Fatal("test needs uncheckpointed content")
+	}
+
+	s := openCopy(t, path)
+	one(t, s)
+	scan(t, s, 1) // writing to the copy
+	if !slices.Equal(main, readFile(t, path)) || !slices.Equal(wal, readFile(t, path+"-wal")) {
+		t.Fatal("the original changed")
+	}
+	one(t, original)
+}
+
+func TestOpenCopyClosedOriginal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a?b#c")
+	original, err := Open(context.Background(), path)
+	must(t, err)
+	scan(t, original, 0, finding("a", model.Red))
+	must(t, original.Close())
+	before := readFile(t, path)
+
+	one(t, openCopy(t, path))
+	if !slices.Equal(before, readFile(t, path)) {
+		t.Fatal("the original changed")
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(path + suffix); err == nil {
+			t.Fatalf("%s was created next to the original", suffix)
+		}
+	}
+}
+
+func TestOpenCopyUnusable(t *testing.T) {
+	dir := t.TempDir()
+	damaged := filepath.Join(dir, "damaged")
+	must(t, os.WriteFile(damaged, []byte("this is not a database, not at all"), 0o600))
+	newer := filepath.Join(dir, "newer")
+	s, err := Open(context.Background(), newer)
+	must(t, err)
+	_, err = s.db.Exec("PRAGMA user_version = 999")
+	must(t, err)
+	must(t, s.Close())
+
+	for _, path := range []string{filepath.Join(dir, "missing"), damaged, newer, dir} {
+		copied := openCopy(t, path)
+		if len(list(t, copied)) != 0 || copied.CorruptCopy != "" {
+			t.Fatalf("%s: want an empty database", path)
+		}
+	}
+	if string(readFile(t, damaged)) != "this is not a database, not at all" {
+		t.Fatal("the original changed")
+	}
+}
+
+// A broken collector must not keep a finding quiet after its time.
+func TestSnoozeEndsWithoutBeingFound(t *testing.T) {
+	ctx, now := t.Context(), time.Unix(1_000_000, 0)
+	s := mustOpen(t, filepath.Join(t.TempDir(), "x.db"))
+	f := model.Finding{Fingerprint: "a", Kind: model.KindPackage, Severity: model.Red}
+	unchecked := func(model.Finding) bool { return false }
+	if err := errors.Join(s.SyncFindings(ctx, now, []model.Finding{f}, unchecked), s.MarkNotified(ctx, "a", model.Red),
+		s.SnoozeFinding(ctx, "a", now.Add(time.Hour)), s.SyncFindings(ctx, now.Add(30*time.Minute), nil, unchecked)); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := s.PendingFindings(ctx); err != nil || len(pending) != 0 {
+		t.Fatalf("too early: %v %v", pending, err)
+	}
+	if err := s.SyncFindings(ctx, now.Add(time.Hour), nil, unchecked); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := s.PendingFindings(ctx); err != nil || len(pending) != 1 {
+		t.Errorf("still quiet: %v %v", pending, err)
+	}
+}

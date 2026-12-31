@@ -1,0 +1,348 @@
+// Package assess turns hundreds of vulnerabilities into a few clear tasks: one
+// finding for each package of a project, with its urgency, the version to
+// install and the risk that the update breaks something. What could not be
+// checked is part of the result, so that silence never looks like safety.
+package assess
+
+import (
+	"cmp"
+	"context"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Yescrypt/servradar/internal/feeds"
+	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/servradar/internal/store"
+)
+
+const (
+	projectTime = 15 * time.Minute // the first look at a project can need thousands of records
+	allTime     = 2 * time.Hour
+	oldAfter    = 48 * time.Hour
+	keepFeeds   = 30 * 24 * time.Hour
+)
+
+// Databases is what assess needs from internal/feeds. It is an interface so
+// that the tests can use invented vulnerabilities.
+type Databases interface {
+	Packages(ctx context.Context, packages []model.Package) ([]feeds.PackageResult, bool, error)
+	OSVUpdated(ctx context.Context) error
+	KEV(ctx context.Context) (feeds.KEV, error)
+	EPSS(ctx context.Context, cves []string) (map[string]feeds.Probability, error)
+	ReleaseDate(ctx context.Context, p model.Package) (feeds.ReleaseDate, error)
+}
+
+// Server is what the collector found.
+type Server struct {
+	Projects     []model.Project
+	Unchecked    []model.Unchecked
+	Ports        []model.Port
+	Containers   []model.Container
+	ProjectsRead bool // false: the collector gave no list of projects
+	NetworkRead  bool // false: ports or containers may be missing
+}
+
+// Report is the result of one check of the packages.
+type Report struct {
+	At       time.Time       `json:"at"`
+	Projects int             `json:"projects"`
+	Findings []model.Finding `json:"findings"` // the most urgent first
+	Notes    []Note          `json:"notes"`    // what could not be checked
+
+	projectsRead bool
+	unchecked    []model.Unchecked
+	seen         map[string]seenProject // by project ID
+}
+
+// Note is a text key with its parameters, such as "osv_old".
+type Note struct {
+	Code   string            `json:"code"`
+	Params map[string]string `json:"params,omitempty"`
+}
+
+// seenProject remembers what was checked, for Covers.
+type seenProject struct {
+	checked    bool            // false: nothing is known about its packages
+	incomplete bool            // the list of packages has gaps
+	packages   map[string]bool // by name: false when a version of it was not checked
+}
+
+// assessor is the state of one check.
+type assessor struct {
+	data    Databases
+	now     time.Time
+	server  Server
+	kev     feeds.KEV
+	epss    map[string]feeds.Probability
+	targets map[model.Package]feeds.PackageResult // recommended versions that were asked before
+	oldest  time.Time                             // of the answers of OSV that were used
+	skipped map[string]int                        // packages that were not checked, by reason
+	asked   bool                                  // OSV knows something about at least one package
+	report  *Report
+}
+
+// Run checks the packages of all projects. The error is only for a broken
+// database or a cancelled ctx: other trouble is told in the notes.
+func Run(ctx context.Context, data Databases, server Server, now time.Time) (*Report, error) {
+	a := &assessor{data: data, now: now, server: server, epss: map[string]feeds.Probability{},
+		targets: map[model.Package]feeds.PackageResult{}, oldest: now, skipped: map[string]int{},
+		report: &Report{At: now, Projects: len(server.Projects), Findings: []model.Finding{}, Notes: []Note{},
+			projectsRead: server.ProjectsRead, unchecked: server.Unchecked, seen: map[string]seenProject{}}}
+	if !server.ProjectsRead {
+		a.note("projects_unknown")
+		return a.report, nil
+	}
+	if len(server.Unchecked) > 0 {
+		a.note("projects_incomplete")
+	}
+	var err error
+	if a.kev, err = data.KEV(ctx); err != nil {
+		return nil, err
+	}
+	complete, err := a.projects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if complete && a.asked {
+		if err := data.OSVUpdated(ctx); err != nil {
+			return nil, err
+		}
+	}
+	a.noteFeeds()
+	slices.SortFunc(a.report.Findings, compareFindings)
+	return a.report, nil
+}
+
+func compareFindings(a, b model.Finding) int {
+	return cmp.Or(b.Severity.Rank()-a.Severity.Rank(), cmp.Compare(a.ProjectName, b.ProjectName),
+		cmp.Compare(a.Subject, b.Subject), cmp.Compare(a.Fingerprint, b.Fingerprint))
+}
+
+// projects checks one project after the other. The small ones come first: an
+// invented project with thousands of packages must not use up the time of the
+// real ones.
+func (a *assessor) projects(ctx context.Context) (complete bool, err error) {
+	all, cancel := context.WithTimeout(ctx, allTime)
+	defer cancel()
+	projects := slices.Clone(a.server.Projects)
+	slices.SortStableFunc(projects, func(a, b model.Project) int { return len(a.Packages) - len(b.Packages) })
+	complete = true
+	for _, project := range projects {
+		limited, cancel := context.WithTimeout(all, projectTime)
+		findings, answered, err := a.project(limited, project)
+		tooSlow := limited.Err() != nil
+		cancel()
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if err != nil && !tooSlow {
+			return false, err
+		}
+		if err != nil {
+			a.report.seen[project.ID] = seenProject{}
+			a.note("project_slow", "project", project.Name)
+			complete = false
+			continue
+		}
+		complete = complete && answered
+		a.report.Findings = append(a.report.Findings, findings...)
+	}
+	return complete, nil
+}
+
+// project returns the findings of one project. answered is false when OSV did
+// not answer everything.
+func (a *assessor) project(ctx context.Context, project model.Project) (findings []model.Finding, answered bool, err error) {
+	if project.Source == model.SourceNone {
+		a.report.seen[project.ID] = seenProject{}
+		a.note("versions_unknown", "project", project.Name)
+		return nil, true, nil
+	}
+	if project.Incomplete {
+		a.note("project_incomplete", "project", project.Name)
+	}
+	results, answered, err := a.data.Packages(ctx, project.Packages)
+	if err != nil {
+		return nil, false, err
+	}
+	seen := seenProject{checked: true, incomplete: project.Incomplete, packages: map[string]bool{}}
+	skipped := map[string]int{}
+	plans := []*plan{}
+	for _, result := range results {
+		name := result.Package.Name
+		known, before := seen.packages[name]
+		seen.packages[name] = result.Reason == "" && (known || !before)
+		if result.Reason != "" {
+			skipped[result.Reason]++
+			continue
+		}
+		a.asked = true
+		if result.CheckedAt.Before(a.oldest) {
+			a.oldest = result.CheckedAt
+		}
+		if len(result.Vulns) > 0 {
+			plans = append(plans, &plan{installed: result.Package, vulns: result.Vulns, known: slices.Clone(result.Vulns)})
+		}
+	}
+	if err := a.askEPSS(ctx, plans); err != nil {
+		return nil, false, err
+	}
+	exposed := exposureOf(project, a.server)
+	for _, p := range plans {
+		a.judge(p, project, exposed)
+	}
+	targetsAnswered, err := a.recommend(ctx, plans)
+	if err != nil {
+		return nil, false, err
+	}
+	// Only now: nothing of a project that took too long may be counted.
+	a.report.seen[project.ID] = seen
+	for reason, count := range skipped {
+		a.skipped[reason] += count
+	}
+	return makeFindings(project, plans), answered && targetsAnswered, nil
+}
+
+// makeFindings joins the versions of the same package.
+func makeFindings(project model.Project, plans []*plan) []model.Finding {
+	byName := map[string][]*plan{}
+	for _, p := range plans {
+		byName[p.installed.Name] = append(byName[p.installed.Name], p)
+	}
+	findings := []model.Finding{}
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		findings = append(findings, makeFinding(project, name, byName[name]))
+	}
+	return findings
+}
+
+func makeFinding(project model.Project, name string, plans []*plan) model.Finding {
+	slices.SortFunc(plans, func(a, b *plan) int {
+		return compareTexts(a.installed.Ecosystem, a.installed.Version, b.installed.Version)
+	})
+	f := model.Finding{
+		Fingerprint: model.Fingerprint(model.KindPackage, project.ID, name),
+		Kind:        model.KindPackage, ProjectID: project.ID, Subject: name,
+		ProjectName: project.Name, Path: project.Path, Fixes: []model.Fix{},
+	}
+	if project.ContainerID != "" {
+		f.Container = project.Name
+	}
+	reasons, ids, current, targets, indirect := map[string]bool{}, []string{}, []string{}, []string{}, true
+	for _, p := range plans {
+		if p.severity.Rank() > f.Severity.Rank() {
+			f.Severity = p.severity
+		}
+	}
+	for _, p := range plans {
+		if p.severity == f.Severity { // a harmless copy explains nothing about the urgent one
+			for _, reason := range p.reasons {
+				reasons[reason] = true
+			}
+		}
+		for _, v := range p.vulns {
+			ids = append(ids, v.ID)
+		}
+		current = append(current, p.installed.Version)
+		if p.fix.Target != "" && !slices.Contains(targets, p.fix.Target) {
+			targets = append(targets, p.fix.Target)
+		}
+		if riskRank(p.fix.BreakRisk) > riskRank(f.BreakRisk) {
+			f.BreakRisk = p.fix.BreakRisk
+		}
+		indirect = indirect && p.installed.Indirect
+		f.Fixes = append(f.Fixes, p.fix)
+	}
+	if indirect {
+		reasons[ReasonIndirect] = true
+	}
+	if project.Source == model.SourceLock {
+		reasons[ReasonLockOnly] = true
+	}
+	slices.Sort(ids)
+	f.VulnIDs = slices.Compact(ids)
+	f.Current, f.Target = strings.Join(current, ", "), strings.Join(targets, ", ")
+	f.Reasons = sortReasons(reasons)
+	return f
+}
+
+func riskRank(risk string) int { return slices.Index([]string{"low", "medium", "high"}, risk) }
+
+func (a *assessor) note(code string, params ...string) {
+	note := Note{Code: code}
+	for i := 0; i+1 < len(params); i += 2 {
+		if note.Params == nil {
+			note.Params = map[string]string{}
+		}
+		note.Params[params[i]] = params[i+1]
+	}
+	a.report.Notes = append(a.report.Notes, note)
+}
+
+func (a *assessor) noteFeeds() {
+	for _, reason := range slices.Sorted(maps.Keys(a.skipped)) {
+		a.note("packages_"+reason, "count", strconv.Itoa(a.skipped[reason]))
+	}
+	if age := a.now.Sub(a.oldest); age > oldAfter {
+		a.note("osv_old", "days", days(age))
+	}
+	if a.kev.CheckedAt.IsZero() {
+		a.note("kev_unknown")
+	} else if age := a.now.Sub(a.kev.CheckedAt); age > oldAfter {
+		a.note("kev_old", "days", days(age))
+	}
+	if !a.server.NetworkRead {
+		a.note("network_unknown")
+	}
+}
+
+func days(age time.Duration) string { return strconv.Itoa(int(age / (24 * time.Hour))) }
+
+// Covers tells whether an older finding would be in this report if it still
+// existed. Only then its absence means that it is solved.
+func (r *Report) Covers(f model.Finding) bool {
+	if f.Kind != model.KindPackage || !r.projectsRead {
+		return false
+	}
+	project, ok := r.seen[f.ProjectID]
+	if !ok {
+		return !r.mayHide(f)
+	}
+	checked, present := project.packages[f.Subject]
+	if present {
+		return checked
+	}
+	return project.checked && !project.incomplete
+}
+
+// mayHide tells whether the project of f can be in a place that was not checked.
+func (r *Report) mayHide(f model.Finding) bool {
+	return slices.ContainsFunc(r.unchecked, func(place model.Unchecked) bool {
+		if place.Container != f.Container && !(place.Container == "*" && f.Container != "") {
+			return false
+		}
+		folder := strings.TrimRight(place.Path, "/")
+		return f.Path == "" || f.Path == folder || strings.HasPrefix(f.Path, folder+"/")
+	})
+}
+
+// Save writes the findings of a report and forgets old answers of the feeds.
+func Save(ctx context.Context, saved *store.Store, r *Report) error {
+	if err := saved.SyncFindings(ctx, r.At, r.Findings, r.Covers); err != nil {
+		return err
+	}
+	return saved.PruneFeeds(ctx, r.At.Add(-keepFeeds))
+}
+
+// Score is 100 for a server without problems. One red finding keeps it at 40
+// or below, however good the rest is. Grey findings do not count.
+func Score(red, yellow int) int {
+	score := max(0, 100-30*red-min(40, 5*yellow))
+	if red > 0 {
+		score = min(score, 40)
+	}
+	return score
+}
