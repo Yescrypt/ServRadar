@@ -43,8 +43,11 @@ func TestExitCodesAndStreams(t *testing.T) {
 		{"version", []string{"version"}, 0, "servradar dev ", ""},
 		{"version extra", []string{"version", "x"}, 2, "", "Usage:"},
 		{"help extra", []string{"help", "x"}, 2, "", "Usage:"},
-		{"setup", []string{"setup", "--config", good}, 1, "", `"setup" is not ready`},
-		{"bot", []string{"bot", "--config", good}, 1, "", `"bot" is not ready`},
+		{"setup without root", []string{"setup", "--lang", "en"}, 1, "", "sudo servradar setup"},
+		{"token as argument", []string{"setup", "--token", "1:x"}, 2, "", "Usage:"},
+		{"token as argument 2", []string{"setup", "1:x"}, 2, "", "Usage:"},
+		{"setup in another language", []string{"setup", "--lang", "ru"}, 2, "", "Usage:"},
+		{"bot without systemd", []string{"bot", "--config", good}, 1, "CREDENTIALS_DIRECTORY", "no usable token"},
 		{"collector", []string{"collector", "--config=" + good}, 1, "collector stopped", ""}, /* only systemd can start it */
 		{"json is only for scan", []string{"bot", "--json"}, 2, "", "Usage:"},
 		{"bad flag", []string{"scan", "--nope"}, 2, "", "Usage:"},

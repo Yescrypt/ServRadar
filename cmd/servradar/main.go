@@ -65,8 +65,10 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return term.help(rest, stdout, stderr)
 	case "version":
 		return term.version(rest, stdout, stderr)
-	case "setup", "bot", "collector", "scan":
-		return term.withConfig(command, rest, stdout, stderr)
+	case "setup":
+		return term.setup(rest, stdout, stderr)
+	case "bot", "collector", "scan":
+		return term.withConfig(command, rest, stdout, stderr, getenv)
 	}
 	term.say(stderr, "cli.unknown_command", map[string]string{"command": command})
 	term.say(stderr, "cli.usage", nil)
@@ -90,7 +92,7 @@ func (t terminal) version(rest []string, stdout, stderr io.Writer) int {
 }
 
 // withConfig runs the commands that need the settings file.
-func (t terminal) withConfig(command string, rest []string, stdout, stderr io.Writer) int {
+func (t terminal) withConfig(command string, rest []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	// The flag package would print the raw argument, control characters included.
 	flags.SetOutput(io.Discard)
@@ -111,12 +113,7 @@ func (t terminal) withConfig(command string, rest []string, stdout, stderr io.Wr
 		// it: systemd would give up on the socket after a few failed starts.
 		return runCollector(*path)
 	}
-	if _, err := config.Load(*path); err != nil {
-		t.configError(stderr, *path, err)
-		return exitError
-	}
-	t.say(stderr, "cli.not_ready", map[string]string{"command": command})
-	return exitError
+	return t.bot(*path, getenv, stderr)
 }
 
 // runCollector serves until systemd asks it to stop.

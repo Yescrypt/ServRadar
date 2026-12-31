@@ -323,3 +323,35 @@ func TestServerFindingTexts(t *testing.T) {
 		}
 	}
 }
+
+// A key that is written out in the code must have a text in both languages.
+func TestWrittenKeysHaveTexts(t *testing.T) {
+	texts, err := i18n.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, pattern := range []string{"*.go", "../../internal/bot/*.go", "../../internal/setup/*.go"} {
+		files, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range regexp.MustCompile(`"((?:bot|setup|cli|start)\.\w*[a-z])"`).FindAllStringSubmatch(string(data), -1) {
+				found++
+				for _, lang := range []string{"en", "uz"} {
+					if texts.T(lang, key[1], nil) == key[1] {
+						t.Errorf("%s: no text for %s", lang, key[1])
+					}
+				}
+			}
+		}
+	}
+	if found < 80 {
+		t.Error("only", found, "keys were found")
+	}
+}

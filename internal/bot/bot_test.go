@@ -1,0 +1,500 @@
+package bot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Yescrypt/servradar/internal/assess"
+	"github.com/Yescrypt/servradar/internal/checks"
+	"github.com/Yescrypt/servradar/internal/collectclient"
+	"github.com/Yescrypt/servradar/internal/config"
+	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/servradar/internal/scan"
+	"github.com/Yescrypt/servradar/internal/telegram"
+)
+
+func (w *world) contains(message sent, parts ...string) {
+	w.t.Helper()
+	for _, part := range parts {
+		if !strings.Contains(message.text, part) {
+			w.t.Errorf("no %q in %q", part, message.text)
+		}
+	}
+}
+
+func (w *world) count(want int) {
+	w.t.Helper()
+	if got := len(w.telegram.messages); got != want {
+		w.t.Fatalf("%d messages, want %d: %+v", got, want, w.telegram.messages)
+	}
+}
+
+// The whole way of a new owner, with a restart after every step.
+func TestFirstStart(t *testing.T) {
+	w := newWorld(t)
+	w.server.findings = []model.Finding{pack("next", model.Red, "kev"), pack("axios", model.Red, "critical"), pack("qs", model.Yellow, "high")}
+	restart := func() {
+		t.Helper()
+		w.state = state{}
+		if err := w.loadState(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		w.locked(func() { w.resume(t.Context()) })
+		w.work.Wait()
+		w.locked(func() { w.deliver(t.Context()) })
+	}
+	w.write(owner, "/start")
+	w.contains(w.telegram.last(), "Serverdagi kodni yuboring", "Send the code from your server")
+	restart()
+	w.count(1)
+	w.write(owner, " k7qp–9xwm ") // as a phone writes it
+	w.contains(w.telegram.last(), "Tilni tanlang / Choose a language")
+	restart()
+	w.tap(w.telegram.last(), "O'zbekcha")
+	w.contains(w.telegram.last(), "Xush kelibsiz")
+	if w.telegram.last().rows[0][0].URL != "https://t.me/x" {
+		t.Error("no channel button")
+	}
+	restart()
+	w.count(5)
+	w.write(owner, "salom") // the step is shown again
+	w.contains(w.telegram.last(), "Xush kelibsiz")
+	w.tap(w.telegram.last(), "Obuna bo'ldim")
+	w.count(9)
+	w.contains(w.message(7), "Server tekshirilmoqda")
+	w.contains(w.message(8), "🔴 <b>server-1</b>, ball: <b>", "3 ta loyiha", "<b>3 ta ish</b>", "🔴 1. ", "🔴 2. ", "🟡 3. ")
+	w.contains(w.message(9), "<code>next</code> paketida xavfli zaiflik", "Begona odam", "hozir ishlatilyapti", "1.0.1")
+	if w.telegram.menu[0].Command != "holat" {
+		t.Error("menu", w.telegram.menu)
+	}
+	restart() // nothing is told twice
+	w.count(9)
+	if w.server.scans != 1 {
+		t.Error(w.server.scans, "scans")
+	}
+}
+
+func TestNoChannelsAndRestartInTheScan(t *testing.T) {
+	w := newWorld(t)
+	w.Config.Channels = nil
+	w.server.err = errors.New("x")
+	w.write(owner, code)
+	w.tap(w.telegram.last(), "English")
+	w.contains(w.telegram.last(), "The check failed", "/scan")
+	w.server.err = nil
+
+	// The program ends while the owner waits.
+	w.state.due = dueScan
+	if err := w.saveState(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.locked(func() { w.resume(t.Context()) })
+	w.work.Wait()
+	w.contains(w.telegram.last(), "score: <b>100</b>", "Nothing urgent")
+}
+
+func TestStrangersGetNothing(t *testing.T) {
+	w := linked(t, "en")
+	w.server.findings = []model.Finding{pack("next", model.Red, "kev")}
+	w.write(owner, "/scan")
+	w.count(3)
+	before := w.telegram.last()
+	for _, text := range []string{"/start", "/status", code, "hello"} {
+		w.write(stranger, text)
+	}
+	w.pressAs(stranger, before, w.data(before, "Done"))
+	group := func(u telegram.Update) { w.round(u) }
+	group(telegram.Update{ID: 90, Message: &telegram.Message{From: telegram.User{ID: owner}, ChatID: -5, Text: "/status"}})
+	group(telegram.Update{ID: 91, Callback: &telegram.Callback{From: telegram.User{ID: owner}, ChatID: -5, Data: w.data(before, "Done")}})
+	group(telegram.Update{ID: 92})
+	w.count(3)
+	if len(w.telegram.answers) != 0 {
+		t.Error("a stranger got an answer")
+	}
+	if len(w.strange) != 2 {
+		t.Error("logged:", w.strange)
+	}
+	for id := range int64(2 * maxStranger) {
+		w.logStranger(id + 5000)
+	}
+	if len(w.strange) > maxStranger {
+		t.Error("the memory grows")
+	}
+	w.now = w.now.Add(time.Hour)
+	w.logStranger(1)
+	if len(w.strange) != 1 {
+		t.Error("old IDs stay")
+	}
+}
+
+func TestCode(t *testing.T) {
+	w := newWorld(t)
+	for _, text := range []string{"hello", "/status", "what is this bot for?", "<b>x</b>"} {
+		w.write(stranger, text)
+	}
+	w.count(0)
+	for range maxTries - 1 {
+		w.write(stranger, "AAAA-AAAA")
+		w.contains(w.telegram.last(), "Kod noto'g'ri", "This code is not right")
+	}
+	w.write(stranger, "AAAA-AAAA")
+	w.write(owner, code)
+	w.contains(w.telegram.last(), "--new-code")
+	if w.state.owner != 0 {
+		t.Fatal("a cancelled code works")
+	}
+
+	w.writeClaim("new")
+	w.now = w.now.Add(10 * time.Minute)
+	w.write(owner, code)
+	if w.state.owner != 0 {
+		t.Fatal("an expired code works")
+	}
+
+	w.writeClaim("newer")
+	w.write(owner, code)
+	if w.state.owner != owner {
+		t.Fatal("the right code does not work")
+	}
+	// Without its database the bot has no owner, but the code is used up... in
+	// the same database it can never work again.
+	w.state = state{}
+	w.write(stranger, code)
+	if w.state.owner != 0 {
+		t.Error("a used code works")
+	}
+}
+
+func TestOwnerFromSettings(t *testing.T) {
+	w := newWorld(t)
+	w.Config.OwnerID = owner
+	if err := w.loadState(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.write(stranger, code)
+	w.count(0)
+	w.write(owner, "/start")
+	w.contains(w.telegram.last(), "Choose a language")
+}
+
+func TestFourResults(t *testing.T) {
+	for _, test := range []struct {
+		outcome scan.Outcome
+		err     error
+		want    []string
+	}{
+		{scan.Restart, nil, []string{"Restart it", "next"}},
+		{scan.Still, nil, []string{"The installed version is 1.0.0"}},
+		{scan.Unknown, nil, []string{"could not be checked", "list of projects"}},
+		{scan.Unknown, errors.New("x"), []string{"could not be checked", "log"}},
+		{scan.Solved, nil, []string{"✅ Solved"}},
+	} {
+		w := linked(t, "en")
+		w.server.findings = []model.Finding{pack("next", model.Red, "kev")}
+		w.write(owner, "/scan")
+		card := w.telegram.last()
+		w.server.outcome, w.server.err = test.outcome, test.err
+		w.server.notes = []assess.Note{{Code: "projects_unknown"}}
+		w.tap(card, "Done")
+		w.count(int(card.id))
+		now := w.message(card.id)
+		w.contains(now, test.want...)
+		if test.outcome == scan.Solved {
+			if len(now.rows) != 0 || strings.Contains(now.text, "next") || strings.Contains(now.text, "shop") {
+				t.Error("details are left:", now)
+			}
+			continue
+		}
+		w.data(now, "Commands") // the buttons are there again
+		// The second press of the same button does nothing.
+		w.pressAs(owner, card, w.data(card, "Done"))
+		if last := w.telegram.answers[len(w.telegram.answers)-1]; !strings.Contains(last, "outdated") {
+			t.Error(last)
+		}
+	}
+}
+
+func TestSolvedByScan(t *testing.T) {
+	w := linked(t, "en")
+	w.server.findings = []model.Finding{pack("next", model.Red, "kev")}
+	w.write(owner, "/scan")
+	card := w.telegram.last()
+	w.now = w.now.Add(time.Hour)
+	w.server.findings = nil
+	w.telegram.fail = errors.New("no network")
+	w.write(owner, "/scan")
+	w.contains(w.message(card.id), "next")
+	w.telegram.fail = nil
+	w.now = w.now.Add(sendAgain)
+	w.locked(func() { w.deliver(t.Context()) }) // the report and the change come later
+	if now := w.message(card.id); now.text != "✅ Solved" || len(now.rows) != 0 {
+		t.Error(now)
+	}
+	w.contains(w.telegram.last(), "Nothing urgent")
+}
+
+func TestCommandsSnoozeIgnore(t *testing.T) {
+	w := linked(t, "en")
+	w.server.findings = []model.Finding{pack("next", model.Red, "kev")}
+	w.write(owner, "/scan")
+	id := w.telegram.last().id
+	w.tap(w.message(id), "Commands")
+	w.contains(w.message(id), "<pre>", "next@1.0.1", "/srv/shop-api")
+	w.tap(w.message(id), "Back")
+	w.contains(w.message(id), "What can happen")
+
+	w.tap(w.message(id), "Remind")
+	w.contains(w.message(id), "tomorrow")
+	w.now = w.now.Add(23 * time.Hour)
+	w.write(owner, "/status")
+	w.contains(w.telegram.last(), "⏰")
+	before := len(w.telegram.messages)
+	w.now = w.now.Add(time.Hour)
+	w.locked(func() { w.deliver(t.Context()) })
+	w.count(before + 1)
+	w.contains(w.message(id), "newer message") // only one message has the details
+	id = w.telegram.last().id
+	w.contains(w.message(id), "What can happen")
+
+	w.tap(w.message(id), "Not a problem")
+	w.contains(w.message(id), "Are you sure")
+	w.tap(w.message(id), "No")
+	w.tap(w.message(id), "Not a problem")
+	w.tap(w.message(id), "Yes")
+	w.contains(w.message(id), "/hidden")
+	w.write(owner, "/holat") // the other name works, too
+	w.contains(w.telegram.last(), "Nothing urgent", "100")
+	w.write(owner, "/hidden")
+	list := w.telegram.last()
+	w.contains(list, "next")
+	w.tap(list, "Bring back 1")
+	w.contains(w.message(list.id), "no hidden")
+	w.write(owner, "/status")
+	w.contains(w.telegram.last(), "next")
+}
+
+func TestManyFindings(t *testing.T) {
+	w := linked(t, "en")
+	for i := range 25 {
+		severity := []model.Severity{model.Red, model.Yellow, model.Grey}[min(i/6, 2)]
+		w.server.findings = append(w.server.findings, pack(fmt.Sprintf("pkg%02d", i), severity, "high"))
+	}
+	w.write(owner, "/scan")
+	w.count(5) // started, report, three cards
+	report := w.message(2)
+	w.contains(report, "<b>12</b>", "🔴 6. ", "🟡 10. ", "2 more", "Not urgent: 13")
+	w.tap(report, "Show job 1")
+	w.tap(report, "10")
+	w.contains(w.telegram.last(), "pkg09")
+	w.tap(report, "More (15)")
+	w.contains(w.telegram.last(), "🟡 11. ", "⚪ 20. ")
+	w.tap(w.telegram.last(), "More (5)")
+	w.contains(w.telegram.last(), "⚪ 25. ")
+	before := len(w.telegram.messages)
+	w.write(owner, "/status")
+	w.count(before + 1) // nothing is told as new again
+}
+
+func TestScanLimitAndCommands(t *testing.T) {
+	w := linked(t, "uz")
+	w.write(owner, "/status")
+	w.contains(w.telegram.last(), "hali tekshirilmagan")
+	w.write(owner, "/tekshir")
+	w.write(owner, "/scan@x_bot now")
+	w.contains(w.telegram.last(), "10 daqiqadan keyin")
+	w.now = w.now.Add(scanEvery)
+	w.write(owner, "/SCAN")
+	if w.server.scans != 2 {
+		t.Error(w.server.scans)
+	}
+	w.server.ports = []checks.OpenPort{{Proto: "tcp", Port: 5432, Process: "postgres", Scope: checks.ScopePublic},
+		{Proto: "tcp", Port: 80, Container: "<web>", Scope: checks.ScopeLocal}, {Proto: "udp", Port: 53, Scope: checks.ScopeInternal}}
+	w.write(owner, "/ports")
+	w.contains(w.telegram.last(), "5432/tcp - postgres", "&lt;web&gt;", "to'liq bo'lmasligi")
+	w.server.err = collectclient.ErrNotReachable
+	w.write(owner, "/port")
+	w.contains(w.telegram.last(), "collector.socket")
+	w.write(owner, "/yordam")
+	w.contains(w.telegram.last(), "TEKSHIRMAYDI")
+	w.write(owner, "salom")
+	w.contains(w.telegram.last(), "/yordam")
+	w.write(owner, "/til")
+	w.tap(w.telegram.last(), "English")
+	w.contains(w.telegram.last(), "changed")
+	if w.telegram.menu[0].Command != "status" {
+		t.Error(w.telegram.menu)
+	}
+}
+
+func TestOneCheckAtATime(t *testing.T) {
+	w := linked(t, "en")
+	w.server.findings = []model.Finding{pack("next", model.Red, "kev")}
+	w.write(owner, "/scan")
+	card := w.telegram.last()
+	w.busy = true
+	w.tap(card, "Done")
+	if last := w.telegram.answers[0]; !strings.Contains(last, "running") {
+		t.Error(last)
+	}
+	w.now = w.now.Add(time.Hour)
+	w.write(owner, "/scan")
+	w.contains(w.telegram.last(), "running")
+	w.busy = false
+	w.server.outcome = scan.Solved
+	w.tap(card, "Done") // the button was not used up
+	w.contains(w.message(card.id), "Solved")
+}
+
+// Names come from folders that anybody on the server can make.
+func TestHostileNames(t *testing.T) {
+	names := []string{"<b>", "&amp;", "$(id)", "`id`", "a\nb", "x'; id; '", "{evil}", "</pre>"}
+	for _, lang := range []string{"uz", "en"} {
+		w := linked(t, lang)
+		for i, name := range names {
+			clean := model.CleanName(name)
+			f := pack(clean, model.Red, "kev")
+			f.Fingerprint, f.ProjectName, f.Container, f.Path, f.Summary = fmt.Sprint(i), clean, "", "/srv/"+clean, name
+			f.CWEs = nil
+			if clean != name {
+				f.Path = "" // as the checks do it
+			}
+			for _, action := range []string{"commands", "back", "ignore", "snooze"} {
+				w.server.findings = []model.Finding{f}
+				if _, err := w.server.Scan(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if err := w.sendCard(t.Context(), f); err != nil {
+					t.Fatal(err)
+				}
+				if err := w.actOn(t.Context(), action, f, w.telegram.last().id); err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(w.telegram.last().text, "<pre>") {
+					t.Errorf("a command with %q: %s", name, w.telegram.last().text)
+				}
+			}
+		}
+	}
+}
+
+// All kinds of findings and notes, in both languages. The fake refuses what is
+// too long, not filled or missing.
+func TestAllTexts(t *testing.T) {
+	long := strings.Repeat("w", 80)
+	for _, lang := range []string{"uz", "en"} {
+		w := linked(t, lang)
+		all := []model.Finding{}
+		add := func(kind, subject string, reasons ...string) {
+			f := model.Finding{Kind: kind, Subject: subject, Reasons: reasons, Severity: model.Yellow, Current: "12", Target: "24", Port: 5432,
+				Names: []string{long, long, long, long, long, long, long, long, long}, Container: long}
+			f.Fingerprint = fmt.Sprint(len(all))
+			all = append(all, f)
+		}
+		add(checks.KindOS, checks.SubjectOldLists, checks.ReasonOSOldLists)
+		add(checks.KindAutoUpdate, checks.SubjectAutoUpdateOff, "auto_update_off")
+		add(checks.KindReboot, checks.SubjectReboot, checks.ReasonReboot)
+		add(checks.KindRestart, checks.SubjectServices, "restart_needed", "restart_sessions")
+		add(checks.KindEOL, "PHP", checks.ReasonEOLEnded, checks.ReasonEOLPaidSupport)
+		add(checks.KindEOL, "Node.js", checks.ReasonEOLSoon)
+		add(checks.KindPort, "postgresql 5432/tcp", "exposed_db", "published_by_docker")
+		add(checks.KindSSH, checks.SubjectPasswords, "ssh_password", "ssh_match")
+		add(checks.KindSSH, checks.SubjectEmptyPasswords, "ssh_empty_passwords")
+		add(checks.KindSecretFile, "secret.example.com/.env", "secret_env")
+		for _, severity := range []model.Severity{model.Red, model.Yellow, model.Grey} {
+			for _, reason := range []string{"malicious", "kev", "epss", "minor"} {
+				f := pack(long, severity, reason, "indirect", "lock_only", "dev", "not_running", "exposure_unknown")
+				f.Fingerprint, f.ProjectName, f.Container, f.CWEs = fmt.Sprint(len(all)), long, long, nil
+				f.Summary = strings.Repeat("&", 5000)
+				f.Fixes = append(f.Fixes, model.Fix{Current: "1", Notes: []string{"no_fix", "check_manually"}},
+					model.Fix{Current: "2", Target: "3", WaitUntil: time.Now(), Notes: []string{"target_wait", "partly_fixed"}})
+				all = append(all, f)
+			}
+		}
+		w.server.findings = all
+		w.server.notes = []assess.Note{{Code: "secret_no_answer", Params: map[string]string{"domain": "secret.example.com"}},
+			{Code: "secret_partly_checked", Params: map[string]string{"domain": "secret.example.com"}}, {Code: "ssh_unknown"}}
+		w.write(owner, "/scan")
+		for _, f := range all {
+			if err := w.sendCard(t.Context(), f); err != nil {
+				t.Fatal(err)
+			}
+			if parts := telegram.Split(w.card(f, w.t0("bot.restart"))); len(parts) != 1 {
+				t.Errorf("%s does not fit into one message", f.Kind)
+			}
+			if parts := telegram.Split(w.commandsText(f)); len(parts) != 1 {
+				t.Errorf("the commands of %s do not fit into one message", f.Kind)
+			}
+		}
+		for _, message := range w.telegram.messages {
+			if strings.Contains(message.text, "example.com") {
+				t.Error("a domain was sent:", message.text)
+			}
+		}
+		for _, key := range []string{"conflict", "database_lost", "no_collector", "error", "scan_failed", "old_button", "busy"} {
+			if err := w.send(t.Context(), w.t0("bot."+key), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func (w *world) t0(key string) string { return w.Bot.t(key, nil) }
+
+func TestErrorsOfTelegram(t *testing.T) {
+	w := linked(t, "en")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	pauses := []time.Duration{}
+	w.Wait = func(_ context.Context, pause time.Duration) error {
+		pauses = append(pauses, pause)
+		w.now = w.now.Add(pause)
+		return nil
+	}
+	script := []error{errors.New("x"), errors.New("x"), &telegram.Error{Code: 429, RetryAfter: time.Hour},
+		telegram.ErrConflict, telegram.ErrConflict, telegram.ErrConflict, nil, telegram.ErrToken}
+	calls, offsets := 0, []int64{}
+	w.telegram.updates = func(offset int64) ([]telegram.Update, error) {
+		offsets = append(offsets, offset)
+		err := script[calls]
+		calls++
+		if errors.Is(err, telegram.ErrToken) {
+			time.AfterFunc(50*time.Millisecond, cancel) // systemd stops us much later
+		}
+		if err != nil {
+			return nil, err
+		}
+		return []telegram.Update{{ID: 41, Message: &telegram.Message{From: telegram.User{ID: owner}, Private: true, Text: "/help"}}}, nil
+	}
+	if err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if calls != len(script) {
+		t.Error("calls after the token was refused:", calls)
+	}
+	if fmt.Sprint(pauses) != "[10s 20s 1h0m0s 1m0s 1m0s 1m0s]" {
+		t.Error(pauses)
+	}
+	w.count(2)
+	w.contains(w.message(1), "Another program uses the token")
+	w.contains(w.message(2), "does NOT check")
+	if offsets[len(offsets)-1] != 42 {
+		t.Error(offsets)
+	}
+	if err := w.loadState(t.Context()); err != nil || w.state.offset != 42 {
+		t.Error("the offset was not saved", w.state.offset, err)
+	}
+}
+
+func TestEverythingOff(t *testing.T) {
+	w := linked(t, "en")
+	w.Config.Checks = config.Checks{}
+	if err := w.saveSummary(t.Context(), &scan.Result{At: w.now}); err != nil {
+		t.Fatal(err)
+	}
+	w.write(owner, "/status")
+	w.contains(w.telegram.last(), "no score")
+}

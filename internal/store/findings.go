@@ -265,6 +265,7 @@ func (r findingRow) stored() StoredFinding {
 }
 
 // Findings returns all but the resolved ones, the most urgent and oldest first.
+// Among the red ones those that are attacked or malicious come before the others.
 func (s *Store) Findings(ctx context.Context) ([]StoredFinding, error) {
 	rows, err := scanRows(s.db.QueryContext(ctx, selectFindings+" WHERE status <> 'resolved'"))
 	if err != nil {
@@ -281,10 +282,18 @@ func (s *Store) Findings(ctx context.Context) ([]StoredFinding, error) {
 	slices.SortFunc(list, func(a, b StoredFinding) int {
 		return cmp.Or(
 			cmp.Compare(b.Severity.Rank(), a.Severity.Rank()),
+			cmp.Compare(attackRank(b.Finding), attackRank(a.Finding)),
 			a.FirstSeen.Compare(b.FirstSeen),
 			cmp.Compare(a.Fingerprint, b.Fingerprint))
 	})
 	return list, nil
+}
+
+func attackRank(f model.Finding) int {
+	if f.Severity == model.Red && (slices.Contains(f.Reasons, "kev") || slices.Contains(f.Reasons, "malicious")) {
+		return 1
+	}
+	return 0
 }
 
 // PendingFindings returns the findings that the owner has to be told about.
