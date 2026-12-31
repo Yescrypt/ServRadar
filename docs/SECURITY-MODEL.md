@@ -80,6 +80,17 @@ Answers are not trusted: their size and number of elements are limited, IDs are 
 go into an address, texts lose their control characters, and a broken or suddenly much shorter list
 does not replace the saved one.
 
+## `sudo servradar scan`
+
+The scan is started by root, but reads answers from the internet. So the root process only
+starts the same program again as the user `servradar` and passes its output on.
+
+- The second process has no capabilities, no groups, an environment of its own and no access
+  to the terminal, so it cannot type commands into the shell of root.
+- It works on a private copy of the database in a temporary folder with mode 0700, which is
+  deleted at the end. The database of the bot is only read.
+- It does not have the other limits that systemd sets for the bot, such as the memory limit.
+
 ## If the bot is broken into
 
 The attacker **gets**: the bot token, the database, the answers to the five requests
