@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/Yescrypt/servradar/internal/inventory"
 	"github.com/Yescrypt/servradar/internal/model"
@@ -37,6 +38,8 @@ var projectMarkers = []string{
 var projectReaderNames = []string{
 	"node_modules", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "vendor", "composer.lock",
 	"venv", ".venv", "env", "lib", "lib64", "poetry.lock", "uv.lock", "Pipfile.lock",
+	"node_modules/.package-lock.json", "node_modules/.pnpm", "vendor/composer",
+	"venv/lib", "venv/lib64", ".venv/lib", ".venv/lib64", "env/lib", "env/lib64",
 }
 
 // projectSpace is one tree of files: the host's or a container's. All paths
@@ -135,7 +138,7 @@ func (s *projectSpace) resolve(name string) (string, error) {
 		}
 		next := path.Join(real, part) // also understands "." and ".."
 		if err := s.check(next); err != nil {
-			return "", err
+			return next, err // the caller may want to know where it was
 		}
 		info, err := s.root.Lstat(projectRelative(next))
 		if err != nil {
@@ -192,7 +195,9 @@ func projectOpenChild(dir *os.Root, name string) (*os.Root, error) {
 	if !before.IsDir() {
 		return nil, errProjectChanged
 	}
-	child, err := dir.OpenRoot(name) // would follow a symlink
+	// This would follow a symlink. The "/." refuses anything that is not a
+	// folder: a FIFO that has just taken its place would block us.
+	child, err := dir.OpenRoot(name + "/.")
 	if err != nil {
 		return nil, err
 	}
@@ -224,13 +229,19 @@ func (s *projectSpace) has(dir *os.Root, folder string, names ...string) bool {
 	return false
 }
 
-// read reads the packages of the project in a folder. env is a Python
-// environment outside of it, or "".
-func (s *projectSpace) read(ctx context.Context, folder, env string) ([]inventory.Found, error) {
+// read reads the packages of the project in a folder. env is the Python
+// environment of its process, or empty.
+func (s *projectSpace) read(ctx context.Context, folder string, env projectEnv) ([]inventory.Found, error) {
 	// The readers know nothing about mounts, so all that they could touch is
-	// checked for them.
+	// checked for them. They cannot leave the folder, but a symlink can lead to
+	// a mount inside of it.
 	for _, name := range slices.Concat(projectMarkers, projectReaderNames) {
-		if err := s.check(path.Join(folder, name)); err != nil {
+		name = path.Join(folder, name)
+		if err := s.check(name); err != nil {
+			return nil, err
+		}
+		where, err := s.resolve(name)
+		if (errors.Is(err, errProjectUnread) || errors.Is(err, errProjectExcluded)) && projectInside(where, folder) {
 			return nil, err
 		}
 	}
@@ -241,25 +252,43 @@ func (s *projectSpace) read(ctx context.Context, folder, env string) ([]inventor
 	defer dir.Close()
 	all := inventory.Read(ctx, dir)
 	for i, found := range all {
-		if found.Stack != "python" || found.Source == model.SourceInstalled {
+		if found.Stack != "python" || inventory.Useful(&found) {
 			continue
 		}
 		// "python -m venv ." makes the project folder itself an environment.
 		own := inventory.ReadPythonEnv(ctx, dir)
-		if !projectUseful(own) {
-			own = s.readEnvironment(ctx, env)
+		if !inventory.Useful(own) && env.path != "" {
+			if !env.trusted(dir) {
+				all[i].Warnings = append(all[i].Warnings, errProjectForeignEnv)
+				continue
+			}
+			own = s.readEnvironment(ctx, env.path)
 		}
-		if projectUseful(own) {
+		if inventory.Useful(own) {
 			all[i] = *own
 		}
 	}
 	return all, nil
 }
 
-func (s *projectSpace) readEnvironment(ctx context.Context, env string) *inventory.Found {
-	if env == "" {
-		return nil
+const errProjectForeignEnv = "python: a process of another user runs here with its own environment, which is not read"
+
+// trusted: anybody can start a process in a folder that they may enter. Only
+// root and the owner of the project may say where its packages are, otherwise
+// a user could replace the list of somebody else's project.
+func (e projectEnv) trusted(project *os.Root) bool {
+	if e.uid == "0" {
+		return true
 	}
+	info, err := project.Stat(".")
+	if err != nil {
+		return false
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	return ok && e.uid == strconv.FormatUint(uint64(owner.Uid), 10)
+}
+
+func (s *projectSpace) readEnvironment(ctx context.Context, env string) *inventory.Found {
 	real, err := s.resolve(env)
 	if err != nil {
 		return nil
@@ -270,14 +299,4 @@ func (s *projectSpace) readEnvironment(ctx context.Context, env string) *invento
 	}
 	defer dir.Close()
 	return inventory.ReadPythonEnv(ctx, dir)
-}
-
-// projectUseful is false for an environment with nothing but the tools that
-// every fresh one has. The project's packages are somewhere else then, and "all
-// is well with pip" would hide that.
-func projectUseful(env *inventory.Found) bool {
-	return env != nil && env.Source == model.SourceInstalled &&
-		slices.ContainsFunc(env.Packages, func(p model.Package) bool {
-			return p.Name != "pip" && p.Name != "setuptools" && p.Name != "wheel"
-		})
 }

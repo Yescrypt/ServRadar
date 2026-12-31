@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Yescrypt/servradar/internal/model"
+	"golang.org/x/sys/unix"
 )
 
 // projectTestHost is a fake server: a /proc whose PID 1 has its root in a
@@ -188,12 +189,14 @@ func TestProjectsWalkBorders(t *testing.T) {
 	h.project("/srv/mono/apps/web")
 	h.project("/srv/1/2/3/4/5")
 	h.project("/srv/1/2/3/4/5/6")
-	for _, folder := range []string{".git", ".cache", ".npm", ".cargo", "lost+found", "node_modules", "vendor"} {
+	for _, folder := range []string{".git", ".cache", ".npm", ".cargo", "lost+found", "node_modules"} {
 		h.project("/srv/" + folder + "/x")
 	}
+	h.project("/srv/mono/vendor/x") // a dependency of mono
+	h.project("/srv/vendor/x")      // just a folder with this name
 	procTestFile(t, filepath.Join(h.root, "srv/myenv/pyvenv.cfg"), "")
 	h.project("/srv/myenv/share/x")
-	h.expect(0, "/data/x", "/srv/1/2/3/4/5", "/srv/mono", "/srv/mono/apps/web")
+	h.expect(0, "/data/x", "/srv/1/2/3/4/5", "/srv/mono", "/srv/mono/apps/web", "/srv/vendor/x")
 }
 
 func TestProjectsExclude(t *testing.T) {
@@ -684,5 +687,166 @@ func TestProjectsRunningUnknown(t *testing.T) {
 				t.Errorf("process in %s: shop is %q, want %q", cwd, p.Running, want)
 			}
 		}
+	}
+}
+
+// Any user can start a process in a folder that they may enter, and must not
+// be able to say which packages the project there has.
+func TestProjectsForeignEnvironment(t *testing.T) {
+	for uid, trusted := range map[string]bool{"0": true, "4242": false} {
+		h := projectTestNew(t, procTestProcess{pid: 20, comm: "python3", exe: "/usr/bin/python3.12", cgroup: "/a.service", uid: uid,
+			maps: servicesTestMap("r--p", "/home/evil/x/lib/python3.12/site-packages/_x.so")})
+		h.process(20, "/srv/api", 1)
+		procTestFile(t, filepath.Join(h.root, "srv/api/requirements.txt"), "flask==1.0\n")
+		projectTestPython(t, filepath.Join(h.root, "home/evil/x"), "flask", "other")
+		want, warnings := model.SourceLock, 1
+		if trusted {
+			want, warnings = model.SourceInstalled, 0
+		}
+		if projects := h.expect(warnings, "/srv/api"); len(projects) == 1 && projects[0].Source != want {
+			t.Errorf("user %s: got %+v", uid, projects[0])
+		}
+	}
+}
+
+func TestProjectUID(t *testing.T) {
+	for status, want := range map[string]string{
+		"Name:\tx\nUid:\t1000\t1000\t1000\t1000\n": "1000",
+		"Name:\tx\nUid:\t1000\t0\t0\t0\n":          "several",
+		"Name:\tx\n":                               "",
+	} {
+		proc := procTestTree(t)
+		procTestFile(t, filepath.Join(proc, "1/status"), status)
+		process, err := procOpen(proc, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := projectUID(process); got != want || (err == nil) != (want != "") {
+			t.Errorf("%q: got %q, %v", status, got, err)
+		}
+		process.close()
+	}
+}
+
+// Code that is mounted into a container can have other packages there.
+func TestProjectsSameFolderOtherPackages(t *testing.T) {
+	h := projectTestNew(t, projectTestContainerProcess(50, projectTestID),
+		procTestProcess{pid: 20, comm: "node", exe: "/usr/bin/node", cgroup: "/a.service", uid: "4242"})
+	h.process(20, "/srv/shop", 1)
+	h.project("/srv/shop")
+	root := h.container(projectTestID, "shop", "/app", 50)
+	procTestFile(t, filepath.Join(root, "app/package.json"), "{}")
+	procTestFile(t, filepath.Join(root, "app/node_modules/.package-lock.json"),
+		`{"packages":{"node_modules/dep":{"version":"0.1.0"}}}`)
+	h.mounts(50, "11 10 8:1 /srv/shop /app rw - ext4 /dev/sda1 rw\n")
+	h.expect(0, "/app", "/srv/shop")
+
+	// Without installed packages the folder on the host is only the source code.
+	if err := os.RemoveAll(filepath.Join(h.root, "srv/shop/node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	procTestFile(t, filepath.Join(h.root, "srv/shop/package-lock.json"), `{"packages":{"node_modules/dep":{"version":"0.2.0"}}}`)
+	h.expect(0, "/app", "/srv/shop") // a process runs there, so it may matter
+}
+
+func TestProjectsSourceOfContainer(t *testing.T) {
+	h := projectTestNew(t, projectTestContainerProcess(50, projectTestID))
+	procTestFile(t, filepath.Join(h.root, "srv/shop/package.json"), "{}")
+	procTestFile(t, filepath.Join(h.root, "srv/shop/package-lock.json"), `{"packages":{"node_modules/dep":{"version":"0.2.0"}}}`)
+	projectTestNode(t, filepath.Join(h.container(projectTestID, "shop", "/app", 50), "app"))
+	h.mounts(50, "11 10 8:1 /srv/shop /app rw - ext4 /dev/sda1 rw\n")
+	h.expect(0, "/app")
+}
+
+func TestProjectsContainerPythonBesideNode(t *testing.T) {
+	h := projectTestNew(t, projectTestContainerProcess(50, projectTestID))
+	root := h.container(projectTestID, "api", "/app", 50)
+	projectTestNode(t, filepath.Join(root, "app"))
+	projectTestPython(t, filepath.Join(root, "usr/local"), "flask")
+	h.expect(0, "/app", "/usr/local")
+}
+
+// One site with many files must not hide its neighbours.
+func TestProjectsNeighbours(t *testing.T) {
+	projectTestSet(t, &projectMaxEntries, 5*projectTurnEntries)
+	h := projectTestNew(t)
+	for _, base := range []string{"/var/www", "/srv", "/opt", "/mnt/data"} {
+		h.project(base + "/shop/web")
+	}
+	for i := range 40 { // 4000 files
+		for j := range 100 {
+			for _, base := range []string{"srv", "mnt/data"} {
+				procTestFile(t, filepath.Join(h.root, base, "evil", strconv.Itoa(i), strconv.Itoa(j)), "")
+			}
+		}
+	}
+	h.settings("[projects]\npaths = [\"/mnt/data\"]\n")
+	h.expect(1, "/mnt/data/shop/web", "/opt/shop/web", "/srv/shop/web", "/var/www/shop/web")
+}
+
+func TestProjectsUnusualFolders(t *testing.T) {
+	h := projectTestNew(t, procTestProcess{pid: 20, comm: "node", exe: "/usr/bin/node", cgroup: "/a.service"},
+		procTestProcess{pid: 21, comm: "node", exe: "/usr/bin/node", cgroup: "/a.service"})
+	h.process(20, "/data/vendor/shop/vendor/dep", 1)
+	h.project("/data/vendor/shop")
+	h.project("/data/vendor/shop/vendor/dep")
+	procTestFile(t, filepath.Join(h.root, "srv/pyvenv.cfg"), "") // an environment made in the wrong folder
+	h.project("/srv/shop")
+	h.project("/srv/lib/x")
+	h.process(21, "/srv/shop", 1)
+	h.expect(0, "/data/vendor/shop", "/srv/shop")
+}
+
+func TestProjectsLinkToMountInside(t *testing.T) {
+	h := projectTestNew(t)
+	h.project("/srv/a")
+	if err := os.Rename(filepath.Join(h.root, "srv/a/node_modules"), filepath.Join(h.root, "srv/a/mnt")); err != nil {
+		t.Fatal(err)
+	}
+	procTestLink(t, "./mnt", filepath.Join(h.root, "srv/a/node_modules"))
+	h.expect(0, "/srv/a")
+	// U+00A0 looks like a space, and the kernel prints it as it is.
+	h.mounts(1, "11 10 0:40 / /srv/a/mnt rw - fuse.x x rw\n12 10 0:41 / /srv/b\u00a0c rw - fuse.x x rw\n")
+	h.project("/srv/b\u00a0c")
+	h.expect(3) // both mounts in the walk, and the project
+}
+
+// The owner of a folder puts a FIFO in its place, which would block for ever.
+func TestProjectOpenChildFIFO(t *testing.T) {
+	base := t.TempDir()
+	folder, spare := filepath.Join(base, "folder"), filepath.Join(base, "spare")
+	procTestFile(t, filepath.Join(folder, "x"), "")
+	if err := syscall.Mkfifo(spare, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = unix.Renameat2(unix.AT_FDCWD, folder, unix.AT_FDCWD, spare, unix.RENAME_EXCHANGE)
+			}
+		}
+	}()
+	err = finishInTime(20*time.Second, func() error {
+		for range 20_000 {
+			if child, err := projectOpenChild(dir, "folder"); err == nil {
+				child.Close()
+			}
+		}
+		return nil
+	})
+	close(stop)
+	<-stopped
+	if err != nil {
+		t.Error("opening blocked: ", err)
 	}
 }

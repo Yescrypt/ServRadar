@@ -40,6 +40,7 @@ var (
 type packageSet struct {
 	ecosystem string
 	packages  map[packageKey]bool // value: needed for development only
+	listed    map[string]bool     // names that Composer lists, also those left out
 	skipped   int
 	full      bool
 }
@@ -47,7 +48,7 @@ type packageSet struct {
 type packageKey struct{ name, version string }
 
 func newPackageSet(ecosystem string) *packageSet {
-	return &packageSet{ecosystem: ecosystem, packages: map[packageKey]bool{}}
+	return &packageSet{ecosystem: ecosystem, packages: map[packageKey]bool{}, listed: map[string]bool{}}
 }
 
 // add takes a package unless its name or version has an unexpected form. The

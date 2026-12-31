@@ -80,6 +80,11 @@ source = { registry = "https://pypi.org/simple" }
 			model.SourceLock, "django@4.2 old@1* pytest@8.0*", nil},
 		{"broken poetry", map[string]string{"poetry.lock": "hunter2 = [", "uv.lock": uv},
 			model.SourceLock, "requests@2.31.0", []string{"python: poetry.lock could not be read"}},
+		{"venv with nothing but tools", map[string]string{"venv/pyvenv.cfg": "", "venv/" + site + "pip.dist-info/METADATA": metadata("pip", "24.0"), "poetry.lock": poetry},
+			model.SourceLock, "django@4.2 old@1* pytest@8.0*", []string{"python: the environment in the project has no packages except its own tools"}},
+		{"only tools at all", map[string]string{"venv/pyvenv.cfg": "", "venv/" + site + "pip.dist-info/METADATA": metadata("pip", "24.0")},
+			model.SourceInstalled, "pip@24.0", []string{"python: the environment in the project has no packages except its own tools"}},
+		{"locks without packages", map[string]string{"poetry.lock": "package = []\n\n[metadata]\nlock-version = \"2.0\"\n"}, model.SourceLock, "", nil},
 		{"requirements", map[string]string{"requirements.txt": requirements},
 			model.SourceLock, "django@4.2 idna@3.7 uvicorn@0.30.1 zope-interface@6.0", []string{
 				"python: other files named in requirements.txt are not read",
@@ -153,26 +158,10 @@ func TestReadPythonTooManyPackages(t *testing.T) {
 	}
 }
 
-func TestTooComplex(t *testing.T) {
-	deep := strings.Repeat("[", maxTOMLDepth+1)
-	for content, want := range map[string]bool{
-		`a = "` + deep + `" # ` + deep:           false,
-		"a = '''\n" + deep + "\n'''":             false,
-		`a = """x""""` + "\nb = " + deep:         true,
-		`a = "\"" ` + "\nb = " + deep:            true,
-		strings.Repeat("a.", 100) + "a=1":        true,
-		strings.Repeat("a.b=1\n", maxTOMLDots+1): true,
-	} {
-		if tooComplex([]byte(content)) != want {
-			t.Errorf("%q: want %v", content, want)
-		}
-	}
-}
-
 func FuzzPythonLock(f *testing.F) {
 	f.Add([]byte("[[package]]\nname=\"a\"\nversion=\"1\"\nsource={editable=\".\"}\n"))
 	f.Fuzz(func(t *testing.T, content []byte) {
-		_ = parsePythonLock(content, newPackageSet(ecosystemPyPI))
+		_ = parsePythonLock(t.Context(), content, newPackageSet(ecosystemPyPI))
 	})
 }
 

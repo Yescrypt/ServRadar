@@ -105,6 +105,9 @@ func (s *nodeScan) lockPackages(decoder *json.Decoder) error {
 		if err := decoder.Decode(&entry); err != nil {
 			return err
 		}
+		if folder, ok := strings.CutPrefix(key, "node_modules/"); ok && s.listed != nil && !strings.Contains(folder, "/node_modules/") {
+			s.listed[folder] = entry.Version
+		}
 		// Without node_modules/ it is the project itself or a local folder.
 		start := strings.LastIndex(key, "node_modules/")
 		if start < 0 || entry.Link {
@@ -165,7 +168,10 @@ func parseYarnLock(s *nodeScan, content []byte) error {
 			if !ok {
 				return errFormat
 			}
-			name = yarnName(key)
+			var outside bool
+			if name, outside = yarnName(key); outside {
+				s.outside++
+			}
 		case name != "" && (strings.HasPrefix(line, "  version ") || strings.HasPrefix(line, "  version:")):
 			version := strings.Trim(line[len("  version "):], ` "`)
 			if !s.add(name, version, false) {
@@ -177,14 +183,15 @@ func parseYarnLock(s *nodeScan, content []byte) error {
 	return nil
 }
 
-// yarnName takes a key such as `"a@^1.0.0", "a@^1.2.0"`. It returns "" for
-// packages that are not from the registry.
-func yarnName(key string) string {
+// yarnName takes a key such as `"a@^1.0.0", "a@^1.2.0"`. The name is "" for
+// packages that are not from the registry, and outside tells that such a
+// package is not a local one either.
+func yarnName(key string) (name string, outside bool) {
 	spec, _, _ := strings.Cut(key, ", ")
 	spec = strings.Trim(spec, `"`)
 	at := strings.Index(spec[min(1, len(spec)):], "@") + 1
 	if at <= 0 {
-		return ""
+		return "", false
 	}
 	name, wanted := spec[:at], spec[at+1:]
 	if alias, ok := strings.CutPrefix(wanted, "npm:"); ok {
@@ -197,9 +204,9 @@ func yarnName(key string) string {
 	}
 	// A range has neither; file:, workspace:, patch:, git and URLs do.
 	if strings.ContainsAny(wanted, ":/") {
-		return ""
+		return "", !localPackage(wanted)
 	}
-	return name
+	return name, false
 }
 
 // pnpmLock is the position in pnpm-lock.yaml.
@@ -245,6 +252,9 @@ func (l *pnpmLock) line(line string) bool {
 		ok := l.flush()
 		key := strings.TrimSuffix(strings.TrimSuffix(line[2:], " {}"), ":")
 		l.name, l.version = splitPnpmKey(strings.Trim(key, `'"`), l.major)
+		if l.name == "" && !strings.Contains(key, "file:") && !strings.Contains(key, "link:") {
+			l.scan.outside++
+		}
 		return ok
 	case line == "    dev: true":
 		l.dev = true

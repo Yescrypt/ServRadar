@@ -21,7 +21,15 @@ const (
 
 // projectSkipped are folders that are not entered. Virtual environments can
 // have any name and are recognized by their content.
-var projectSkipped = []string{".git", ".cache", ".npm", ".cargo", "lost+found", "node_modules", "vendor"}
+var projectSkipped = []string{".git", ".cache", ".npm", ".cargo", "lost+found", "node_modules"}
+
+// projectVendors are files next to which "vendor" holds dependencies. Anywhere
+// else it is a folder like all others.
+var projectVendors = []string{"composer.json", "composer.lock", "package.json", "go.mod", "Gemfile"}
+
+// projectEnvFolders are the parts of a Python environment. Somebody may have
+// made one in a folder that also holds projects.
+var projectEnvFolders = []string{"bin", "conda-meta", "etc", "include", "lib", "lib64", "pkgs", "sbin", "share", "ssl"}
 
 // projectWalk looks for project folders in one source. It works in turns, so
 // that sources can share the time, and only the current turn may touch it.
@@ -32,10 +40,14 @@ type projectWalk struct {
 	climbs   []projectClimb
 	queue    []*projectStep
 	listing  *projectListing // the folder that is being listed, or nil
+	split    bool            // every folder in the start folder becomes a source of its own
 }
 
 // projectClimb is the working folder of a process.
-type projectClimb struct{ cwd, env string }
+type projectClimb struct {
+	cwd string
+	env projectEnv
+}
 
 // projectStep is a folder to look at. It holds its parent and not its path:
 // thousands of long paths would take a lot of memory.
@@ -57,6 +69,7 @@ type projectListing struct {
 	folder string
 	dir    *os.Root
 	file   *os.File
+	skip   []string
 }
 
 func (l *projectListing) close() {
@@ -66,8 +79,9 @@ func (l *projectListing) close() {
 
 // projectTurn is the result of one turn.
 type projectTurn struct {
-	found    string // a project folder, or ""
-	env      string // the Python environment that its process uses
+	found    string     // a project folder, or ""
+	env      projectEnv // of the process that led to it
+	split    []*projectStep
 	entries  int
 	links    []projectLink
 	warnings []projectWarning
@@ -160,12 +174,7 @@ func (w *projectWalk) start(turn *projectTurn, root string) {
 // down from there: any user can start a process in any folder.
 func (w *projectWalk) climb(turn *projectTurn, climb projectClimb) {
 	var problem error
-	folder := climb.cwd
-	for _, name := range []string{"node_modules", "vendor"} { // a dependency is not a project
-		if before, _, found := strings.Cut(folder+"/", "/"+name+"/"); found {
-			folder = cmp.Or(before, "/")
-		}
-	}
+	folder := w.outsideDependencies(turn, climb.cwd)
 	for range projectMaxClimb {
 		if folder == "/" {
 			break
@@ -189,6 +198,30 @@ func (w *projectWalk) climb(turn *projectTurn, climb projectClimb) {
 	}
 }
 
+// outsideDependencies returns the folder that holds the dependency in which a
+// process works, because a dependency is not a project.
+func (w *projectWalk) outsideDependencies(turn *projectTurn, folder string) string {
+	before, _, _ := strings.Cut(folder+"/", "/node_modules/")
+	parts := strings.Split(strings.TrimSuffix(before, "/"), "/")
+	for i, part := range parts {
+		if part != "vendor" {
+			continue
+		}
+		holder := cmp.Or(strings.Join(parts[:i], "/"), "/")
+		turn.entries++
+		dir, err := w.space.open(holder)
+		if err != nil {
+			continue
+		}
+		holds := w.space.has(dir, holder, projectVendors...)
+		dir.Close()
+		if holds {
+			return holder
+		}
+	}
+	return cmp.Or(strings.Join(parts, "/"), "/")
+}
+
 // enter checks one folder and prepares the listing of what is in it.
 func (w *projectWalk) enter(turn *projectTurn, step *projectStep) {
 	folder := step.path()
@@ -200,8 +233,14 @@ func (w *projectWalk) enter(turn *projectTurn, step *projectStep) {
 	if w.space.has(dir, folder, projectMarkers...) {
 		turn.found = folder
 	}
-	isEnvironment := w.space.has(dir, folder, "pyvenv.cfg", "conda-meta/history")
-	if step.depth >= projectMaxDepth || isEnvironment {
+	var skip []string
+	if w.space.has(dir, folder, projectVendors...) {
+		skip = append(skip, "vendor")
+	}
+	if w.space.has(dir, folder, "pyvenv.cfg", "conda-meta/history") {
+		skip = append(skip, projectEnvFolders...)
+	}
+	if step.depth >= projectMaxDepth {
 		dir.Close()
 		return
 	}
@@ -211,7 +250,7 @@ func (w *projectWalk) enter(turn *projectTurn, step *projectStep) {
 		dir.Close()
 		return
 	}
-	w.listing = &projectListing{step, folder, dir, file}
+	w.listing = &projectListing{step, folder, dir, file, skip}
 }
 
 func (w *projectWalk) list(turn *projectTurn, limit int) {
@@ -229,7 +268,7 @@ func (w *projectWalk) list(turn *projectTurn, limit int) {
 }
 
 func (w *projectWalk) look(turn *projectTurn, name string) {
-	if slices.Contains(projectSkipped, name) {
+	if slices.Contains(projectSkipped, name) || slices.Contains(w.listing.skip, name) {
 		return
 	}
 	full := path.Join(w.listing.folder, name)
@@ -242,7 +281,12 @@ func (w *projectWalk) look(turn *projectTurn, name string) {
 	case err != nil:
 		turn.warn(full, err)
 	case info.IsDir():
-		w.queue = append(w.queue, &projectStep{w.listing.step, name, w.listing.step.depth + 1})
+		step := &projectStep{w.listing.step, name, w.listing.step.depth + 1}
+		if w.split && step.depth == 1 {
+			turn.split = append(turn.split, step)
+		} else {
+			w.queue = append(w.queue, step)
+		}
 	case info.Mode()&fs.ModeSymlink != 0:
 		if target, err := w.listing.dir.Readlink(name); err == nil {
 			if !path.IsAbs(target) {

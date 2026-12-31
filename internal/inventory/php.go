@@ -46,6 +46,9 @@ func readPHP(ctx context.Context, dir *os.Root) *Found {
 		if ctx.Err() != nil {
 			return set.found("php", s.source, changed, append(warnings, "php: reading was stopped, the list is incomplete")...)
 		}
+		if err == nil && s.file == composerInstalled {
+			warnings = append(warnings, addUnlisted(ctx, dir, set)...)
+		}
 		if err == nil || set.full {
 			return set.found("php", s.source, changed, warnings...)
 		}
@@ -54,6 +57,45 @@ func readPHP(ctx context.Context, dir *os.Root) *Found {
 	}
 	warnings = append(warnings, "php: versions are unknown, there is no usable composer.lock or "+composerInstalled)
 	return newPackageSet(ecosystemPackagist).found("php", model.SourceNone, time.Time{}, warnings...)
+}
+
+// addUnlisted looks for packages in vendor that installed.json does not name.
+// An empty or old list would hide them. Their folders do not tell the version,
+// so it is taken from composer.lock.
+func addUnlisted(ctx context.Context, dir *os.Root, set *packageSet) []string {
+	if ctx.Err() != nil || set.full || !hasUnlisted(ctx, dir, set.listed) {
+		return nil
+	}
+	const problem = "php: vendor contains packages that its installed.json does not list"
+	locked := newPackageSet(ecosystemPackagist)
+	content, _, err := readFile(dir, "composer.lock")
+	if err != nil || parseComposerLock(ctx, content, locked) != nil {
+		return []string{problem + ", their versions are unknown"}
+	}
+	for key, dev := range locked.packages {
+		if !set.listed[key.name] {
+			set.add(key.name, key.version, dev)
+		}
+	}
+	return []string{problem + ", composer.lock was used for them"}
+}
+
+func hasUnlisted(ctx context.Context, dir *os.Root, listed map[string]bool) bool {
+	owners, _ := listFolder(dir, "vendor", maxModuleEntries)
+	for _, owner := range owners {
+		names, _ := listFolder(dir, "vendor/"+owner, maxModuleEntries)
+		for _, name := range names {
+			if ctx.Err() != nil {
+				return false
+			}
+			folder := "vendor/" + owner + "/" + name
+			info, err := dir.Lstat(folder)
+			if err == nil && info.IsDir() && !listed[strings.ToLower(owner+"/"+name)] && exists(dir, folder+"/composer.json") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // parseInstalled reads installed.json: an object since Composer 2, a list before.
@@ -151,10 +193,13 @@ func addComposer(ctx context.Context, dec *json.Decoder, set *packageSet, isDev 
 		if err := dec.Decode(&entry); err != nil {
 			return err
 		}
+		name, version := strings.ToLower(entry.Name), entry.Version
+		if len(set.listed) < maxPackages {
+			set.listed[name] = true
+		}
 		if entry.Dist.Type == "path" { // a local folder, not a published package
 			return nil
 		}
-		name, version := strings.ToLower(entry.Name), entry.Version
 		if len(version) > 1 && version[0] == 'v' && version[1] >= '0' && version[1] <= '9' {
 			version = version[1:]
 		}

@@ -71,28 +71,35 @@ const lockV3 = `{"name":"app","lockfileVersion":3,"requires":true,"packages":{
 const lockV3Packages = "@s/b@2.0.0! a@1.0.0 bar@4.0.0 c@3.0.0 d@5.0.0"
 
 func TestNodeLockFiles(t *testing.T) {
-	cases := map[string]struct{ file, content, want string }{
-		"npm v3": {"package-lock.json", lockV3, lockV3Packages},
+	cases := map[string]struct {
+		file, content, want string
+		outside             int // from git or a web address
+	}{
+		"npm v3": {"package-lock.json", lockV3, lockV3Packages, 1},
 		"npm v2": {"package-lock.json", `{"lockfileVersion":2,"packages":{"node_modules/a":{"version":"1.0.0"}},
-			"dependencies":{"old":{"version":"1.0.0"}}}`, "a@1.0.0"},
+			"dependencies":{"old":{"version":"1.0.0"}}}`, "a@1.0.0", 0},
 		"npm v1": {"package-lock.json", `{"name":"app","lockfileVersion":1,"dependencies":{
 			"a":{"version":"1.0.0","requires":{"x":"1"},"dependencies":{"@s/b":{"version":"2.0.0","dev":true}}},
 			"foo":{"version":"npm:@s/bar@4.0.0"},"l":{"version":"file:x"},
-			"g":{"version":"github:x/y#1","from":"x/y"}}}`, "@s/b@2.0.0! @s/bar@4.0.0 a@1.0.0"},
+			"g":{"version":"github:x/y#1","from":"x/y"}}}`, "@s/b@2.0.0! @s/bar@4.0.0 a@1.0.0", 1},
 		"yarn classic": {"yarn.lock", "# yarn lockfile v1\r\n\n\"@s/b@^2.0.0\", \"@s/b@^2.1\":\n  version \"2.1.0\"\n  resolved \"https://x\"\n  dependencies:\n    version \"0.0.1\"\n\n" +
 			"a@1.x:\n  version \"1.0.0\"\n\"foo@npm:bar@^4\":\n  version \"4.0.0\"\n\"l@file:./l\":\n  version \"1.0.0\"\n\"g@git+https://x/y\":\n  version \"1.0.0\"\n\"h@x/y\":\n  version \"1.0.0\"\n",
-			"@s/b@2.1.0 a@1.0.0 bar@4.0.0"},
+			"@s/b@2.1.0 a@1.0.0 bar@4.0.0", 2},
 		"yarn berry": {"yarn.lock", "__metadata:\n  version: 8\n\n\"@s/b@npm:^2.0.0\":\n  version: 2.1.0\n\n\"app@workspace:.\":\n  version: 0.0.0-use.local\n\n" +
 			"\"foo@npm:@s/bar@^4\":\n  version: 4.0.0\n\n\"p@patch:p@npm%3A1.0.0#x\":\n  version: 1.0.0\n",
-			"@s/b@2.1.0 @s/bar@4.0.0"},
+			"@s/b@2.1.0 @s/bar@4.0.0", 0},
 		"pnpm v5": {"pnpm-lock.yaml", "lockfileVersion: 5.4\n\ndependencies:\n  zz: 1.0.0\n\npackages:\n\n  /a/1.0.0:\n    resolution: {integrity: x}\n    dev: false\n\n" +
-			"  /@s/b/2.0.0_a@1.0.0:\n    dev: true\n\n  github.com/x/y/abc:\n    name: y\n    version: 1.0.0\n", "@s/b@2.0.0! a@1.0.0"},
-		"pnpm v6": {"pnpm-lock.yaml", "lockfileVersion: '6.0'\npackages:\n  /a@1.0.0:\n    dev: true\n  /@s/b@2.0.0(a@1.0.0):\n    dev: false\n  file:x:\n    name: x\n", "@s/b@2.0.0 a@1.0.0!"},
-		"pnpm v9": {"pnpm-lock.yaml", "lockfileVersion: '9.0'\npackages:\n  '@s/b@2.0.0':\n    resolution: {integrity: x}\n  a@1.0.0: {}\n  x@https://codeload.github.com/x/y:\n    version: 1.0.0\n\nsnapshots:\n  zz@1.0.0: {}\n", "@s/b@2.0.0 a@1.0.0"},
+			"  /@s/b/2.0.0_a@1.0.0:\n    dev: true\n\n  github.com/x/y/abc:\n    name: y\n    version: 1.0.0\n", "@s/b@2.0.0! a@1.0.0", 1},
+		"pnpm v6": {"pnpm-lock.yaml", "lockfileVersion: '6.0'\npackages:\n  /a@1.0.0:\n    dev: true\n  /@s/b@2.0.0(a@1.0.0):\n    dev: false\n  file:x:\n    name: x\n", "@s/b@2.0.0 a@1.0.0!", 0},
+		"pnpm v9": {"pnpm-lock.yaml", "lockfileVersion: '9.0'\npackages:\n  '@s/b@2.0.0':\n    resolution: {integrity: x}\n  a@1.0.0: {}\n  x@https://codeload.github.com/x/y:\n    version: 1.0.0\n\nsnapshots:\n  zz@1.0.0: {}\n", "@s/b@2.0.0 a@1.0.0", 1},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			checkNode(t, testFolder(t, map[string]string{"package.json": "{}", c.file: c.content}), model.SourceLock, c.want)
+			warnings := []string{}
+			if c.outside > 0 {
+				warnings = append(warnings, fmt.Sprintf("node: %d packages are not from the npm registry", c.outside))
+			}
+			checkNode(t, testFolder(t, map[string]string{"package.json": "{}", c.file: c.content}), model.SourceLock, c.want, warnings...)
 		})
 	}
 }
@@ -102,7 +109,7 @@ func TestNodeInstalled(t *testing.T) {
 		checkNode(t, testFolder(t, map[string]string{
 			"package.json": "{}", "node_modules/.package-lock.json": lockV3,
 			"node_modules/.pnpm/x@1.0.0/f": "", "package-lock.json": `{"lockfileVersion":3,"packages":{}}`,
-		}), model.SourceInstalled, lockV3Packages)
+		}), model.SourceInstalled, lockV3Packages, "1 packages are not from the npm registry")
 	})
 	t.Run("pnpm folders", func(t *testing.T) {
 		files := map[string]string{"node_modules/.pnpm/lock.yaml": "", "node_modules/y/package.json": `{"name":"y","version":"1.0.0"}`}
@@ -110,7 +117,8 @@ func TestNodeInstalled(t *testing.T) {
 			"node_modules", "file+packages+a", "a@file+packages+a", "github.com+x+y+abc", "r@https+++codeload.github.com+x"} {
 			files["node_modules/.pnpm/"+name+"/f"] = ""
 		}
-		checkNode(t, testFolder(t, files), model.SourceInstalled, "@babel/core@7.0.0 next@15.0.0 string_decoder@1.1.1")
+		checkNode(t, testFolder(t, files), model.SourceInstalled, "@babel/core@7.0.0 next@15.0.0 string_decoder@1.1.1 y@1.0.0",
+			"not from pnpm", "2 packages are not from the npm registry")
 	})
 	t.Run("package.json files", func(t *testing.T) {
 		dir := testFolder(t, map[string]string{ // no package.json of the project itself
@@ -138,6 +146,33 @@ func TestNodeInstalled(t *testing.T) {
 			deep + "/package.json":        `{"name":"deep","version":"1.0.0"}`,
 			"node_modules/b/package.json": `{"name":"b","version":"1.0.0"}`,
 		}), model.SourceInstalled, "b@1.0.0", "too deep")
+	})
+}
+
+// An install script can leave a list that hides what is really there.
+func TestNodeWrongList(t *testing.T) {
+	const differs = "does not match npm's own list"
+	const one = `{"packages":{"node_modules/a":{"version":"1.0.0"}}}`
+	cases := map[string]struct {
+		list, want string
+		warnings   []string
+	}{
+		"empty":         {`{"lockfileVersion":3,"packages":{}}`, "@s/b@2.0.0 a@1.0.0", []string{differs}},
+		"one missing":   {one, "@s/b@2.0.0 a@1.0.0", []string{differs}},
+		"wrong version": {`{"packages":{"node_modules/a":{"version":"9.0.0"},"node_modules/@s/b":{"version":"2.0.0"}}}`, "@s/b@2.0.0 a@1.0.0", []string{differs}},
+		"right":         {`{"packages":{"node_modules/a":{"version":"1.0.0","dev":true},"node_modules/@s/b":{"version":"2.0.0"}}}`, "@s/b@2.0.0 a@1.0.0!", nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			checkNode(t, testFolder(t, map[string]string{"package.json": "{}", "node_modules/.package-lock.json": c.list,
+				"node_modules/a/package.json":    `{"name":"a","version":"1.0.0"}`,
+				"node_modules/@s/b/package.json": `{"name":"@s/b","version":"2.0.0"}`,
+				"node_modules/notes/readme":      "not a package"}), model.SourceInstalled, c.want, c.warnings...)
+		})
+	}
+	t.Run("empty and no folders", func(t *testing.T) {
+		checkNode(t, testFolder(t, map[string]string{"package.json": "{}", "node_modules/.package-lock.json": `{"packages":{}}`,
+			"package-lock.json": one}), model.SourceLock, "a@1.0.0")
 	})
 }
 

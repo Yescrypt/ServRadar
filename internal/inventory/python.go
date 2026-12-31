@@ -12,16 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"github.com/Yescrypt/servradar/internal/model"
 )
 
 const (
 	maxSiteEntries  = 100_000
 	maxMetadataHead = 64 << 10
-	maxTOMLSize     = 5 << 20 // the TOML library holds the whole file in memory
-	maxTOMLDepth    = 16
-	maxTOMLDots     = 50_000
 	stoppedPython   = "python: reading was stopped, the list is incomplete"
 )
 
@@ -29,8 +25,6 @@ var (
 	venvNames  = []string{"venv", ".venv", "env"}
 	nameRuns   = regexp.MustCompile(`[-_.]+`)
 	pinnedLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*===?\s*([^\s,;*=<>]+)$`)
-
-	errTooComplex = errors.New("TOML is nested too deeply")
 )
 
 // normalizeName applies PEP 503, so that "Zope.Interface" and "zope_interface"
@@ -54,7 +48,7 @@ func readPython(ctx context.Context, dir *os.Root) *Found {
 
 	env := newEnvReader()
 	for _, name := range venvs {
-		venv, err := dir.OpenRoot(name)
+		venv, err := dir.OpenRoot(name + "/.") // the "/." refuses a FIFO, which would block us
 		if err != nil {
 			env.unreadable = true
 			continue
@@ -62,19 +56,26 @@ func readPython(ctx context.Context, dir *os.Root) *Found {
 		env.read(ctx, venv)
 		venv.Close()
 	}
-	if env.found {
-		return env.result(ctx)
+	installed := env.result(ctx)
+	if env.found && (Useful(installed) || ctx.Err() != nil) {
+		return installed
 	}
 
 	warnings := env.warnings()
+	if env.found {
+		warnings = append(warnings, "python: the environment in the project has no packages except its own tools")
+	}
 	for _, name := range []string{"poetry.lock", "uv.lock"} {
-		content, changed, err := readFileUpTo(dir, name, maxTOMLSize)
+		content, changed, err := readFile(dir, name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		set := newPackageSet(ecosystemPyPI)
 		if err == nil {
-			err = parsePythonLock(content, set)
+			err = parsePythonLock(ctx, content, set)
+		}
+		if ctx.Err() != nil {
+			return set.found("python", model.SourceLock, changed, append(warnings, stoppedPython)...)
 		}
 		if err == nil {
 			return set.found("python", model.SourceLock, changed, warnings...)
@@ -93,8 +94,22 @@ func readPython(ctx context.Context, dir *os.Root) *Found {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		warnings = append(warnings, "python: requirements.txt could not be read")
 	}
+	if env.found && len(installed.Packages) > 0 {
+		installed.Warnings = warnings
+		return installed
+	}
 	warnings = append(warnings, "python: versions are unknown, there is no environment, lock file or pinned requirements.txt")
 	return newPackageSet(ecosystemPyPI).found("python", model.SourceNone, time.Time{}, warnings...)
+}
+
+// Useful is false for a Python environment with nothing but the tools that every
+// fresh one has. The project's packages are somewhere else then, and "all is
+// well with pip" would hide that.
+func Useful(env *Found) bool {
+	return env != nil && env.Source == model.SourceInstalled &&
+		slices.ContainsFunc(env.Packages, func(p model.Package) bool {
+			return p.Name != "pip" && p.Name != "setuptools" && p.Name != "wheel"
+		})
 }
 
 // ReadPythonEnv reads the packages installed in a virtual environment or in a
@@ -232,100 +247,68 @@ func readMetadata(env *os.Root, file string) (name, version string) {
 
 // lockPackage is a [[package]] of poetry.lock or uv.lock.
 type lockPackage struct {
-	Name     string   `toml:"name"`
-	Version  string   `toml:"version"`
-	Category string   `toml:"category"` // old poetry
-	Groups   []string `toml:"groups"`   // new poetry
-	Source   struct {
-		Type      string `toml:"type"`      // poetry
-		Editable  string `toml:"editable"`  // uv
-		Virtual   string `toml:"virtual"`   // uv
-		Directory string `toml:"directory"` // uv
-	} `toml:"source"`
+	name, version string
+	dev, local    bool
 }
 
-func (p lockPackage) local() bool {
-	return p.Source.Type == "directory" || p.Source.Editable != "" || p.Source.Virtual != "" || p.Source.Directory != ""
-}
-
-func (p lockPackage) dev() bool {
-	return p.Category == "dev" || len(p.Groups) > 0 && !slices.Contains(p.Groups, "main")
-}
-
-func parsePythonLock(content []byte, set *packageSet) error {
-	if tooComplex(content) {
-		return errTooComplex
+// parsePythonLock reads both formats line by line, as programs write them. A
+// TOML library needs more memory for a hostile 5 MB file than the collector has.
+func parsePythonLock(ctx context.Context, content []byte, set *packageSet) error {
+	known := false
+	section := ""
+	var p lockPackage
+	flush := func() bool {
+		ok := p.name == "" || p.local || set.add(normalizeName(p.name), p.version, p.dev)
+		p = lockPackage{}
+		return ok
 	}
-	var lock struct {
-		Package []lockPackage `toml:"package"`
-	}
-	if _, err := toml.Decode(string(content), &lock); err != nil {
-		return err
-	}
-	for _, p := range lock.Package {
-		if !p.local() && !set.add(normalizeName(p.Name), p.Version, p.dev()) {
-			break
+	for raw := range bytes.Lines(content) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		line := strings.TrimRight(string(raw), "\r\n")
+		if strings.HasPrefix(line, "[") {
+			section = line
+			if line == "[[package]]" {
+				known = true
+				if !flush() {
+					return nil
+				}
+			}
+			continue
+		}
+		key, value, _ := strings.Cut(line, "=")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		switch section {
+		case "": // the head of uv.lock, or a poetry.lock without packages
+			known = known || key == "version" || key == "package" && value == "[]"
+		case "[[package]]":
+			p.set(key, value)
+		case "[package.source]": // poetry
+			p.local = p.local || key == "type" && value == `"directory"`
 		}
 	}
+	if !known {
+		return errFormat
+	}
+	flush()
 	return nil
 }
 
-// tooComplex guards the TOML library: deep nesting overflows the stack, which
-// recover cannot catch, and long dotted keys cost quadratic memory. Real lock
-// files stay far below the limit.
-func tooComplex(content []byte) bool {
-	depth, dots, lineDots := 0, 0, 0
-	for i := 0; i < len(content); i++ {
-		switch content[i] {
-		case '#':
-			end := bytes.IndexByte(content[i:], '\n')
-			if end < 0 {
-				return false
-			}
-			i += end - 1
-		case '"', '\'':
-			i = stringEnd(content, i)
-		case '[', '{':
-			depth++
-		case ']', '}':
-			depth--
-		case '.':
-			dots++
-			lineDots++
-		case '\n':
-			lineDots = 0
-		}
-		if depth > maxTOMLDepth || lineDots > maxTOMLDepth || dots > maxTOMLDots {
-			return true
-		}
+func (p *lockPackage) set(key, value string) {
+	switch key {
+	case "name":
+		p.name = strings.Trim(value, `"`)
+	case "version":
+		p.version = strings.Trim(value, `"`)
+	case "category": // old poetry
+		p.dev = value == `"dev"`
+	case "groups": // new poetry
+		p.dev = strings.Contains(value, `"`) && !strings.Contains(value, `"main"`)
+	case "source": // uv
+		kind := strings.TrimSpace(strings.TrimPrefix(value, "{"))
+		p.local = strings.HasPrefix(kind, "editable") || strings.HasPrefix(kind, "virtual") || strings.HasPrefix(kind, "directory")
 	}
-	return false
-}
-
-// stringEnd returns the position of the last byte of the TOML string that starts
-// at start. A one line string never reaches past its line.
-func stringEnd(content []byte, start int) int {
-	quote := content[start]
-	delimiter := []byte{quote, quote, quote}
-	multiline := bytes.HasPrefix(content[start:], delimiter)
-	if !multiline {
-		delimiter = delimiter[:1]
-	}
-	for i := start + len(delimiter); i < len(content); i++ {
-		switch {
-		case quote == '"' && content[i] == '\\':
-			i++
-		case bytes.HasPrefix(content[i:], delimiter):
-			i += len(delimiter) - 1
-			for multiline && i+1 < len(content) && content[i+1] == quote { // """a""""
-				i++
-			}
-			return i
-		case !multiline && content[i] == '\n':
-			return i - 1
-		}
-	}
-	return len(content)
 }
 
 // requirements counts what requirements.txt does not tell exactly.

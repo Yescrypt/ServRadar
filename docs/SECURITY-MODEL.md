@@ -44,13 +44,22 @@ A project folder may belong to an attacker, and the collector reads it as root. 
 - Only package names, versions, folder paths and file times leave the collector. A name or
   version with unexpected characters is dropped. File contents never appear in errors or logs.
 - A symlink that leads out of the project is not followed. FIFOs, devices and sockets are
-  not opened. A file may have 50 MB, `poetry.lock` and `uv.lock` 5 MB.
-- Network disks and FUSE are not touched at all, because they can block forever.
+  not opened. A file may have 50 MB.
+- Network disks and FUSE are not entered, because they can block forever. If somebody hides
+  one deep inside a project behind a symlink, or mounts one during the scan, reading that
+  project is given up after 10 seconds with a warning.
+- The lists of npm and Composer are compared with the folders. If packages are missing there,
+  the folders or the lock file are used, with a warning.
+- A Python environment outside the project is only read when the process that uses it belongs
+  to root or to the owner of the project. Otherwise there is a warning.
+- A folder that is mounted into a container is read in both places. It is one project only if
+  the packages are the same.
 - `projects.exclude` also applies to a folder that is mounted into a container. If
   `config.toml` is not valid, nothing is scanned, as we would not know what is excluded.
 - One scan has 60 seconds, 100,000 files and folders, 500 projects and 200,000 packages.
-  The source that has used the least goes next, so one user with a million files cannot
-  hide the projects of others. A reached limit gives a warning.
+  Every home and every folder in `/var/www`, `/srv`, `/opt` and `projects.paths` has its own
+  turns, and the one that has used the least goes next. So one user with a million files
+  cannot hide the projects of others. A reached limit gives a warning.
 
 ## If the bot is broken into
 
@@ -120,3 +129,6 @@ These cases are silent:
 - A Python environment outside the project folder, when its program has loaded no compiled
   package from it. The versions then come from the lock file.
 - Any user can create a false project in a folder of their own. It cannot hide a real one.
+- Any user can start a process in a folder that they may enter. The project there is then
+  shown as running.
+- Someone who can write to a project can also change what its files say about versions.

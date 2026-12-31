@@ -102,7 +102,7 @@ var projectMountText = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\
 // The number of fields before "-" varies.
 func projectParseMount(line string) (projectMount, bool) {
 	before, after, found := strings.Cut(line, " - ")
-	fields := strings.Fields(before)
+	fields := strings.Split(before, " ") // the kernel does not escape other kinds of space
 	if !found || len(fields) < 6 {
 		return projectMount{}, false
 	}

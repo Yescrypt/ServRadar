@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +20,7 @@ type procTestProcess struct {
 	comm, cgroup    string
 	exe, maps       string
 	mountNS, pidNS  string   // empty: the same as PID 1
+	uid             string   // empty: the user of the test
 	fds             []string // link targets
 	withoutIdentity bool     // exits after its open files were listed
 }
@@ -55,6 +57,8 @@ func procTestAdd(t *testing.T, root string, p procTestProcess) {
 	procTestFile(t, filepath.Join(dir, "comm"), p.comm+"\n")
 	procTestFile(t, filepath.Join(dir, "cgroup"), "0::"+p.cgroup+"\n")
 	procTestFile(t, filepath.Join(dir, "maps"), p.maps)
+	uid := procTestOr(p.uid, strconv.Itoa(os.Getuid()))
+	procTestFile(t, filepath.Join(dir, "status"), "Name:\tx\nUid:"+strings.Repeat("\t"+uid, 4)+"\n")
 	procTestLink(t, "net:[1]", filepath.Join(dir, "ns/net"))
 	procTestLink(t, procTestOr(p.mountNS, procTestHostMount), filepath.Join(dir, "ns/mnt"))
 	procTestLink(t, procTestOr(p.pidNS, procTestHostPID), filepath.Join(dir, "ns/pid"))

@@ -21,7 +21,7 @@ import (
 const (
 	projectTurnEntries = 1000        // looked at in one turn of a walk
 	projectTurnPause   = time.Second // a slow disk gives its turn away after this
-	projectMaxHomes    = 1000
+	projectMaxHomes    = 1000        // also the folders in a start folder that get their own turns
 	projectMaxWarnings = 100
 	projectDockerTime  = 20 * time.Second
 	projectPackageJSON = 100 // bytes around the name and version of a package
@@ -39,25 +39,23 @@ var (
 	projectMaxBytes    = 32 << 20 // of packages in the answer, which may have 64 MB
 )
 
-// Where a folder was found. The best place is shown when there are several.
-const (
-	projectFromProcess = iota
-	projectFromContainer
-	projectFromFolder
-)
-
 // projectPlace is one way to reach a folder.
 type projectPlace struct {
 	space *projectSpace
 	path  string
-	rank  int
 }
 
-// compare must not depend on what was found first, or a project's ID would
-// change from scan to scan.
+// compare puts the place first that is shown when a folder has several. A
+// container comes before the host. It must not depend on what was found first
+// or on processes, or anybody could change a project's ID.
 func (p projectPlace) compare(other projectPlace) int {
-	return cmp.Or(cmp.Compare(p.rank, other.rank),
-		cmp.Compare(p.space.container.Name, other.space.container.Name), cmp.Compare(p.path, other.path))
+	if inside, otherInside := p.space.container.ID != "", other.space.container.ID != ""; inside != otherInside {
+		if inside {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Or(cmp.Compare(p.space.container.Name, other.space.container.Name), cmp.Compare(p.path, other.path))
 }
 
 func (p projectPlace) name() string {
@@ -87,9 +85,9 @@ func (f *projectFolder) has(stack string) bool {
 // projectSource is one start folder, one container or the processes of one user.
 type projectSource struct {
 	name string
-	rank int
 	walk *projectWalk
 
+	children                 int // folders that became sources
 	entries, projects, bytes int
 	time                     time.Duration
 }
@@ -106,7 +104,8 @@ type projectScan struct {
 	host       *projectSpace
 	containers []*projectSpace
 	processes  projectProcesses
-	folders    map[projectLocation]*projectFolder
+	folders    map[projectPlace]*projectFolder
+	split      []*projectSource                    // new sources that wait for their first turn
 	links      map[*projectSpace]map[string]string // real path -> stable name
 
 	entries, projects, packages, bytes int
@@ -126,7 +125,7 @@ func readProjects(ctx context.Context, procRoot, configPath, docker string) ([]m
 	timed, cancel := context.WithTimeout(ctx, projectsTime)
 	defer cancel()
 	scan := &projectScan{settings: settings.Projects,
-		folders: map[projectLocation]*projectFolder{}, links: map[*projectSpace]map[string]string{}}
+		folders: map[projectPlace]*projectFolder{}, links: map[*projectSpace]map[string]string{}}
 	defer scan.close()
 	if !scan.openHost(procRoot) {
 		return []model.Project{}, []string{"projects: the server's list of mounts could not be read, nothing was scanned"}, nil
@@ -264,18 +263,20 @@ func (s *projectScan) sources() []*projectSource {
 	sources := s.processSources()
 	for _, space := range s.containers {
 		folder := cmp.Or(space.container.WorkingDir, "/")
-		sources = append(sources, &projectSource{name: space.container.Name, rank: projectFromContainer,
+		sources = append(sources, &projectSource{name: space.container.Name,
 			walk: &projectWalk{space: space, roots: []string{folder, "/app", "/srv", "/usr/src/app", "/var/www/html"}}})
 	}
-	add := func(folder string, required bool) {
-		sources = append(sources, &projectSource{name: folder, rank: projectFromFolder,
-			walk: &projectWalk{space: s.host, roots: []string{folder}, required: required}})
+	add := func(walk projectWalk, folders ...string) {
+		for _, folder := range folders {
+			walk.space, walk.roots = s.host, []string{folder}
+			own := walk
+			sources = append(sources, &projectSource{name: folder, walk: &own})
+		}
 	}
-	for _, folder := range slices.Concat([]string{"/var/www", "/srv", "/opt"}, s.homes(), []string{"/root"}) {
-		add(folder, false)
-	}
+	add(projectWalk{split: true}, "/var/www", "/srv", "/opt")
+	add(projectWalk{}, append(s.homes(), "/root")...)
 	for _, folder := range s.settings.Paths {
-		add(path.Clean(folder), true)
+		add(projectWalk{split: true, required: true}, path.Clean(folder))
 	}
 	return sources
 }
@@ -292,11 +293,11 @@ func (s *projectScan) processSources() []*projectSource {
 			continue
 		}
 		known[climb] = true
-		walk := byUser[process.user]
+		walk := byUser[process.env.uid]
 		if walk == nil {
 			walk = &projectWalk{space: s.host}
-			byUser[process.user] = walk
-			sources = append(sources, &projectSource{name: "processes of " + process.user, rank: projectFromProcess, walk: walk})
+			byUser[process.env.uid] = walk
+			sources = append(sources, &projectSource{name: "processes of user " + process.env.uid, walk: walk})
 		}
 		walk.climbs = append(walk.climbs, climb)
 	}
@@ -356,6 +357,8 @@ func (s *projectScan) run(ctx context.Context, sources []*projectSource) {
 		}
 	}()
 	for len(sources) > 0 {
+		sources = append(sources, s.split...)
+		s.split = nil
 		if s.exhausted(ctx) {
 			return
 		}
@@ -363,7 +366,7 @@ func (s *projectScan) run(ctx context.Context, sources []*projectSource) {
 		began := time.Now()
 		goOn := s.turn(ctx, next)
 		next.time += time.Since(began)
-		if !goOn {
+		if !goOn && len(s.split) == 0 {
 			sources = slices.DeleteFunc(sources, func(source *projectSource) bool { return source == next })
 		}
 	}
@@ -426,8 +429,16 @@ func (s *projectScan) turn(ctx context.Context, source *projectSource) bool {
 		s.warn(warning.name, warning.text)
 	}
 	s.noteLinks(walk.space, turn.links)
+	for _, step := range turn.split {
+		if source.children++; source.children > projectMaxHomes {
+			walk.queue = append(walk.queue, step) // the rest shares the turns of the start folder
+			turn.done = false
+			continue
+		}
+		s.split = append(s.split, &projectSource{name: step.path(), walk: &projectWalk{space: walk.space, queue: []*projectStep{step}}})
+	}
 	if turn.found != "" {
-		s.visit(ctx, source, projectPlace{walk.space, turn.found, source.rank}, turn.env)
+		s.visit(ctx, source, projectPlace{walk.space, turn.found}, turn.env)
 	}
 	return !turn.done
 }
@@ -443,20 +454,18 @@ func (s *projectScan) noteLinks(space *projectSpace, links []projectLink) {
 	}
 }
 
-// visit reads a project folder, unless it is known from a better place.
+// visit reads a project folder, unless it was already read from this place.
 //
 // The same folder can look different from another place: developers often mount
-// their code into a container and node_modules separately. So the packages are
-// always those of the place that is shown.
-func (s *projectScan) visit(ctx context.Context, source *projectSource, place projectPlace, env string) {
-	location := place.space.mounts.locate(place.path)
-	folder := s.folders[location]
-	if folder != nil && place.compare(folder.place) >= 0 && !(env != "" && folder.place.space == place.space && folder.lacksPackages()) {
-		s.noteContainer(folder, place)
+// their code into a container and node_modules separately. So every place is
+// read, and build joins those that have the same packages.
+func (s *projectScan) visit(ctx context.Context, source *projectSource, place projectPlace, env projectEnv) {
+	folder := s.folders[place]
+	if folder != nil && (env.path == "" || !folder.lacksPackages()) {
 		return
 	}
-	if env == "" {
-		env = place.space.env
+	if place.space.container.ID != "" {
+		env = projectEnv{place.space.env, "0"} // everything in a container belongs together
 	}
 	found, err := s.read(ctx, place, env)
 	if err != nil {
@@ -469,21 +478,18 @@ func (s *projectScan) visit(ctx context.Context, source *projectSource, place pr
 		return
 	}
 	if folder == nil {
-		folder = &projectFolder{running: map[string]time.Time{}}
-	} else if folder.place.compare(place) < 0 {
-		place = folder.place // only the environment is new
-	}
-	if s.store(location, folder, found) {
-		folder.place = place
-		s.noteContainer(folder, place)
+		folder = &projectFolder{place: place, running: map[string]time.Time{}}
 		source.projects += len(found)
+	}
+	if s.store(folder, found) {
+		folder.noteContainer()
 		source.bytes += folder.bytes
 	}
 }
 
 func (f *projectFolder) lacksPackages() bool {
 	return slices.ContainsFunc(f.found, func(found inventory.Found) bool {
-		return found.Stack == "python" && found.Source != model.SourceInstalled
+		return found.Stack == "python" && !inventory.Useful(&found)
 	})
 }
 
@@ -497,7 +503,7 @@ func projectReadProblem(err error) string {
 	return "not read: " + projectProblem(err)
 }
 
-func (s *projectScan) read(ctx context.Context, place projectPlace, env string) ([]inventory.Found, error) {
+func (s *projectScan) read(ctx context.Context, place projectPlace, env projectEnv) ([]inventory.Found, error) {
 	limit := projectTimeLeft(ctx, projectReadTime)
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -517,7 +523,7 @@ func (s *projectScan) read(ctx context.Context, place projectPlace, env string) 
 
 // store keeps what was found if the limits allow it. It replaces what the
 // folder had before.
-func (s *projectScan) store(location projectLocation, folder *projectFolder, found []inventory.Found) bool {
+func (s *projectScan) store(folder *projectFolder, found []inventory.Found) bool {
 	packages, bytes := projectSize(found)
 	oldPackages, _ := projectSize(folder.found)
 	projects := s.projects + len(found) - len(folder.found)
@@ -529,7 +535,7 @@ func (s *projectScan) store(location projectLocation, folder *projectFolder, fou
 	}
 	s.projects, s.packages, s.bytes = projects, packages, total
 	folder.found, folder.bytes = found, bytes
-	s.folders[location] = folder
+	s.folders[folder.place] = folder
 	return true
 }
 
@@ -543,31 +549,32 @@ func projectSize(all []inventory.Found) (packages, bytes int) {
 	return packages, bytes
 }
 
-// noteContainer marks a folder that a running container can see.
-func (s *projectScan) noteContainer(folder *projectFolder, place projectPlace) {
-	if place.space.container.ID != "" {
-		folder.started("node", place.space.container.StartedAt)
-		folder.started("python", place.space.container.StartedAt)
+// noteContainer marks a folder of a running container.
+func (f *projectFolder) noteContainer() {
+	if f.place.space.container.ID != "" {
+		f.started("node", f.place.space.container.StartedAt)
+		f.started("python", f.place.space.container.StartedAt)
 	}
 }
 
-// readContainerEnvironments looks at containers in which no project was found.
-// A small Python image often has its packages in /usr/local and no file that
-// marks the project.
+// readContainerEnvironments looks at containers in which no Python project was
+// found. A small Python image often has its packages in /usr/local and no file
+// that marks the project.
 func (s *projectScan) readContainerEnvironments(ctx context.Context) {
-	filled := map[*projectSpace]bool{}
-	for _, folder := range s.folders {
-		filled[folder.place.space] = true
+	python, any := map[*projectSpace]bool{}, map[*projectSpace]bool{}
+	for place, folder := range s.folders {
+		any[place.space] = true
+		python[place.space] = python[place.space] || folder.has("python")
 	}
 	for _, space := range s.containers {
-		if filled[space] || ctx.Err() != nil {
+		if python[space] || ctx.Err() != nil {
 			continue
 		}
-		s.readContainerEnvironment(ctx, space)
+		s.readContainerEnvironment(ctx, space, any[space])
 	}
 }
 
-func (s *projectScan) readContainerEnvironment(ctx context.Context, space *projectSpace) {
+func (s *projectScan) readContainerEnvironment(ctx context.Context, space *projectSpace, hasProject bool) {
 	limit := projectTimeLeft(ctx, projectReadTime)
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -576,11 +583,10 @@ func (s *projectScan) readContainerEnvironment(ctx context.Context, space *proje
 		env = space.readEnvironment(limited, space.env)
 		return nil
 	})
-	if err == nil && limited.Err() == nil && projectUseful(env) {
-		place := projectPlace{space, space.env, projectFromContainer}
-		folder := &projectFolder{place: place, running: map[string]time.Time{}}
-		if s.store(space.mounts.locate(space.env), folder, []inventory.Found{*env}) {
-			s.noteContainer(folder, place)
+	if err == nil && limited.Err() == nil && inventory.Useful(env) {
+		folder := &projectFolder{place: projectPlace{space, space.env}, running: map[string]time.Time{}}
+		if s.store(folder, []inventory.Found{*env}) {
+			folder.noteContainer()
 		}
 		return
 	}
@@ -588,7 +594,7 @@ func (s *projectScan) readContainerEnvironment(ctx context.Context, space *proje
 		return // the owner knows
 	}
 	versions := space.container.Versions
-	if versions["NODE_VERSION"]+versions["PHP_VERSION"]+versions["PYTHON_VERSION"] != "" {
+	if !hasProject && versions["NODE_VERSION"]+versions["PHP_VERSION"]+versions["PYTHON_VERSION"] != "" {
 		s.warn(space.container.Name, "no project was found in the container")
 	}
 }
@@ -599,7 +605,7 @@ func (s *projectScan) matchProcesses() {
 	for _, process := range s.processes.list {
 		name, placed := process.cwd, false
 		for range projectMaxClimb {
-			folder := s.folders[s.host.mounts.locate(name)]
+			folder := s.folders[projectPlace{s.host, name}]
 			if folder != nil && folder.has(process.stack) {
 				folder.started(process.stack, process.started)
 				placed = true
@@ -616,6 +622,51 @@ func (s *projectScan) matchProcesses() {
 	}
 }
 
+// projectSeen is one technology of a folder, seen from one place.
+type projectSeen struct {
+	folder *projectFolder
+	found  inventory.Found
+}
+
+// projectJoin leaves one entry for a folder that was reached in several ways,
+// for example on the host and in a container.
+func projectJoin(folders []*projectFolder) []projectSeen {
+	type key struct {
+		location projectLocation
+		stack    string
+	}
+	groups := map[key][]projectSeen{}
+	joined := []projectSeen{}
+	for _, folder := range folders {
+		location := folder.place.space.mounts.locate(folder.place.path)
+		for _, found := range folder.found {
+			group := key{location, found.Stack}
+			same := slices.IndexFunc(groups[group], func(other projectSeen) bool {
+				return other.found.Source == found.Source && slices.Equal(other.found.Packages, found.Packages)
+			})
+			if same >= 0 {
+				if at, running := folder.running[found.Stack]; running {
+					groups[group][same].folder.started(found.Stack, at)
+				}
+				continue
+			}
+			seen := projectSeen{folder, found}
+			groups[group] = append(groups[group], seen)
+			joined = append(joined, seen)
+		}
+	}
+	// A lock file only says what should be installed. When nothing runs with it
+	// and the same folder has its packages in another place, those count.
+	return slices.DeleteFunc(joined, func(seen projectSeen) bool {
+		_, running := seen.folder.running[seen.found.Stack]
+		location := seen.folder.place.space.mounts.locate(seen.folder.place.path)
+		return seen.found.Source != model.SourceInstalled && !running &&
+			slices.ContainsFunc(groups[key{location, seen.found.Stack}], func(other projectSeen) bool {
+				return other.found.Source == model.SourceInstalled && len(other.found.Packages) > 0
+			})
+	})
+}
+
 func (s *projectScan) build() []model.Project {
 	folders := []*projectFolder{}
 	for _, folder := range s.folders {
@@ -624,17 +675,15 @@ func (s *projectScan) build() []model.Project {
 	slices.SortFunc(folders, func(a, b *projectFolder) int { return a.place.compare(b.place) })
 	projects := []model.Project{}
 	used := map[string]bool{}
-	for _, folder := range folders {
-		for _, found := range folder.found {
-			project := s.project(folder, found)
-			if used[project.ID] {
-				// Only for containers whose long names are equal after shortening.
-				// Two projects under one ID would overwrite each other.
-				project.ID = projectID(project.ID, project.ContainerID)
-			}
-			used[project.ID] = true
-			projects = append(projects, project)
+	for _, seen := range projectJoin(folders) {
+		project := s.project(seen.folder, seen.found)
+		if used[project.ID] {
+			// Only for containers whose long names are equal after shortening.
+			// Two projects under one ID would overwrite each other.
+			project.ID = projectID(project.ID, project.ContainerID)
 		}
+		used[project.ID] = true
+		projects = append(projects, project)
 	}
 	return projects
 }

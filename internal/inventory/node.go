@@ -7,9 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -32,6 +34,8 @@ type nodeScan struct {
 	dir      *os.Root
 	set      *packageSet
 	warnings []string
+	listed   map[string]string // what npm says is directly in node_modules, with versions
+	outside  int               // packages from git, a web address or a private registry
 }
 
 type nodeSource struct {
@@ -41,7 +45,7 @@ type nodeSource struct {
 }
 
 var nodeSources = []nodeSource{
-	{"node_modules/.package-lock.json", model.SourceInstalled, lockReader("node_modules/.package-lock.json", parsePackageLock)},
+	{"node_modules/.package-lock.json", model.SourceInstalled, (*nodeScan).installedList},
 	{"node_modules/.pnpm", model.SourceInstalled, (*nodeScan).pnpmFolders},
 	{"node_modules", model.SourceInstalled, (*nodeScan).moduleFolders},
 	{"package-lock.json", model.SourceLock, lockReader("package-lock.json", parsePackageLock)},
@@ -66,7 +70,7 @@ func readNode(ctx context.Context, dir *os.Root) *Found {
 			continue
 		}
 		// A fresh set: nothing of a broken source may stay in the result.
-		scan := &nodeScan{ctx: ctx, dir: dir, set: newPackageSet(ecosystemNPM), warnings: warnings}
+		scan := &nodeScan{ctx: ctx, dir: dir, set: newPackageSet(ecosystemNPM), warnings: warnings, listed: map[string]string{}}
 		manifestAt, err := source.read(scan)
 		if ctx.Err() != nil {
 			used := source.source
@@ -76,6 +80,9 @@ func readNode(ctx context.Context, dir *os.Root) *Found {
 			return scan.set.found("node", used, manifestAt, append(scan.warnings, "node: reading was stopped, the list is incomplete")...)
 		}
 		if err == nil {
+			if scan.outside > 0 {
+				scan.warnings = append(scan.warnings, fmt.Sprintf("node: %d packages are not from the npm registry and are not checked", scan.outside))
+			}
 			return scan.set.found("node", source.source, manifestAt, scan.warnings...)
 		}
 		warnings = scan.warnings
@@ -101,6 +108,62 @@ func lockReader(name string, parse func(*nodeScan, []byte) error) func(*nodeScan
 	}
 }
 
+// installedList reads the list that npm keeps of what it installed. It is only
+// believed when it fits the folders. An install script or another package
+// manager can leave a wrong one, and a vulnerable package would be hidden.
+func (s *nodeScan) installedList() (time.Time, error) {
+	const file = "node_modules/.package-lock.json"
+	changed, err := lockReader(file, parsePackageLock)(s)
+	if err != nil || s.ctx.Err() != nil || s.set.full {
+		return changed, err
+	}
+	fits := s.foldersFit(func(name, version string) bool {
+		listed, ok := s.listed[name]
+		return ok && (version == "" || version == listed)
+	})
+	if !fits {
+		s.warnings = append(s.warnings, "node: node_modules does not match npm's own list, the folders are read instead")
+	}
+	if !fits || len(s.listed) == 0 {
+		return time.Time{}, errNoSource
+	}
+	return changed, nil
+}
+
+// foldersFit asks about every package directly in node_modules. Links are left
+// out: they lead to local packages or, with pnpm, to folders that we read.
+func (s *nodeScan) foldersFit(known func(name, version string) bool) bool {
+	names, err := listFolder(s.dir, "node_modules", maxModuleEntries)
+	for i := 0; i < len(names) && err == nil; i++ {
+		if strings.HasPrefix(names[i], "@") && !strings.Contains(names[i], "/") {
+			inner, innerErr := listFolder(s.dir, "node_modules/"+names[i], maxModuleEntries)
+			if errors.Is(innerErr, errTooMany) {
+				return false
+			}
+			for _, name := range inner {
+				names = append(names, names[i]+"/"+name)
+			}
+			continue
+		}
+		if s.ctx.Err() != nil {
+			return true // the caller sees that the time is over
+		}
+		folder := "node_modules/" + names[i]
+		info, statErr := s.dir.Lstat(folder)
+		if statErr != nil || !info.IsDir() || strings.HasPrefix(names[i], ".") {
+			continue
+		}
+		manifest, readErr := s.manifest(folder)
+		if errors.Is(readErr, fs.ErrNotExist) {
+			continue
+		}
+		if !known(names[i], strings.TrimLeft(manifest.Version, "v= ")) {
+			return false
+		}
+	}
+	return err == nil
+}
+
 // add takes a package of a lock file or a folder name. Local, git and URL
 // versions are not from the registry, so they are left out on purpose.
 // It returns false when the set is full.
@@ -111,9 +174,19 @@ func (s *nodeScan) add(name, version string, dev bool) bool {
 		}
 	}
 	if strings.Contains(version, ":") {
+		if !localPackage(version) {
+			s.outside++
+		}
 		return true
 	}
 	return s.set.add(name, version, dev)
+}
+
+// localPackage tells whether a wanted version names a folder of the project. A
+// patched package counts too: yarn also lists the original one.
+func localPackage(version string) bool {
+	return slices.ContainsFunc([]string{"file:", "link:", "portal:", "workspace:", "exec:", "patch:", ".", "/"},
+		func(prefix string) bool { return strings.HasPrefix(version, prefix) })
 }
 
 func (s *nodeScan) modTime(name string) time.Time {
@@ -141,6 +214,9 @@ func (s *nodeScan) pnpmFolders() (time.Time, error) {
 			break
 		}
 		name, version, ok := splitPnpmFolder(entry)
+		if !ok && entry != "node_modules" && entry != "lock.yaml" && !strings.Contains(entry, "file+") && !strings.Contains(entry, "link+") {
+			s.outside++
+		}
 		if ok && !s.add(name, version, false) {
 			break
 		}
@@ -151,6 +227,17 @@ func (s *nodeScan) pnpmFolders() (time.Time, error) {
 	changed := s.modTime("node_modules")
 	if inner := s.modTime(folder); inner.After(changed) {
 		changed = inner
+	}
+	fits := s.foldersFit(func(name, version string) bool {
+		_, ok := s.set.packages[packageKey{name, version}]
+		return ok
+	})
+	if !fits && !s.set.full && s.ctx.Err() == nil {
+		// Both are kept: .pnpm has the packages that are not directly visible.
+		s.warnings = append(s.warnings, "node: node_modules contains packages that are not from pnpm")
+		if _, err := s.moduleFolders(); err != nil {
+			return time.Time{}, err
+		}
 	}
 	return changed, nil
 }
@@ -250,7 +337,11 @@ func (w *moduleWalk) module(folder string, depth int) {
 		return
 	}
 	w.seen[id] = true
-	w.manifest(folder + "/package.json")
+	if manifest, err := w.nodeScan.manifest(folder); err == nil {
+		w.set.add(manifest.Name, manifest.Version, false)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		w.unreadable = true
+	}
 	if exists(w.dir, folder+"/node_modules") {
 		if w.modules(folder+"/node_modules", depth+1) != nil {
 			w.unreadable = true
@@ -258,15 +349,13 @@ func (w *moduleWalk) module(folder string, depth int) {
 	}
 }
 
-func (w *moduleWalk) manifest(name string) {
-	content, _, err := readFileUpTo(w.dir, name, maxManifestSize)
-	if errors.Is(err, fs.ErrNotExist) {
-		return
+type nodeManifest struct{ Name, Version string }
+
+func (s *nodeScan) manifest(folder string) (nodeManifest, error) {
+	var manifest nodeManifest
+	content, _, err := readFileUpTo(s.dir, folder+"/package.json", maxManifestSize)
+	if err == nil {
+		err = json.Unmarshal(content, &manifest)
 	}
-	var manifest struct{ Name, Version string }
-	if err != nil || json.Unmarshal(content, &manifest) != nil {
-		w.unreadable = true
-		return
-	}
-	w.set.add(manifest.Name, manifest.Version, false)
+	return manifest, err
 }

@@ -38,12 +38,15 @@ var projectSitePackages = regexp.MustCompile(`^(/.*?)/lib(?:64)?/python3\.[0-9]+
 // projectProcess is a running program that may belong to a project.
 type projectProcess struct {
 	stack   string
-	user    string
 	cwd     string // "" when it says nothing
-	env     string // Python environment, "" when not known
+	env     projectEnv
 	started time.Time
 	foreign bool // in a container that Docker does not know
 }
+
+// projectEnv is a Python environment and the user of the process that runs with
+// it. The path is "" when it is not known.
+type projectEnv struct{ path, uid string }
 
 // projectProcesses is what the process list tells.
 type projectProcesses struct {
@@ -127,7 +130,7 @@ func projectExamine(procRoot string, pid int, known servicesHost, host *projectS
 		}
 		return projectProcess{foreign: true}, nil
 	}
-	if found.user, err = process.user(); err != nil {
+	if found.env.uid, err = projectUID(process); err != nil {
 		return projectProcess{}, err
 	}
 	if found.cwd, err = projectWorkingFolder(procRoot, process, known, host); err != nil {
@@ -135,9 +138,30 @@ func projectExamine(procRoot string, pid int, known servicesHost, host *projectS
 	}
 	found.started = projectStarted(process, boot)
 	if found.stack == "python" {
-		found.env = projectEnvironment(process, exe, host)
+		found.env.path = projectEnvironment(process, exe, host)
 	}
 	return found, nil
+}
+
+// projectUID returns the user of a process. The owner of /proc/PID is not used:
+// it is root for every process that asks the kernel to be hidden from others.
+func projectUID(process procProcess) (string, error) {
+	status, err := process.readSmall("status")
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(status) {
+		if text, ok := strings.CutPrefix(line, "Uid:"); ok {
+			// Real, effective, saved and file system user. A program that has
+			// more than one is not trusted as any of them.
+			ids := strings.Fields(text)
+			if len(ids) == 4 && ids[0] == ids[1] && ids[1] == ids[2] && ids[2] == ids[3] {
+				return ids[0], nil
+			}
+			return "several", nil
+		}
+	}
+	return "", errors.New("status has no user")
 }
 
 func projectStack(names ...string) string {
