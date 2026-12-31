@@ -17,7 +17,7 @@ type Port struct {
 	Process string `json:"process"` // empty when the owner was not found
 	PID     int    `json:"pid"`     // 0 when the owner was not found
 	User    string `json:"user"`
-	Unit    string `json:"unit"` // systemd unit, may be empty
+	Unit    string `json:"unit"` // systemd unit, "user-1000.slice" for a user's session, or empty
 }
 
 // SSHConfig is the configuration that sshd really uses.
@@ -45,7 +45,7 @@ type Container struct {
 	State      string            `json:"state"` // "running", "exited", ...
 	PID        int               `json:"pid"`   // main process on the host, 0 when stopped
 	StartedAt  time.Time         `json:"started_at"`
-	WorkingDir string            `json:"working_dir"`
+	WorkingDir string            `json:"working_dir"` // full path, shorten it before showing
 	Ports      []PublishedPort   `json:"ports"`
 	Privileged bool              `json:"privileged"`
 	DockerSock bool              `json:"docker_sock"` // docker.sock is mounted inside: equal to root

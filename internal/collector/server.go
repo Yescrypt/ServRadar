@@ -1,0 +1,261 @@
+// Package collector is the part of ServRadar that runs as root. It reads what
+// only root can see and answers a few fixed requests on a unix socket.
+// It only reads, takes no parameters from the client and never uses the network.
+package collector
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os/user"
+	"runtime/debug"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const (
+	serverBotUser        = "servradar"
+	serverMaxConnections = 5 // one running and four waiting
+)
+
+// serverOperation reads one kind of data. The warnings name what could not
+// be checked.
+type serverOperation func(ctx context.Context) (data any, warnings []string, err error)
+
+// server holds the limits as fields so that tests can make them small.
+type server struct {
+	botUID           uint32
+	operations       map[string]serverOperation
+	readTimeout      time.Duration
+	operationTimeout time.Duration
+	writeTimeout     time.Duration
+	maxAnswerSize    int
+
+	slots   chan struct{} // one entry per open connection
+	running sync.Mutex    // held while an operation runs
+}
+
+// Run answers requests on the socket from systemd until ctx ends.
+func Run(ctx context.Context) error {
+	uid, err := serverLookupUID(serverBotUser)
+	if err != nil {
+		return err
+	}
+	listener, err := listenFromSystemd()
+	if err != nil {
+		return err
+	}
+	return newServer(uid, serverOperations()).serve(ctx, listener)
+}
+
+func newServer(botUID uint32, operations map[string]serverOperation) *server {
+	return &server{
+		botUID:           botUID,
+		operations:       operations,
+		readTimeout:      5 * time.Second,
+		operationTimeout: 2 * time.Minute,
+		writeTimeout:     30 * time.Second,
+		maxAnswerSize:    MaxAnswerSize,
+		slots:            make(chan struct{}, serverMaxConnections),
+	}
+}
+
+func serverOperations() map[string]serverOperation {
+	return map[string]serverOperation{
+		OpPorts:      func(ctx context.Context) (any, []string, error) { return readPorts(ctx, "/proc") },
+		OpSSHConfig:  func(ctx context.Context) (any, []string, error) { return readSSHConfig(ctx) },
+		OpContainers: func(ctx context.Context) (any, []string, error) { return readContainers(ctx) },
+		OpServices:   func(ctx context.Context) (any, []string, error) { return readServices(ctx, "/proc") },
+		OpProjects:   serverProjects,
+	}
+}
+
+// serverProjects keeps the place of the project scanner, which comes in phase 3.
+func serverProjects(context.Context) (any, []string, error) {
+	// A plain nil would drop the field "data" from the answer.
+	return json.RawMessage("null"), []string{"projects: not available yet"}, nil
+}
+
+func serverLookupUID(name string) (uint32, error) {
+	account, err := user.Lookup(name)
+	if err != nil {
+		return 0, fmt.Errorf("find the bot's user: %w", err)
+	}
+	uid, err := strconv.ParseUint(account.Uid, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("read the UID of user %s: %w", name, err)
+	}
+	return uint32(uid), nil
+}
+
+func (s *server) serve(ctx context.Context, listener *net.UnixListener) error {
+	var connections sync.WaitGroup
+	defer connections.Wait()
+	// Runs before Wait: it also ends the open connections.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	context.AfterFunc(ctx, func() { listener.Close() })
+
+	for {
+		conn, err := listener.AcceptUnix()
+		if ctx.Err() != nil {
+			if err == nil {
+				conn.Close()
+			}
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("accept connection: %w", err)
+		}
+		s.admit(ctx, conn, &connections)
+	}
+}
+
+// admit decides without reading a byte whether conn is served. Nothing here
+// may block, because no other connection is accepted meanwhile.
+func (s *server) admit(ctx context.Context, conn *net.UnixConn, connections *sync.WaitGroup) {
+	// Before taking a slot, so that strangers cannot use the slots up.
+	uid, err := serverPeerUID(conn)
+	if err != nil || !s.mayConnect(uid) {
+		slog.Warn("connection refused", "uid", uid, "error", err)
+		conn.Close()
+		return
+	}
+	select {
+	case s.slots <- struct{}{}:
+	default:
+		s.send(conn, serverFailure(ErrorBusy))
+		conn.Close()
+		return
+	}
+	connections.Go(func() {
+		defer func() { <-s.slots }()
+		defer conn.Close()
+		s.handle(ctx, conn)
+	})
+}
+
+// serverPeerUID asks the kernel who connected; the client cannot fake it.
+func serverPeerUID(conn *net.UnixConn) (uint32, error) {
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	var peer *syscall.Ucred
+	var peerErr error
+	err = raw.Control(func(fd uintptr) {
+		peer, peerErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	})
+	if err := errors.Join(err, peerErr); err != nil {
+		return 0, err
+	}
+	return peer.Uid, nil
+}
+
+func (s *server) mayConnect(uid uint32) bool {
+	return uid == 0 || uid == s.botUID
+}
+
+func (s *server) handle(ctx context.Context, conn *net.UnixConn) {
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+
+	name, err := s.readRequest(conn)
+	if err != nil {
+		slog.Warn("bad request", "error", err)
+		s.send(conn, serverFailure(ErrorBadRequest))
+		return
+	}
+	// The lock inside perform is free again before send: a client that reads
+	// slowly holds up only itself.
+	s.send(conn, s.perform(ctx, name))
+}
+
+// readRequest returns the name of an existing operation.
+func (s *server) readRequest(conn *net.UnixConn) (string, error) {
+	// One deadline for the whole request, or a byte now and then would
+	// keep the connection open for ever.
+	if err := conn.SetReadDeadline(time.Now().Add(s.readTimeout)); err != nil {
+		return "", err
+	}
+	// One byte more than allowed, so that parseRequest notices the excess.
+	data, err := io.ReadAll(io.LimitReader(conn, maxRequestSize+1))
+	if err != nil {
+		return "", err
+	}
+	name, err := parseRequest(data)
+	if err != nil {
+		return "", err
+	}
+	if s.operations[name] == nil {
+		return "", errors.New("unknown operation")
+	}
+	return name, nil
+}
+
+// perform waits for its turn, runs the operation and returns the encoded answer.
+func (s *server) perform(ctx context.Context, name string) []byte {
+	s.running.Lock()
+	defer s.running.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+
+	answer, err := serverRunSafely(ctx, s.operations[name])
+	if err == nil && len(answer) > s.maxAnswerSize {
+		err = fmt.Errorf("answer too large: %d bytes", len(answer))
+	}
+	if err != nil {
+		slog.Error("operation failed", "op", name, "error", err)
+		return serverFailure(ErrorInternal)
+	}
+	return answer
+}
+
+// serverRunSafely turns a panic into an error: hostile input that breaks one
+// operation must not take the others down.
+func serverRunSafely(ctx context.Context, run serverOperation) (answer []byte, err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			// Only the type: the value could quote the content of a file.
+			err = fmt.Errorf("panic of type %T at %s", value, debug.Stack())
+		}
+	}()
+	// The time may have run out, or the program may be stopping.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	data, warnings, err := run(ctx)
+	if err == nil {
+		// Cut short, the data may be half a list that looks complete.
+		err = ctx.Err()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if warnings == nil {
+		warnings = []string{}
+	}
+	return json.Marshal(Response{V: ProtocolVersion, OK: true, Data: data, Warnings: warnings})
+}
+
+func serverFailure(text string) []byte {
+	// Numbers and plain text only: Marshal cannot fail.
+	answer, _ := json.Marshal(Response{V: ProtocolVersion, Error: text})
+	return answer
+}
+
+func (s *server) send(conn *net.UnixConn, answer []byte) {
+	err := conn.SetWriteDeadline(time.Now().Add(s.writeTimeout))
+	if err == nil {
+		_, err = conn.Write(answer)
+	}
+	if err != nil {
+		slog.Warn("answer not delivered", "error", err)
+	}
+}

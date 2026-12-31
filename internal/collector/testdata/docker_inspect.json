@@ -1,0 +1,30 @@
+{
+  "Id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "Image": "sha256:d74508fb6632491cea586a1fd7d748dfc5274cd6fdfedee309ecdcbc2bf5cb82",
+  "Name": "/shop",
+  "Args": ["--password=args-secret"],
+  "State": {
+    "Status": "running",
+    "Running": true,
+    "Pid": 1234,
+    "StartedAt": "2020-01-06T09:06:59.461876391Z",
+    "FinishedAt": "0001-01-01T00:00:00Z"
+  },
+  "HostConfig": {"Binds": null, "Privileged": false},
+  "Mounts": [
+    {"Type": "volume", "Name": "data", "Source": "/var/lib/docker/volumes/data/_data", "Destination": "/data", "RW": true}
+  ],
+  "Config": {
+    "Image": "node:20",
+    "WorkingDir": "/app",
+    "Env": ["DB_PASSWORD=hunter2", "NODE_VERSION=20.1.0", "XNODE_VERSION=other-secret", "REDIS_VERSION=7\u001b[31m", "NO_VALUE"],
+    "Labels": {"token": "label-secret"}
+  },
+  "NetworkSettings": {
+    "Ports": {
+      "8080/tcp": [{"HostIp": "0.0.0.0", "HostPort": "80"}, {"HostIp": "::", "HostPort": "80"}],
+      "53/udp": [{"HostIp": "127.0.0.1", "HostPort": "5353"}],
+      "9229/tcp": null
+    }
+  }
+}
