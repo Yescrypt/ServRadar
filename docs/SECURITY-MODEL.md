@@ -28,7 +28,10 @@ It does not get `CAP_DAC_OVERRIDE`, `CAP_SYS_ADMIN`, `CAP_NET_ADMIN` or any othe
   to the group is cut off.
 - There are five fixed requests and no parameters. The bot cannot name a path, a process
   or a container. A request with any other field is refused.
-- One request runs at a time, four may wait. Time and size are limited.
+- One request runs at a time, four may wait. Time and size are limited. A request that
+  hangs in the kernel ends the collector, and systemd starts it again at the next one.
+- Any local user can create thousands of processes, sockets or open files to slow the
+  collector down. The answer then arrives incomplete, with a warning.
 - Errors say `internal error`. Details go only to the collector's log.
 - Command lines are never read. From a container's environment only eight version
   variables are kept, the rest is dropped while decoding.
@@ -77,13 +80,18 @@ These cases give a warning or an "unknown" value, never "safe":
 
 - `sshd -T` fails, for example because `/run/sshd` does not exist yet.
 - SSH settings inside `Match` blocks. We only report that such a block exists.
+- The sshd files were changed, but sshd was not reloaded: it may still use the old ones.
+- A process that blocks reading, or too many processes, sockets or open files.
 - Docker is not installed or not running.
 
 These cases are silent:
 
 - An `sshd` that was started with its own `-f` or `-o` options.
+- `Include` files outside `/etc/ssh/sshd_config.d` that changed without a reload.
+- Services with their own PID namespace (`PrivatePIDs=yes`): taken for containers.
 - A container that reaches `docker.sock` through a symlink on the host.
 - Outdated programs inside virtual machines, containers, and user services that have
   their own mount namespace.
 - A `podman --pid=host` container inside a systemd unit is reported as that unit.
+- A `cron` or `at` job of a user can fake an "outdated `cron.service`" line. It cannot hide a real one.
 - Only the first 20 outdated files of a unit are listed.
