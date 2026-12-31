@@ -41,8 +41,8 @@ It does not get `CAP_DAC_OVERRIDE`, `CAP_SYS_ADMIN`, `CAP_NET_ADMIN` or any othe
 A project folder may belong to an attacker, and the collector reads it as root. So:
 
 - Nothing from a project is ever run: no `npm`, `composer`, `pip`, `php` or `node`.
-- Only package names, versions, folder paths and file times leave the collector. A name or
-  version with unexpected characters is dropped. File contents never appear in errors or logs.
+- Only package names, versions, folder paths, file times and whether the project itself asks
+  for a package leave the collector. A name or version with unexpected characters is dropped. File contents never appear in errors or logs.
 - A symlink that leads out of the project is not followed. FIFOs, devices and sockets are
   not opened. A file may have 50 MB.
 - Network disks and FUSE are not entered, because they can block forever. If somebody hides

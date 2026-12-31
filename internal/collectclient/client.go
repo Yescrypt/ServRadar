@@ -33,51 +33,52 @@ var (
 // is the warnings: what could not be checked and is therefore unknown.
 func Ports(ctx context.Context, socket string) ([]model.Port, []string, error) {
 	var ports []model.Port
-	warnings, err := call(ctx, socket, collector.OpPorts, &ports)
-	return ports, warnings, err
+	answer, err := call(ctx, socket, collector.OpPorts, &ports)
+	return ports, answer.Warnings, err
 }
 
 // SSHConfig returns the settings that sshd really uses.
 func SSHConfig(ctx context.Context, socket string) (model.SSHConfig, []string, error) {
 	var config model.SSHConfig
-	warnings, err := call(ctx, socket, collector.OpSSHConfig, &config)
-	return config, warnings, err
+	answer, err := call(ctx, socket, collector.OpSSHConfig, &config)
+	return config, answer.Warnings, err
 }
 
 // Containers returns the Docker containers.
 func Containers(ctx context.Context, socket string) ([]model.Container, []string, error) {
 	var containers []model.Container
-	warnings, err := call(ctx, socket, collector.OpContainers, &containers)
-	return containers, warnings, err
+	answer, err := call(ctx, socket, collector.OpContainers, &containers)
+	return containers, answer.Warnings, err
 }
 
 // Services returns the units that still run files replaced by an update.
 func Services(ctx context.Context, socket string) ([]model.Service, []string, error) {
 	var services []model.Service
-	warnings, err := call(ctx, socket, collector.OpServices, &services)
-	return services, warnings, err
+	answer, err := call(ctx, socket, collector.OpServices, &services)
+	return services, answer.Warnings, err
 }
 
-// Projects returns the projects on the host and in running containers.
-func Projects(ctx context.Context, socket string) ([]model.Project, []string, error) {
-	var projects []model.Project
-	warnings, err := call(ctx, socket, collector.OpProjects, &projects)
-	return projects, warnings, err
+// Projects returns the projects on the host and in running containers, and the
+// places where others may be. The values of unchecked are for comparing with
+// Project.Name and Project.Path, so they are not shortened.
+func Projects(ctx context.Context, socket string) (projects []model.Project, unchecked []model.Unchecked, warnings []string, err error) {
+	answer, err := call(ctx, socket, collector.OpProjects, &projects)
+	return projects, answer.Unchecked, answer.Warnings, err
 }
 
 // call sends one request and decodes the data of the answer into target,
-// which must be a pointer.
-func call(ctx context.Context, socket, op string, target any) ([]string, error) {
+// which must be a pointer. The answer is empty after an error.
+func call(ctx context.Context, socket, op string, target any) (collector.Response, error) {
 	var dialer net.Dialer
 	conn, err := dialer.DialUnix(ctx, "unix", nil, &net.UnixAddr{Name: socket, Net: "unix"})
 	if ctx.Err() != nil {
 		if err == nil {
 			conn.Close()
 		}
-		return nil, ctx.Err()
+		return collector.Response{}, ctx.Err()
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNotReachable, err)
+		return collector.Response{}, fmt.Errorf("%w: %w", ErrNotReachable, err)
 	}
 	defer conn.Close()
 	// Reading knows nothing about ctx; closing the connection wakes it up.
@@ -86,12 +87,12 @@ func call(ctx context.Context, socket, op string, target any) ([]string, error) 
 
 	answer, err := exchange(conn, op, target)
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return collector.Response{}, ctx.Err()
 	}
 	if err != nil {
-		return nil, fmt.Errorf("ask collector for %s: %w", op, err)
+		return collector.Response{}, fmt.Errorf("ask collector for %s: %w", op, err)
 	}
-	return answer.Warnings, nil
+	return answer, nil
 }
 
 func exchange(conn *net.UnixConn, op string, target any) (collector.Response, error) {

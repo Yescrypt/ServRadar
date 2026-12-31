@@ -48,12 +48,21 @@ type Project struct {
 	// Incomplete: some packages may be missing in the list, so a package that
 	// is not there may still be installed.
 	Incomplete bool `json:"incomplete"`
+	// OnlyRunning: found only because a process runs there. When the process
+	// stops, the project is not in the list any more, but it still exists.
+	OnlyRunning bool `json:"only_running"`
 }
 
+// EveryContainer in Unchecked.Container stands for all containers, but not for
+// the host. Docker does not allow this name for a real one.
+const EveryContainer = "*"
+
 // Unchecked is a place that the search for projects did not see completely. A
-// project that was there before may still exist.
+// project that was there before may still exist. Path has the form of
+// Project.Path. A project whose Path is empty can be in any place of its
+// container or of the host.
 type Unchecked struct {
-	Container string `json:"container"` // name, empty for the host
+	Container string `json:"container"` // name, empty for the host, or EveryContainer
 	Path      string `json:"path"`      // with everything below it, "/" for all
 }
 
@@ -98,8 +107,9 @@ type Finding struct {
 
 	// Where the project is, to tell whether that place was checked later.
 	ProjectName string `json:"project_name"`
-	Container   string `json:"container"` // name, empty for the host
-	Path        string `json:"path"`      // empty when it cannot be shown
+	Container   string `json:"container"`    // name, empty for the host
+	Path        string `json:"path"`         // empty when it cannot be shown
+	OnlyRunning bool   `json:"only_running"` // see Project
 	// Fixes has one entry for every version in Current.
 	Fixes []Fix `json:"fixes"`
 }

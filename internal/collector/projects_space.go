@@ -36,7 +36,7 @@ var projectMarkers = []string{
 // projectReaderNames is what package inventory opens in a project besides the
 // markers. Keep it in step with the readers there.
 var projectReaderNames = []string{
-	"node_modules", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "vendor", "composer.lock",
+	"node_modules", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "pnpm-workspace.yaml", "vendor", "composer.lock",
 	"venv", ".venv", "env", "lib", "lib64", "poetry.lock", "uv.lock", "Pipfile.lock",
 	"node_modules/.package-lock.json", "node_modules/.pnpm", "vendor/composer",
 	"venv/lib", "venv/lib64", ".venv/lib", ".venv/lib64", "env/lib", "env/lib64",
@@ -127,7 +127,8 @@ func (s *projectSpace) check(name string) error {
 // resolve returns the path without symlinks. It follows them itself, one name
 // at a time, to check every step before touching it. This also makes absolute
 // links in a container work, which os.Root refuses: they start at the
-// container's root and cannot leave it.
+// container's root and cannot leave it. After an error it returns the place
+// where it stopped.
 func (s *projectSpace) resolve(name string) (string, error) {
 	real, rest, links := "/", strings.Split(name, "/"), 0
 	for len(rest) > 0 {
@@ -138,22 +139,22 @@ func (s *projectSpace) resolve(name string) (string, error) {
 		}
 		next := path.Join(real, part) // also understands "." and ".."
 		if err := s.check(next); err != nil {
-			return next, err // the caller may want to know where it was
+			return next, err
 		}
 		info, err := s.root.Lstat(projectRelative(next))
 		if err != nil {
-			return "", err
+			return next, err
 		}
 		if info.Mode()&fs.ModeSymlink == 0 {
 			real = next
 			continue
 		}
 		if links++; links > projectMaxLinks {
-			return "", errors.New("too many symlinks")
+			return next, errors.New("too many symlinks")
 		}
 		target, err := s.root.Readlink(projectRelative(next))
 		if err != nil {
-			return "", err
+			return next, err
 		}
 		if path.IsAbs(target) {
 			real = "/"
@@ -262,7 +263,12 @@ func (s *projectSpace) read(ctx context.Context, folder string, env projectEnv) 
 				all[i].Warnings = append(all[i].Warnings, errProjectForeignEnv)
 				continue
 			}
-			own = s.readEnvironment(ctx, env.path)
+			var err error
+			own, err = s.readEnvironment(ctx, env.path)
+			if err != nil || own != nil && !inventory.Useful(own) && len(own.Warnings) > 0 {
+				all[i].Warnings = append(all[i].Warnings, errProjectBrokenEnv)
+				continue
+			}
 		}
 		if inventory.Useful(own) {
 			all[i] = *own
@@ -272,6 +278,8 @@ func (s *projectSpace) read(ctx context.Context, folder string, env projectEnv) 
 }
 
 const errProjectForeignEnv = "python: a process of another user runs here with its own environment, which is not read"
+
+const errProjectBrokenEnv = "python: the environment of the running process could not be read"
 
 // trusted: anybody can start a process in a folder that they may enter. Only
 // root and the owner of the project may say where its packages are, otherwise
@@ -288,15 +296,16 @@ func (e projectEnv) trusted(project *os.Root) bool {
 	return ok && e.uid == strconv.FormatUint(uint64(owner.Uid), 10)
 }
 
-func (s *projectSpace) readEnvironment(ctx context.Context, env string) *inventory.Found {
+// readEnvironment returns nil when there is no site-packages folder.
+func (s *projectSpace) readEnvironment(ctx context.Context, env string) (*inventory.Found, error) {
 	real, err := s.resolve(env)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	dir, err := s.open(real)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer dir.Close()
-	return inventory.ReadPythonEnv(ctx, dir)
+	return inventory.ReadPythonEnv(ctx, dir), nil
 }

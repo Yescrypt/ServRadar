@@ -18,6 +18,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Yescrypt/servradar/internal/model"
 )
 
 const (
@@ -28,6 +30,13 @@ const (
 // serverOperation reads one kind of data. The warnings name what could not
 // be checked.
 type serverOperation func(ctx context.Context) (data any, warnings []string, err error)
+
+// serverProjects is the data of the projects operation, the only one that
+// fills Response.Unchecked.
+type serverProjects struct {
+	list      []model.Project
+	unchecked []model.Unchecked
+}
 
 // server holds the limits as fields so that tests can make them small.
 type server struct {
@@ -90,7 +99,8 @@ func serverOperations(configPath string) map[string]serverOperation {
 		OpContainers: func(ctx context.Context) (any, []string, error) { return readContainers(ctx) },
 		OpServices:   func(ctx context.Context) (any, []string, error) { return readServices(ctx, "/proc") },
 		OpProjects: func(ctx context.Context) (any, []string, error) {
-			return readProjects(ctx, "/proc", configPath, dockerSocket)
+			projects, unchecked, warnings, err := readProjects(ctx, "/proc", configPath, dockerSocket)
+			return serverProjects{projects, unchecked}, warnings, err
 		},
 	}
 }
@@ -234,7 +244,7 @@ func (s *server) perform(ctx context.Context, name string) []byte {
 
 // serverRunSafely turns a panic into an error: hostile input that breaks one
 // operation must not take the others down.
-func serverRunSafely(ctx context.Context, run serverOperation) (answer []byte, err error) {
+func serverRunSafely(ctx context.Context, run serverOperation) (encoded []byte, err error) {
 	defer func() {
 		if value := recover(); value != nil {
 			// Only the type: the value could quote the content of a file.
@@ -256,7 +266,11 @@ func serverRunSafely(ctx context.Context, run serverOperation) (answer []byte, e
 	if warnings == nil {
 		warnings = []string{}
 	}
-	return json.Marshal(Response{V: ProtocolVersion, OK: true, Data: data, Warnings: warnings})
+	answer := Response{V: ProtocolVersion, OK: true, Data: data, Warnings: warnings}
+	if projects, ok := data.(serverProjects); ok {
+		answer.Data, answer.Unchecked = projects.list, projects.unchecked
+	}
+	return json.Marshal(answer)
 }
 
 func serverFailure(text string) []byte {

@@ -19,7 +19,15 @@ type Found struct {
 	Source     string // model.SourceInstalled, SourceLock or SourceNone
 	Packages   []model.Package
 	ManifestAt time.Time // change time of the file that was used
-	Warnings   []string  // what could not be read, without any file content
+	// Warnings tell why packages may be missing in the list, Notes everything
+	// else that the owner should know. Both are without any file content.
+	Warnings []string
+	Notes    []string
+}
+
+// Incomplete tells whether packages may be missing in the list.
+func (f *Found) Incomplete() bool {
+	return f.Source == model.SourceNone || len(f.Warnings) > 0
 }
 
 // reader returns nil when the folder does not use its technology.

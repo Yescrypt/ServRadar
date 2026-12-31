@@ -221,12 +221,13 @@ func scanOnce(ctx context.Context, cfg config.Config, socket, database string,
 // readServer asks the collector. Without the projects there is nothing to
 // check. Without the ports the check goes on and expects the worst.
 func readServer(ctx context.Context, socket string) (assess.Server, []string, error) {
-	server := assess.Server{NetworkRead: true, Unchecked: []model.Unchecked{}}
-	projects, warnings, err := collectclient.Projects(ctx, socket)
+	server := assess.Server{}
+	projects, unchecked, warnings, err := collectclient.Projects(ctx, socket)
 	if err != nil {
 		return server, nil, err
 	}
 	server.Projects, server.ProjectsRead = projects, true
+	server.Unchecked = append([]model.Unchecked{}, unchecked...) // not null in the JSON
 	warnings = append([]string{}, warnings...)
 
 	ports, portWarnings, err := collectclient.Ports(ctx, socket)
@@ -239,6 +240,7 @@ func readServer(ctx context.Context, socket string) (assess.Server, []string, er
 		slog.Warn("cannot read the containers", "error", err)
 	}
 	server.Containers = containers
+	server.NoDocker = slices.Contains(containerWarnings, collector.WarnDockerMissing)
 	server.NetworkRead = server.NetworkRead && err == nil && !slices.ContainsFunc(containerWarnings, hidesContainers)
 	return server, slices.Concat(warnings, portWarnings, containerWarnings), ctx.Err()
 }

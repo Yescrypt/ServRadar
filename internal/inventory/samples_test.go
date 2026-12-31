@@ -47,8 +47,8 @@ func sampleLines(t *testing.T, all []Found) []string {
 	t.Helper()
 	var lines []string
 	for _, found := range all {
-		if len(found.Warnings) > 0 {
-			t.Errorf("%s: warnings %q", found.Stack, found.Warnings)
+		if len(found.Warnings)+len(found.Notes) > 0 || found.Incomplete() {
+			t.Errorf("%s: warnings %q, notes %q", found.Stack, found.Warnings, found.Notes)
 		}
 		if found.ManifestAt.IsZero() {
 			t.Errorf("%s: no change time", found.Stack)

@@ -23,8 +23,10 @@ const (
 	maxModuleEntries = 100_000
 	maxModuleDepth   = 20
 	maxManifestSize  = 1 << 20
-	maxCompareTime   = 3 * time.Second // a slow disk, see foldersFit
 )
+
+// A variable so that a test can make it small.
+var maxCompareTime = 3 * time.Second // a slow disk, see foldersFit
 
 // errNoSource means that there is nothing to read, so no warning is needed.
 var errNoSource = errors.New("no such source")
@@ -35,6 +37,7 @@ type nodeScan struct {
 	dir      *os.Root
 	set      *packageSet
 	warnings []string
+	notes    []string
 	listed   map[string]string // what npm says is directly in node_modules, with versions
 	outside  int               // packages from git, a web address or a private registry
 }
@@ -59,7 +62,13 @@ func readNode(ctx context.Context, dir *os.Root) *Found {
 	if !exists(dir, "package.json") && !exists(dir, "node_modules") {
 		return nil
 	}
-	var warnings []string
+	found := readNodePackages(ctx, dir)
+	markIndirect(found.Packages, wantedByNode(dir))
+	return found
+}
+
+func readNodePackages(ctx context.Context, dir *os.Root) *Found {
+	var warnings, notes []string
 	// A link that leads outside is reported once, not once for every source.
 	_, err := dir.Stat("node_modules")
 	noModules := err != nil
@@ -71,7 +80,7 @@ func readNode(ctx context.Context, dir *os.Root) *Found {
 			continue
 		}
 		// A fresh set: nothing of a broken source may stay in the result.
-		scan := &nodeScan{ctx: ctx, dir: dir, set: newPackageSet(ecosystemNPM), warnings: warnings, listed: map[string]string{}}
+		scan := &nodeScan{ctx: ctx, dir: dir, set: newPackageSet(ecosystemNPM), warnings: warnings, notes: notes, listed: map[string]string{}}
 		manifestAt, err := source.read(scan)
 		if ctx.Err() != nil {
 			used := source.source
@@ -82,17 +91,21 @@ func readNode(ctx context.Context, dir *os.Root) *Found {
 		}
 		if err == nil {
 			if scan.outside > 0 {
-				scan.warnings = append(scan.warnings, fmt.Sprintf("node: %d packages are not from the npm registry and are not checked", scan.outside))
+				scan.notes = append(scan.notes, fmt.Sprintf("node: %d packages are not from the npm registry and are not checked", scan.outside))
 			}
-			return scan.set.found("node", source.source, manifestAt, scan.warnings...)
+			found := scan.set.found("node", source.source, manifestAt, scan.warnings...)
+			found.Notes = scan.notes
+			return found
 		}
-		warnings = scan.warnings
+		warnings, notes = scan.warnings, scan.notes
 		if !errors.Is(err, errNoSource) {
 			warnings = append(warnings, "node: "+source.name+" could not be read")
 		}
 	}
 	warnings = append(warnings, "node: versions are unknown, no lock file and no node_modules")
-	return newPackageSet(ecosystemNPM).found("node", model.SourceNone, time.Time{}, warnings...)
+	found := newPackageSet(ecosystemNPM).found("node", model.SourceNone, time.Time{}, warnings...)
+	found.Notes = notes
+	return found
 }
 
 // lockReader reads one file and gives its content to a parser.
@@ -123,7 +136,7 @@ func (s *nodeScan) installedList() (time.Time, error) {
 		return ok && (link || version == "" || version == listed)
 	})
 	if !fits {
-		s.warnings = append(s.warnings, "node: node_modules does not match npm's own list, the folders are read instead")
+		s.notes = append(s.notes, "node: node_modules does not match npm's own list, the folders are read instead")
 	}
 	if !fits || len(s.listed) == 0 {
 		return time.Time{}, errNoSource
@@ -133,7 +146,7 @@ func (s *nodeScan) installedList() (time.Time, error) {
 
 // foldersFit asks about every package directly in node_modules.
 func (s *nodeScan) foldersFit(known func(name, version string, link bool) bool) bool {
-	left, until := maxModuleEntries, time.Now().Add(maxCompareTime)
+	left, until, slow := maxModuleEntries, time.Now().Add(maxCompareTime), false
 	fits := func(scope string) bool {
 		names, err := listFolder(s.dir, "node_modules/"+scope, left)
 		left -= len(names)
@@ -144,8 +157,7 @@ func (s *nodeScan) foldersFit(known func(name, version string, link bool) bool) 
 			if s.ctx.Err() != nil {
 				return true // the caller sees that the time is over
 			}
-			if time.Now().After(until) {
-				s.warnings = append(s.warnings, "node: reading is slow, not all of node_modules was compared with the list")
+			if slow = time.Now().After(until); slow {
 				return true
 			}
 			if !s.folderFits(scope+name, known) {
@@ -159,12 +171,15 @@ func (s *nodeScan) foldersFit(known func(name, version string, link bool) bool) 
 	}
 	scopes, err := listFolder(s.dir, "node_modules", maxModuleEntries)
 	for _, scope := range scopes {
-		if s.ctx.Err() != nil || time.Now().After(until) {
+		if s.ctx.Err() != nil || slow {
 			break
 		}
 		if strings.HasPrefix(scope, "@") && !fits(scope+"/") {
 			return false
 		}
+	}
+	if slow {
+		s.warnings = append(s.warnings, "node: reading is slow, not all of node_modules was compared with the list")
 	}
 	return err == nil
 }
@@ -257,7 +272,7 @@ func (s *nodeScan) pnpmFolders() (time.Time, error) {
 	})
 	if !fits && !s.set.full && s.ctx.Err() == nil {
 		// Both are kept: .pnpm has the packages that are not directly visible.
-		s.warnings = append(s.warnings, "node: node_modules contains packages that are not from pnpm")
+		s.notes = append(s.notes, "node: node_modules contains packages that are not from pnpm")
 		if _, err := s.moduleFolders(); err != nil {
 			return time.Time{}, err
 		}

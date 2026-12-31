@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"slices"
@@ -70,6 +71,7 @@ type projectFolder struct {
 	found   []inventory.Found
 	bytes   int
 	running map[string]time.Time // by technology: the oldest start
+	unread  bool                 // a later attempt to read it failed
 }
 
 // started notes a running process. The oldest counts, because one process with
@@ -88,6 +90,7 @@ func (f *projectFolder) has(stack string) bool {
 type projectSource struct {
 	name string
 	walk *projectWalk
+	top  string // holds all that the walk looks at, "" until that is known
 
 	processes                bool // of a user, not a folder
 	children                 int  // folders that became sources
@@ -113,6 +116,7 @@ type projectScan struct {
 
 	entries, projects, packages, bytes int
 
+	missed   projectMissed
 	limits   []string         // about the whole scan, always shown
 	warnings map[any][]string // by source, or by name when there is none
 	order    []any            // the keys of warnings
@@ -120,32 +124,34 @@ type projectScan struct {
 }
 
 // readProjects finds the projects on the host and in running containers.
-func readProjects(ctx context.Context, procRoot, configPath, docker string) ([]model.Project, []string, error) {
+func readProjects(ctx context.Context, procRoot, configPath, docker string) ([]model.Project, []model.Unchecked, []string, error) {
 	settings, err := config.Load(configPath)
 	if err != nil {
 		// Without the list of excluded folders we could read what the owner forbade.
-		return []model.Project{}, []string{"projects: config.toml is not valid, nothing was scanned"}, nil
+		return []model.Project{}, projectNothingChecked(), []string{"projects: config.toml is not valid, nothing was scanned"}, nil
 	}
 	timed, cancel := context.WithTimeout(ctx, projectsTime)
 	defer cancel()
 	scan := &projectScan{settings: settings.Projects,
-		folders: map[projectPlace]*projectFolder{}, links: map[*projectSpace]map[string]string{}, warnings: map[any][]string{}}
+		folders: map[projectPlace]*projectFolder{}, links: map[*projectSpace]map[string]string{}, warnings: map[any][]string{},
+		missed: projectMissed{}}
 	defer scan.close()
 	if !scan.openHost(procRoot) {
-		return []model.Project{}, []string{"projects: the server's list of mounts could not be read, nothing was scanned"}, nil
+		return []model.Project{}, projectNothingChecked(), []string{"projects: the server's list of mounts could not be read, nothing was scanned"}, nil
 	}
 	ids := scan.openContainers(timed, procRoot, docker)
 	scan.processes = projectReadProcesses(timed, procRoot, scan.host, ids)
 	scan.run(timed, scan.sources())
 	scan.readContainerEnvironments(timed)
 	if ctx.Err() != nil {
-		return nil, nil, ctx.Err()
+		return nil, nil, nil, ctx.Err()
 	}
 	if timed.Err() != nil {
 		scan.exhausted(timed) // the loop may have ended with its last source
 	}
 	scan.matchProcesses()
-	return scan.build(), scan.allWarnings(), nil
+	projects := scan.build() // adds warnings and missed places
+	return projects, scan.unchecked(), scan.allWarnings(), nil
 }
 
 func (s *projectScan) close() {
@@ -240,10 +246,15 @@ func (s *projectScan) openContainers(ctx context.Context, procRoot, docker strin
 	list, warnings, err := dockerReadAll(limited, docker)
 	if err != nil {
 		s.limits = append(s.limits, "docker: answers too slowly, not all containers are checked")
+		s.missContainers()
 	}
 	for _, warning := range warnings {
-		if warning != errDockerMissing.Error() { // then there is nothing to miss
-			s.add("docker", warning)
+		if warning == WarnDockerMissing { // then there is nothing to miss
+			continue
+		}
+		s.add("docker", warning)
+		if projectListIncomplete(warning) {
+			s.missContainers()
 		}
 	}
 	excluded := []projectLocation{}
@@ -251,21 +262,36 @@ func (s *projectScan) openContainers(ctx context.Context, procRoot, docker strin
 		excluded = append(excluded, s.host.mounts.locate(name))
 	}
 	ids := []string{}
+	stopped, opened := []model.Container{}, map[string]bool{}
 	for _, container := range list {
 		ids = append(ids, container.ID)
 		if container.PID <= 0 {
 			s.warn(container.ID, container.Name, "the container is not running, its projects are not checked")
+			stopped = append(stopped, container)
 			continue
 		}
 		if ctx.Err() != nil {
 			continue // the limit is reported at the end
 		}
-		s.openContainer(procRoot, container, excluded)
+		if s.openContainer(procRoot, container, excluded) {
+			opened[projectStableName(container.Name)] = true
+		}
+	}
+	for _, container := range stopped {
+		// Swarm keeps the last tasks of a service. Only the running one counts.
+		stable := projectStableName(container.Name)
+		if stable == container.Name || !opened[stable] {
+			s.missContainer(container)
+		}
 	}
 	return ids
 }
 
-func (s *projectScan) openContainer(procRoot string, container model.Container, excluded []projectLocation) {
+func (s *projectScan) missContainer(container model.Container) {
+	s.missed.add(projectPlace{&projectSpace{container: container}, "/"})
+}
+
+func (s *projectScan) openContainer(procRoot string, container model.Container, excluded []projectLocation) bool {
 	var space *projectSpace
 	err := finishInTime(projectOpenTime, func() (err error) {
 		space, err = projectOpenContainer(procRoot, container)
@@ -273,10 +299,12 @@ func (s *projectScan) openContainer(procRoot string, container model.Container, 
 	})
 	if err != nil {
 		s.warn(container.ID, container.Name, "the container could not be opened: "+cmp.Or(projectProblem(err), "it has just stopped"))
-		return
+		s.missContainer(container)
+		return false
 	}
 	space.excludedPlaces = excluded
 	s.containers = append(s.containers, space)
+	return true
 }
 
 // sources lists everything that is searched.
@@ -326,18 +354,27 @@ func (s *projectScan) processSources() []*projectSource {
 }
 
 func (s *projectScan) homes() []string {
+	var real string
 	var names []string
 	err := finishInTime(projectOpenTime, func() (err error) {
-		names, err = projectListHomes(s.host)
+		real, names, err = projectListHomes(s.host)
 		return err
 	})
 	if err != nil {
 		if text := projectProblem(err); text != "" {
 			s.warn("/home", "/home", text)
 		}
+		where := "/" // the goroutine left behind may still write to real
+		if !errors.Is(err, errServicesStuck) {
+			where = real
+		}
+		if projectHides("/home", where, err) {
+			s.missed.add(projectPlace{s.host, where})
+		}
 		return nil
 	}
 	if len(names) > projectMaxHomes {
+		s.missed.add(projectPlace{s.host, real})
 		s.warn("/home", "/home", fmt.Sprintf("only %d folders are checked", projectMaxHomes))
 		names = names[:projectMaxHomes]
 	}
@@ -349,23 +386,27 @@ func (s *projectScan) homes() []string {
 	return folders
 }
 
-func projectListHomes(host *projectSpace) ([]string, error) {
-	real, err := host.resolve("/home")
+// projectListHomes also returns the real path of /home, or how far it got.
+func projectListHomes(host *projectSpace) (real string, names []string, err error) {
+	real, err = host.resolve("/home")
 	if err != nil {
-		return nil, err
+		return real, nil, err
 	}
 	dir, err := host.open(real)
 	if err != nil {
-		return nil, err
+		return real, nil, err
 	}
 	defer dir.Close()
 	file, err := dir.Open(".")
 	if err != nil {
-		return nil, err
+		return real, nil, err
 	}
 	defer file.Close()
-	names, _ := file.Readdirnames(projectMaxHomes + 1) // the error is io.EOF for an empty folder
-	return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(projectSkipped, name) }), nil
+	names, err = file.Readdirnames(projectMaxHomes + 1)
+	if err != nil && err != io.EOF { // io.EOF: an empty folder
+		return real, nil, err
+	}
+	return real, slices.DeleteFunc(names, func(name string) bool { return slices.Contains(projectSkipped, name) }), nil
 }
 
 // run gives the next turn always to the source that has used the least so far.
@@ -416,6 +457,7 @@ func (s *projectScan) limit(warning string) {
 	if !slices.Contains(s.limits, warning) {
 		s.limits = append(s.limits, warning)
 	}
+	s.missAll()
 }
 
 // projectTimeLeft shortens a limit to what is left of the whole scan.
@@ -440,6 +482,7 @@ func (s *projectScan) turn(ctx context.Context, source *projectSource) bool {
 		if ctx.Err() == nil {
 			s.warn(source, source.name, projectProblem(err)+", not everything there was checked")
 		}
+		s.missed.add(projectPlace{walk.space, cmp.Or(source.top, "/")})
 		// The walk now belongs to the goroutine that hangs.
 		source.walk = &projectWalk{}
 		return false
@@ -449,6 +492,12 @@ func (s *projectScan) turn(ctx context.Context, source *projectSource) bool {
 	for _, warning := range turn.warnings {
 		s.warn(source, warning.name, warning.text)
 	}
+	for _, name := range turn.missed {
+		s.missed.add(projectPlace{walk.space, name})
+	}
+	if turn.start != "" && walk.space.container.ID == "" { // a container has several start folders
+		source.top = turn.start
+	}
 	s.noteLinks(walk.space, turn.links)
 	for _, step := range turn.split {
 		if source.children++; source.children > projectMaxHomes {
@@ -456,7 +505,7 @@ func (s *projectScan) turn(ctx context.Context, source *projectSource) bool {
 			turn.done = false
 			continue
 		}
-		s.split = append(s.split, &projectSource{name: step.path(), walk: &projectWalk{space: walk.space, queue: []*projectStep{step}}})
+		s.split = append(s.split, &projectSource{name: step.path(), top: step.path(), walk: &projectWalk{space: walk.space, queue: []*projectStep{step}}})
 	}
 	if turn.found != "" {
 		s.visit(ctx, source, projectPlace{walk.space, turn.found}, turn.env)
@@ -497,6 +546,12 @@ func (s *projectScan) visit(ctx context.Context, source *projectSource, place pr
 	if err != nil {
 		if ctx.Err() == nil {
 			s.warn(source, place.name(), projectReadProblem(err))
+		}
+		if folder != nil {
+			folder.unread = true
+		}
+		if !errors.Is(err, errProjectExcluded) {
+			s.missed.add(place)
 		}
 		return
 	}
@@ -605,11 +660,14 @@ func (s *projectScan) readContainerEnvironment(ctx context.Context, space *proje
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var env *inventory.Found
-	err := finishInTime(limit, func() error {
-		env = space.readEnvironment(limited, space.env)
-		return nil
+	err := finishInTime(limit, func() (err error) {
+		env, err = space.readEnvironment(limited, space.env)
+		return err
 	})
-	if err == nil && limited.Err() == nil && inventory.Useful(env) {
+	if err == nil {
+		err = limited.Err()
+	}
+	if err == nil && inventory.Useful(env) {
 		// The environment can be the folder of a project: "python -m venv .".
 		folder := s.folders[projectPlace{space, space.env}]
 		if folder == nil {
@@ -620,12 +678,21 @@ func (s *projectScan) readContainerEnvironment(ctx context.Context, space *proje
 		}
 		return
 	}
+	if ctx.Err() != nil {
+		return // the limit is reported at the end
+	}
+	if err != nil && projectProblem(err) != "" || err == nil && env != nil && len(env.Warnings) > 0 {
+		s.warn(space.container.ID, space.container.Name, "its Python packages could not be read")
+		s.missed.add(projectPlace{space, "/"})
+	}
 	if errors.Is(space.check(cmp.Or(space.container.WorkingDir, "/")), errProjectExcluded) {
 		return // the owner knows
 	}
 	versions := space.container.Versions
 	if !hasProject && versions["NODE_VERSION"]+versions["PHP_VERSION"]+versions["PYTHON_VERSION"] != "" {
+		// It is somewhere else, for example in an environment that is not in use yet.
 		s.warn(space.container.ID, space.container.Name, "no project was found in the container")
+		s.missed.add(projectPlace{space, "/"})
 	}
 }
 
@@ -654,33 +721,46 @@ func (s *projectScan) matchProcesses() {
 
 // projectSeen is one technology of a folder, seen from one place.
 type projectSeen struct {
-	folder *projectFolder
-	found  inventory.Found
+	folder     *projectFolder
+	found      inventory.Found
+	incomplete bool
+	joined     []projectPlace // other places that this entry stands for
 }
 
 // projectJoin leaves one entry for a folder that was reached in several ways,
 // for example on the host and in a container.
-func (s *projectScan) join(folders []*projectFolder) []projectSeen {
+//
+// The entry stands for all of them, so it is incomplete if one is. The places
+// that are left out were checked: what they had is in the entry. Only when the
+// entry is incomplete, something may be missing in both.
+func (s *projectScan) join(folders []*projectFolder) []*projectSeen {
 	type key struct {
 		location projectLocation
 		stack    string
 	}
-	groups := map[key][]projectSeen{}
-	joined := []projectSeen{}
+	groups := map[key][]*projectSeen{}
+	joined := []*projectSeen{}
 	for _, folder := range folders {
 		location := folder.place.space.mounts.locate(folder.place.path)
 		for _, found := range folder.found {
 			group := key{location, found.Stack}
-			same := slices.IndexFunc(groups[group], func(other projectSeen) bool {
-				return other.found.Source == found.Source && slices.Equal(other.found.Packages, found.Packages)
+			incomplete := folder.unread || found.Incomplete()
+			same := slices.IndexFunc(groups[group], func(other *projectSeen) bool {
+				return other.found.Source == found.Source && slices.EqualFunc(other.found.Packages, found.Packages, projectSamePackage)
 			})
 			if same >= 0 {
+				kept := groups[group][same]
 				if at, running := folder.running[found.Stack]; running {
-					groups[group][same].folder.started(found.Stack, at)
+					kept.folder.started(found.Stack, at)
 				}
+				for i, p := range found.Packages { // only what is certain in both places
+					kept.found.Packages[i].Indirect = kept.found.Packages[i].Indirect && p.Indirect
+				}
+				kept.incomplete = kept.incomplete || incomplete
+				kept.joined = append(kept.joined, folder.place)
 				continue
 			}
-			seen := projectSeen{folder, found}
+			seen := &projectSeen{folder: folder, found: found, incomplete: incomplete}
 			groups[group] = append(groups[group], seen)
 			joined = append(joined, seen)
 		}
@@ -688,14 +768,36 @@ func (s *projectScan) join(folders []*projectFolder) []projectSeen {
 	// A lock file only says what should be installed. When it is certain that
 	// nothing runs with it and the same folder has its packages in another
 	// place, those count.
-	return slices.DeleteFunc(joined, func(seen projectSeen) bool {
+	joined = slices.DeleteFunc(joined, func(seen *projectSeen) bool {
 		running, _ := s.state(seen.folder, seen.found.Stack)
+		if seen.found.Source == model.SourceInstalled || running != "no" {
+			return false
+		}
 		location := seen.folder.place.space.mounts.locate(seen.folder.place.path)
-		return seen.found.Source != model.SourceInstalled && running == "no" &&
-			slices.ContainsFunc(groups[key{location, seen.found.Stack}], func(other projectSeen) bool {
-				return other.found.Source == model.SourceInstalled && len(other.found.Packages) > 0
-			})
+		others := groups[key{location, seen.found.Stack}]
+		better := slices.IndexFunc(others, func(other *projectSeen) bool {
+			return other.found.Source == model.SourceInstalled && len(other.found.Packages) > 0
+		})
+		if better >= 0 {
+			others[better].joined = append(others[better].joined, append(seen.joined, seen.folder.place)...)
+		}
+		return better >= 0
 	})
+	for _, seen := range joined {
+		for _, place := range seen.joined {
+			if seen.incomplete {
+				s.missed.add(place)
+			}
+		}
+	}
+	return joined
+}
+
+// projectSamePackage leaves out Indirect: package.json may be readable in one
+// place only, and that does not make another project.
+func projectSamePackage(a, b model.Package) bool {
+	a.Indirect = b.Indirect
+	return a == b
 }
 
 func (s *projectScan) build() []model.Project {
@@ -708,8 +810,10 @@ func (s *projectScan) build() []model.Project {
 	used := map[string]bool{}
 	for _, seen := range s.join(folders) {
 		project := s.project(seen.folder, seen.found)
+		project.Incomplete = seen.incomplete
 		if used[project.ID] {
-			// Only for containers whose long names are equal after shortening.
+			// Only for containers whose long names are equal after shortening, and
+			// for the old and the new task of a Swarm service during an update.
 			// Two projects under one ID would overwrite each other.
 			project.ID = projectID(project.ID, project.ContainerID)
 		}
@@ -724,13 +828,13 @@ func (s *projectScan) project(folder *projectFolder, found inventory.Found) mode
 	shown := s.shownPath(folder.place)
 	project := model.Project{
 		Name: container.Name, Path: shown, ContainerID: container.ID, Stack: found.Stack, Source: found.Source,
-		Packages: found.Packages, ManifestAt: found.ManifestAt,
+		Packages: found.Packages, ManifestAt: found.ManifestAt, OnlyRunning: folder.source != nil && folder.source.processes,
 	}
 	if container.ID == "" {
 		project.ID = projectID("host", "", shown, found.Stack)
 		project.Name = model.CleanName(projectFolderName(shown))
 	} else {
-		project.ID = projectID("docker", container.Name, shown, found.Stack)
+		project.ID = projectID("docker", projectStableName(container.Name), shown, found.Stack)
 	}
 	if project.Packages == nil {
 		project.Packages = []model.Package{} // null in JSON would mean something else
@@ -741,7 +845,7 @@ func (s *projectScan) project(folder *projectFolder, found inventory.Found) mode
 		project.Path = ""
 		s.warn(folder.source, project.Name, "its path has unusual characters and is not shown")
 	}
-	for _, warning := range found.Warnings {
+	for _, warning := range slices.Concat(found.Warnings, found.Notes) {
 		s.warn(folder.source, project.Name, warning)
 	}
 	return project

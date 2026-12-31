@@ -32,7 +32,8 @@ type fakeData struct {
 	epss    map[string]float64
 	dates   map[string]feeds.ReleaseDate // unknown versions are old
 	offline bool
-	slow    string // name of a package that never gets an answer
+	age     time.Duration // of the saved answers
+	slow    string        // name of a package that never gets an answer
 
 	updated  bool
 	askedCVE []string
@@ -49,7 +50,7 @@ func (d *fakeData) Packages(ctx context.Context, packages []model.Package) ([]fe
 		d.asked = append(d.asked, key)
 		r := feeds.PackageResult{Package: p, Reason: d.reasons[key]}
 		if r.Reason == "" {
-			r.Vulns, r.CheckedAt = d.vulns[key], testNow
+			r.Vulns, r.CheckedAt = d.vulns[key], testNow.Add(-d.age)
 		}
 		results = append(results, r)
 	}
@@ -61,7 +62,7 @@ func (d *fakeData) OSVUpdated(context.Context) error { d.updated = true; return 
 func (d *fakeData) KEV(context.Context) (feeds.KEV, error) {
 	list := feeds.KEV{CVEs: map[string]feeds.Exploited{}}
 	if !d.offline {
-		list.CheckedAt = testNow
+		list.CheckedAt = testNow.Add(-d.age)
 	}
 	for cve := range d.kev {
 		list.CVEs[cve] = feeds.Exploited{}
@@ -183,21 +184,27 @@ func TestSeverity(t *testing.T) {
 		"critical, version 4": {func(v *feeds.Vulnerability) {
 			v.Severity, v.CVSS = "critical", []string{"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}
 		}, nil, model.Red, "critical_remote"},
-		"critical, dev":              {critical, dev, model.Grey, "critical_remote dev"},
-		"critical, stopped":          {critical, stopped, model.Yellow, "critical_remote not_running"},
-		"critical, state unknown":    {critical, unknown, model.Red, "critical_remote"},
-		"critical, login needed":     {func(v *feeds.Vulnerability) { v.Severity, v.CVSS = "critical", []string{vectorLogin} }, nil, model.Yellow, "critical"},
-		"critical, no vector":        {func(v *feeds.Vulnerability) { v.Severity = "critical" }, nil, model.Yellow, "critical"},
-		"critical, not open":         {critical, closed, model.Yellow, "critical"},
-		"critical, only local":       {critical, port(model.Port{Proto: "tcp", Address: "127.0.0.1", Port: 80, Process: "nginx"}), model.Yellow, "critical"},
-		"critical, only SSH":         {critical, port(model.Port{Proto: "tcp6", Address: "::", Port: 22, Process: "sshd"}), model.Yellow, "critical"},
-		"critical, some listener":    {critical, port(model.Port{Proto: "tcp6", Address: "::", Port: 3000, Process: "node"}), model.Red, "critical_remote exposure_unknown"},
-		"critical, ports unknown":    {critical, func(s *Server) { s.Ports, s.NetworkRead = nil, false }, model.Red, "critical_remote exposure_unknown"},
-		"critical, own container":    {critical, container("own", model.PublishedPort{HostAddress: "0.0.0.0", HostPort: 8080}), model.Red, "critical_remote"},
-		"critical, own local port":   {critical, container("own", model.PublishedPort{HostAddress: "127.0.0.1", HostPort: 8080}), model.Yellow, "critical"},
-		"critical, proxy container":  {critical, container("other", model.PublishedPort{HostAddress: "::", HostPort: 443}), model.Red, "critical_remote"},
-		"critical, other container":  {critical, container("other", model.PublishedPort{HostAddress: "::", HostPort: 8080}), model.Red, "critical_remote exposure_unknown"},
-		"high":                       {nil, nil, model.Yellow, "high"},
+		"critical, dev":             {critical, dev, model.Grey, "critical_remote dev"},
+		"critical, stopped":         {critical, stopped, model.Yellow, "critical_remote not_running"},
+		"critical, state unknown":   {critical, unknown, model.Red, "critical_remote"},
+		"critical, login needed":    {func(v *feeds.Vulnerability) { v.Severity, v.CVSS = "critical", []string{vectorLogin} }, nil, model.Yellow, "critical"},
+		"critical, no vector":       {func(v *feeds.Vulnerability) { v.Severity = "critical" }, nil, model.Yellow, "critical"},
+		"critical, not open":        {critical, closed, model.Yellow, "critical"},
+		"critical, only local":      {critical, port(model.Port{Proto: "tcp", Address: "127.0.0.1", Port: 80, Process: "nginx"}), model.Yellow, "critical"},
+		"critical, only SSH":        {critical, port(model.Port{Proto: "tcp6", Address: "::", Port: 22, Process: "sshd"}), model.Yellow, "critical"},
+		"critical, some listener":   {critical, port(model.Port{Proto: "tcp6", Address: "::", Port: 3000, Process: "node"}), model.Red, "critical_remote exposure_unknown"},
+		"critical, ports unknown":   {critical, func(s *Server) { s.Ports, s.NetworkRead = nil, false }, model.Red, "critical_remote exposure_unknown"},
+		"critical, own container":   {critical, container("own", model.PublishedPort{HostAddress: "0.0.0.0", HostPort: 8080}), model.Red, "critical_remote"},
+		"critical, own local port":  {critical, container("own", model.PublishedPort{HostAddress: "127.0.0.1", HostPort: 8080}), model.Yellow, "critical"},
+		"critical, proxy container": {critical, container("other", model.PublishedPort{HostAddress: "::", HostPort: 443}), model.Red, "critical_remote"},
+		"critical, other container": {critical, container("other", model.PublishedPort{HostAddress: "::", HostPort: 8080}), model.Red, "critical_remote exposure_unknown"},
+		"high":                      {nil, nil, model.Yellow, "high"},
+		"critical, score 9.0": {func(v *feeds.Vulnerability) {
+			v.Severity, v.CVSS = "", []string{"CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:H/A:H"}
+		}, nil, model.Red, "critical_remote"},
+		"high, score 7.0": {func(v *feeds.Vulnerability) {
+			v.Severity, v.CVSS = "", []string{"CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H"}
+		}, nil, model.Yellow, "high"},
 		"high by score":              {func(v *feeds.Vulnerability) { v.Severity, v.CVSS = "moderate", []string{vectorHigh} }, nil, model.Yellow, "high"},
 		"high, stopped":              {nil, stopped, model.Yellow, "high"},
 		"high, dev":                  {nil, dev, model.Grey, "high dev"},
@@ -292,6 +299,11 @@ func TestTarget(t *testing.T) {
 		"date unknown":             {"4.0.0", map[string][]feeds.Vulnerability{"": {vuln("1", nil, "4.0.8")}}, map[string]feeds.ReleaseDate{"p@4.0.8": {}}, nil, "4.0.8", "low", "target_date_unknown"},
 		"target cannot be checked": {"4.0.0", map[string][]feeds.Vulnerability{"": {vuln("1", nil, "4.0.8")}}, nil, map[string]string{"p@4.0.8": "unavailable"}, "4.0.8", "low", "target_unchecked"},
 		"unreadable own version":   {"4.x", map[string][]feeds.Vulnerability{"": {vuln("1", nil, "4.0.8")}}, nil, nil, "", "", "check_manually"},
+		"the last bad version is bad": {"4.0.0", map[string][]feeds.Vulnerability{"": {vuln("1", func(v *feeds.Vulnerability) {
+			v.Affected[0].Ranges = []feeds.Range{{Introduced: "0", Fixed: "4.0.10"}, {Introduced: "4.0.11", Fixed: "4.0.12"}}
+		}), vuln("2", func(v *feeds.Vulnerability) {
+			v.Affected[0].Ranges = []feeds.Range{{Introduced: "0", LastAffected: "4.0.10"}}
+		})}}, nil, nil, "4.0.12", "low", ""},
 		"last bad version is known": {"4.0.0", map[string][]feeds.Vulnerability{"": {vuln("1", nil, "4.0.8"), vuln("3", nil, "4.0.12"), vuln("2", func(v *feeds.Vulnerability) {
 			v.Affected[0].Ranges = []feeds.Range{{Introduced: "0", LastAffected: "4.0.10"}}
 		})}}, nil, nil, "4.0.12", "low", ""},
@@ -375,6 +387,8 @@ func TestNotesAndCovers(t *testing.T) {
 		{"unknown path", model.Finding{ProjectID: "x"}, false},
 		{"stopped container", model.Finding{ProjectID: "x", Container: "web", Path: "/app"}, false},
 		{"deleted container", model.Finding{ProjectID: "x", Container: "old", Path: "/app"}, true},
+		{"found by its process", model.Finding{ProjectID: "x", Path: "/data/app", OnlyRunning: true}, false},
+		{"found by its process, solved", model.Finding{ProjectID: "id", Subject: "p", OnlyRunning: true}, true},
 		{"another kind", model.Finding{Kind: "port", ProjectID: "id", Subject: "p"}, false},
 	}
 	for _, c := range cases {
@@ -389,6 +403,25 @@ func TestNotesAndCovers(t *testing.T) {
 	if report.Covers(model.Finding{Kind: "package", ProjectID: "x", Container: "old", Path: "/app"}) ||
 		!report.Covers(model.Finding{Kind: "package", ProjectID: "x", Path: "/app"}) {
 		t.Error("all containers")
+	}
+	report.unchecked, report.noDocker = nil, true
+	if report.Covers(model.Finding{Kind: "package", ProjectID: "x", Container: "old", Path: "/app"}) ||
+		!report.Covers(model.Finding{Kind: "package", ProjectID: "x", Path: "/app"}) {
+		t.Error("no Docker")
+	}
+}
+
+func TestOldAnswers(t *testing.T) {
+	for age, want := range map[time.Duration]int{48 * time.Hour: 0, 72 * time.Hour: 2} {
+		report := check(t, &fakeData{age: age}, open(project(npm("1.0.0"))))
+		if len(report.Notes) != want {
+			t.Errorf("%v: %+v", age, report.Notes)
+		}
+		for _, note := range report.Notes {
+			if !strings.HasSuffix(note.Code, "_old") || note.Params["days"] != "3" {
+				t.Errorf("%v: %+v", age, note)
+			}
+		}
 	}
 }
 

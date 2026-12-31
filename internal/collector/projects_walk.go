@@ -83,6 +83,8 @@ type projectTurn struct {
 	env      projectEnv // of the process that led to it
 	split    []*projectStep
 	entries  int
+	start    string // the real path of a start folder, or ""
+	missed   []string
 	links    []projectLink
 	warnings []projectWarning
 	done     bool
@@ -95,6 +97,15 @@ type projectWarning struct{ name, text string }
 func (t *projectTurn) warn(name string, err error) {
 	if text := projectProblem(err); text != "" {
 		t.warnings = append(t.warnings, projectWarning{name, text})
+	}
+}
+
+// fail is for a folder that was just seen. If it is gone now, somebody may be
+// replacing it, so that is no reason to forget its projects.
+func (t *projectTurn) fail(name string, err error) {
+	t.warn(name, err)
+	if !errors.Is(err, errProjectExcluded) {
+		t.missed = append(t.missed, name)
 	}
 }
 
@@ -135,6 +146,7 @@ func (w *projectWalk) advance(limit int, until time.Time) projectTurn {
 			root := w.roots[0]
 			w.roots = w.roots[1:]
 			w.start(&turn, root)
+			return turn // so that the next one may hang, and we know where
 		default:
 			turn.done = true
 			return turn
@@ -155,11 +167,15 @@ func (w *projectWalk) start(turn *projectTurn, root string) {
 	real, err := w.space.resolve(root)
 	if err != nil {
 		turn.warn(root, err)
+		if projectHides(root, real, err) || w.required && projectGone(err) {
+			turn.missed = append(turn.missed, real)
+		}
 		if w.required && errors.Is(err, fs.ErrNotExist) {
 			turn.warnings = append(turn.warnings, projectWarning{root, "named in config.toml, but does not exist"})
 		}
 		return
 	}
+	turn.start = real
 	turn.noteLink(root, real)
 	step := &projectStep{name: real}
 	if real == "/" && w.space.container.ID != "" {
@@ -189,6 +205,7 @@ func (w *projectWalk) climb(turn *projectTurn, climb projectClimb) {
 // above looks for a project in a folder and in those above it, and returns the
 // nearest or the highest.
 func (w *projectWalk) above(turn *projectTurn, folder string, highest bool) (found string, problem error) {
+	missed := "" // the highest one, it holds the others
 	for range projectMaxClimb {
 		if folder == "/" {
 			break
@@ -203,10 +220,16 @@ func (w *projectWalk) above(turn *projectTurn, folder string, highest bool) (fou
 			if found != "" && !highest {
 				break
 			}
-		} else if problem == nil {
-			problem = err
+		} else {
+			problem = cmp.Or(problem, err)
+			if projectProblem(err) != "" {
+				missed = folder
+			}
 		}
 		folder = path.Dir(folder)
+	}
+	if missed != "" {
+		turn.missed = append(turn.missed, missed)
 	}
 	return found, problem
 }
@@ -240,7 +263,7 @@ func (w *projectWalk) enter(turn *projectTurn, step *projectStep) {
 	folder := step.path()
 	dir, err := w.space.open(folder)
 	if err != nil {
-		turn.warn(folder, err)
+		turn.fail(folder, err)
 		return
 	}
 	if w.space.has(dir, folder, projectMarkers...) {
@@ -259,7 +282,7 @@ func (w *projectWalk) enter(turn *projectTurn, step *projectStep) {
 	}
 	file, err := dir.Open(".")
 	if err != nil {
-		turn.warn(folder, err)
+		turn.fail(folder, err)
 		dir.Close()
 		return
 	}
@@ -274,7 +297,7 @@ func (w *projectWalk) list(turn *projectTurn, limit int) {
 	}
 	if err != nil {
 		if err != io.EOF {
-			turn.warn(w.listing.folder, err)
+			turn.fail(w.listing.folder, err)
 		}
 		w.close()
 	}
@@ -286,13 +309,13 @@ func (w *projectWalk) look(turn *projectTurn, name string) {
 	}
 	full := path.Join(w.listing.folder, name)
 	if err := w.space.check(full); err != nil {
-		turn.warn(full, err)
+		turn.fail(full, err)
 		return
 	}
 	info, err := w.listing.dir.Lstat(name)
 	switch {
 	case err != nil:
-		turn.warn(full, err)
+		turn.fail(full, err)
 	case info.IsDir():
 		step := &projectStep{w.listing.step, name, w.listing.step.depth + 1}
 		if w.split && step.depth == 1 {

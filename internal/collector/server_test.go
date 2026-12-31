@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Yescrypt/servradar/internal/model"
 )
 
 // These names are for protocol_test.go. It uses the real client, which imports
@@ -21,6 +23,10 @@ import (
 var ParseRequest = parseRequest
 
 type Operation = serverOperation
+
+func ProjectsAnswer(list []model.Project, unchecked []model.Unchecked) any {
+	return serverProjects{list, unchecked}
+}
 
 func StartServer(t *testing.T, operations map[string]Operation) string {
 	socket, _ := serverStart(t, newServer(uint32(os.Getuid()), operations))
@@ -142,7 +148,7 @@ func TestServerAnswers(t *testing.T) {
 		{"ok", serverPortsRequest, `{"v":1,"ok":true,"data":[],"warnings":[]}`},
 		{"newline at the end", serverPortsRequest + "\n", `{"v":1,"ok":true,"data":[],"warnings":[]}`},
 		{"broken config", `{"v":1,"op":"projects"}`,
-			`{"v":1,"ok":true,"data":[],"warnings":["projects: config.toml is not valid, nothing was scanned"]}`},
+			`{"v":1,"ok":true,"data":[],"unchecked":[{"container":"","path":"/"},{"container":"*","path":"/"}],"warnings":["projects: config.toml is not valid, nothing was scanned"]}`},
 		{"unknown op", `{"v":1,"op":"shell"}`, serverBadAnswer},
 		{"path as a field", `{"v":1,"op":"ports","path":"/etc/shadow"}`, serverBadAnswer},
 		{"too large", serverPortsRequest + strings.Repeat(" ", maxRequestSize), serverBadAnswer},

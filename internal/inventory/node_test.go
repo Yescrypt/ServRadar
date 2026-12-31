@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -42,9 +43,17 @@ func checkNode(t *testing.T, dir *os.Root, source, packages string, warnings ...
 	if found.Source != source || listed(found.Packages) != packages {
 		t.Errorf("source %q, packages %q; want %q, %q", found.Source, listed(found.Packages), source, packages)
 	}
-	got := strings.Join(found.Warnings, "\n")
-	if len(found.Warnings) != len(warnings) {
-		t.Errorf("warnings %q, want %q", found.Warnings, warnings)
+	all := slices.Concat(found.Warnings, found.Notes)
+	got := strings.Join(all, "\n")
+	if len(all) != len(warnings) {
+		t.Errorf("warnings %q, want %q", all, warnings)
+	}
+	// Notes are for a complete list. Everything else must stay a warning.
+	for _, text := range all {
+		harmless := strings.Contains(text, "not from the npm registry") || strings.Contains(text, "npm's own list") || strings.Contains(text, "not from pnpm")
+		if slices.Contains(found.Notes, text) != harmless {
+			t.Errorf("%q: note %v, want %v", text, !harmless, harmless)
+		}
 	}
 	for _, want := range warnings {
 		if !strings.Contains(got, want) {
@@ -195,8 +204,8 @@ func TestNodeWrongList(t *testing.T) {
 			}
 		}
 		scan := &nodeScan{ctx: t.Context(), dir: dir, set: newPackageSet(ecosystemNPM), listed: map[string]string{}}
-		if _, err := scan.installedList(); err != errNoSource || len(scan.warnings) != 1 {
-			t.Errorf("%v %q", err, scan.warnings)
+		if _, err := scan.installedList(); err != errNoSource || len(scan.notes) != 1 || len(scan.warnings) != 0 {
+			t.Errorf("%v %q %q", err, scan.notes, scan.warnings)
 		}
 	})
 	t.Run("a list of empty entries", func(t *testing.T) {
@@ -338,4 +347,17 @@ func FuzzNodePnpmFolder(f *testing.F) {
 	f.Add("@a+b@1.0.0_c@2")
 	f.Add("@")
 	f.Fuzz(func(t *testing.T, entry string) { splitPnpmFolder(entry) })
+}
+
+// What was not compared may hide a package.
+func TestNodeSlowDisk(t *testing.T) {
+	old := maxCompareTime
+	t.Cleanup(func() { maxCompareTime = old })
+	maxCompareTime = -1
+	dir := testFolder(t, map[string]string{"node_modules/.package-lock.json": `{"packages":{"node_modules/a":{"version":"1.0.0"}}}`,
+		"node_modules/a/package.json": `{"name":"a","version":"1.0.0"}`, "node_modules/@s/b/package.json": `{"name":"@s/b","version":"1.0.0"}`})
+	found := readNode(t.Context(), dir)
+	if !found.Incomplete() || len(found.Warnings) != 1 || !strings.Contains(found.Warnings[0], "reading is slow") {
+		t.Errorf("%+v", found)
+	}
 }

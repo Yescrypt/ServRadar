@@ -27,6 +27,7 @@ type projectTestHost struct {
 	config     string
 	docker     string
 	containers map[string]string // answers of Docker by id
+	unchecked  []string          // of the last read, as "container:path"
 }
 
 var projectTestID = strings.Repeat("c", 64)
@@ -112,9 +113,13 @@ func projectTestContainerProcess(pid int, id string) procTestProcess {
 
 func (h *projectTestHost) read() ([]model.Project, []string) {
 	h.t.Helper()
-	projects, warnings, err := readProjects(h.t.Context(), h.proc, h.config, h.docker)
+	projects, unchecked, warnings, err := readProjects(h.t.Context(), h.proc, h.config, h.docker)
 	if err != nil {
 		h.t.Fatal(err)
+	}
+	h.unchecked = []string{}
+	for _, place := range unchecked {
+		h.unchecked = append(h.unchecked, place.Container+":"+place.Path)
 	}
 	if projects == nil || warnings == nil {
 		h.t.Error("nil would become null in JSON")

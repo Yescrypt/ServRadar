@@ -35,7 +35,7 @@ func TestReadPHPSources(t *testing.T) {
 		files    map[string]string
 		source   string
 		want     string
-		warnings int
+		warnings int // and notes
 	}{
 		{"composer 2, dev names last", map[string]string{installed: `{"packages":[
 			{"name":"A/Main","version":"v1.2.3"},{"name":"a/test","version":"dev-main"},
@@ -51,6 +51,8 @@ func TestReadPHPSources(t *testing.T) {
 			model.SourceInstalled, "a/lock@1.0 a/one@1", 1},
 		{"installed.json hides a package and there is no lock", map[string]string{installed: `[]`, "vendor/a/lock/composer.json": "{}"},
 			model.SourceInstalled, "", 1},
+		{"the lock does not know all hidden packages", map[string]string{installed: `[]`, "vendor/a/lock/composer.json": "{}",
+			"vendor/a/other/composer.json": "{}", "composer.lock": lockOne}, model.SourceInstalled, "a/lock@1.0", 1},
 		{"lock", map[string]string{"composer.lock": `{"packages-dev":[{"name":"a/d","version":"1"}],"packages":[{"name":"a/m","version":"2"}]}`},
 			model.SourceLock, "a/d@1* a/m@2", 0},
 		{"broken installed", map[string]string{installed: `{"packages":[{"name":"a/half","version":"1"},`, "composer.lock": lockOne},
@@ -65,9 +67,12 @@ func TestReadPHPSources(t *testing.T) {
 	}
 	for _, c := range cases {
 		found := readPHP(t.Context(), testFolder(t, c.files))
-		if found == nil || found.Source != c.source || show(found) != c.want || len(found.Warnings) != c.warnings {
+		if found == nil || found.Source != c.source || show(found) != c.want || len(found.Warnings)+len(found.Notes) != c.warnings {
 			t.Errorf("%s: %+v", c.name, found)
 			continue
+		}
+		if wantNote := c.name == "installed.json hides a package"; (len(found.Notes) == 1) != wantNote || found.Incomplete() != (c.warnings > 0 && !wantNote) {
+			t.Errorf("%s: incomplete %v, warnings %q, notes %q", c.name, found.Incomplete(), found.Warnings, found.Notes)
 		}
 		if c.source != model.SourceNone && found.ManifestAt.IsZero() {
 			t.Errorf("%s: no time", c.name)

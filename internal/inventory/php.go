@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"strings"
 	"time"
@@ -25,6 +26,12 @@ func readPHP(ctx context.Context, dir *os.Root) *Found {
 	if !exists(dir, "composer.json") && !exists(dir, "composer.lock") && !exists(dir, composerInstalled) {
 		return nil
 	}
+	found := readPHPPackages(ctx, dir)
+	markIndirect(found.Packages, wantedByPHP(dir))
+	return found
+}
+
+func readPHPPackages(ctx context.Context, dir *os.Root) *Found {
 	sources := []struct {
 		file, source string
 		parse        func(context.Context, []byte, *packageSet) error
@@ -32,7 +39,7 @@ func readPHP(ctx context.Context, dir *os.Root) *Found {
 		{composerInstalled, model.SourceInstalled, parseInstalled},
 		{"composer.lock", model.SourceLock, parseComposerLock},
 	}
-	var warnings []string
+	var warnings, notes []string
 	for _, s := range sources {
 		content, changed, err := readFile(dir, s.file)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -47,10 +54,13 @@ func readPHP(ctx context.Context, dir *os.Root) *Found {
 			return set.found("php", s.source, changed, append(warnings, "php: reading was stopped, the list is incomplete")...)
 		}
 		if err == nil && s.file == composerInstalled {
-			warnings = append(warnings, addUnlisted(ctx, dir, set)...)
+			unknown, known := addUnlisted(ctx, dir, set)
+			warnings, notes = append(warnings, unknown...), append(notes, known...)
 		}
 		if err == nil || set.full {
-			return set.found("php", s.source, changed, warnings...)
+			found := set.found("php", s.source, changed, warnings...)
+			found.Notes = notes
+			return found
 		}
 		// The parser's error could quote the file, so the text is fixed.
 		warnings = append(warnings, "php: "+s.file+" could not be read")
@@ -61,28 +71,37 @@ func readPHP(ctx context.Context, dir *os.Root) *Found {
 
 // addUnlisted looks for packages in vendor that installed.json does not name.
 // An empty or old list would hide them. Their folders do not tell the version,
-// so it is taken from composer.lock.
-func addUnlisted(ctx context.Context, dir *os.Root, set *packageSet) []string {
+// so it is taken from composer.lock. When that names all of them, only a note
+// is needed.
+func addUnlisted(ctx context.Context, dir *os.Root, set *packageSet) (warnings, notes []string) {
 	if ctx.Err() != nil || set.full || !hasUnlisted(ctx, dir, set.listed) {
-		return nil
+		return nil, nil
 	}
 	const problem = "php: vendor contains packages that its installed.json does not list"
 	locked := newPackageSet(ecosystemPackagist)
 	content, _, err := readFile(dir, "composer.lock")
 	if err != nil || parseComposerLock(ctx, content, locked) != nil {
-		return []string{problem + ", their versions are unknown"}
+		return []string{problem + ", their versions are unknown"}, nil
 	}
 	for key, dev := range locked.packages {
 		if !set.listed[key.name] {
 			set.add(key.name, key.version, dev)
 		}
 	}
-	return []string{problem + ", composer.lock was used for them"}
+	set.skipped += locked.skipped
+	maps.Copy(set.listed, locked.listed)
+	if hasUnlisted(ctx, dir, set.listed) {
+		return []string{problem + ", the versions of some are unknown"}, nil
+	}
+	return nil, []string{problem + ", composer.lock was used for them"}
 }
 
 func hasUnlisted(ctx context.Context, dir *os.Root, listed map[string]bool) bool {
 	left := maxModuleEntries
-	owners, _ := listFolder(dir, "vendor", left)
+	owners, err := listFolder(dir, "vendor", left)
+	if errors.Is(err, errTooMany) {
+		return true
+	}
 	for _, owner := range owners {
 		names, err := listFolder(dir, "vendor/"+owner, left)
 		if errors.Is(err, errTooMany) {

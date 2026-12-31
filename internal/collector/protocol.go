@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+
+	"github.com/Yescrypt/servradar/internal/model"
 )
 
 // The protocol: one connection, one request, one answer, then close.
@@ -45,13 +47,14 @@ type Request struct {
 }
 
 // Response is what the collector answers. Data and Warnings are absent from
-// an error answer.
+// an error answer. Unchecked is only for the projects.
 type Response struct {
-	V        int      `json:"v"`
-	OK       bool     `json:"ok"`
-	Data     any      `json:"data,omitempty"`
-	Warnings []string `json:"warnings,omitzero"`
-	Error    string   `json:"error,omitempty"`
+	V         int               `json:"v"`
+	OK        bool              `json:"ok"`
+	Data      any               `json:"data,omitempty"`
+	Unchecked []model.Unchecked `json:"unchecked,omitempty"`
+	Warnings  []string          `json:"warnings,omitzero"`
+	Error     string            `json:"error,omitempty"`
 }
 
 var errNotAllowed = errors.New("not exactly the fields v and op, once each")

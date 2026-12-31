@@ -43,6 +43,7 @@ type Server struct {
 	Containers   []model.Container
 	ProjectsRead bool // false: the collector gave no list of projects
 	NetworkRead  bool // false: ports or containers may be missing
+	NoDocker     bool // Docker is not there, or is switched off completely
 }
 
 // Report is the result of one check of the packages.
@@ -53,6 +54,7 @@ type Report struct {
 	Notes    []Note          `json:"notes"`    // what could not be checked
 
 	projectsRead bool
+	noDocker     bool
 	unchecked    []model.Unchecked
 	seen         map[string]seenProject // by project ID
 }
@@ -90,7 +92,7 @@ func Run(ctx context.Context, data Databases, server Server, now time.Time) (*Re
 	a := &assessor{data: data, now: now, server: server, epss: map[string]feeds.Probability{},
 		targets: map[model.Package]feeds.PackageResult{}, oldest: now, skipped: map[string]int{},
 		report: &Report{At: now, Projects: len(server.Projects), Findings: []model.Finding{}, Notes: []Note{},
-			projectsRead: server.ProjectsRead, unchecked: server.Unchecked, seen: map[string]seenProject{}}}
+			projectsRead: server.ProjectsRead, noDocker: server.NoDocker, unchecked: server.Unchecked, seen: map[string]seenProject{}}}
 	if !server.ProjectsRead {
 		a.note("projects_unknown")
 		return a.report, nil
@@ -226,7 +228,7 @@ func makeFinding(project model.Project, name string, plans []*plan) model.Findin
 	f := model.Finding{
 		Fingerprint: model.Fingerprint(model.KindPackage, project.ID, name),
 		Kind:        model.KindPackage, ProjectID: project.ID, Subject: name,
-		ProjectName: project.Name, Path: project.Path, Fixes: []model.Fix{},
+		ProjectName: project.Name, Path: project.Path, OnlyRunning: project.OnlyRunning, Fixes: []model.Fix{},
 	}
 	if project.ContainerID != "" {
 		f.Container = project.Name
@@ -309,7 +311,9 @@ func (r *Report) Covers(f model.Finding) bool {
 	}
 	project, ok := r.seen[f.ProjectID]
 	if !ok {
-		return !r.mayHide(f)
+		// A project that is found by its process only, or in a container, is also
+		// gone when that was just stopped. Better a solved finding that stays open.
+		return !f.OnlyRunning && !(f.Container != "" && r.noDocker) && !r.mayHide(f)
 	}
 	checked, present := project.packages[f.Subject]
 	if present {
@@ -321,7 +325,7 @@ func (r *Report) Covers(f model.Finding) bool {
 // mayHide tells whether the project of f can be in a place that was not checked.
 func (r *Report) mayHide(f model.Finding) bool {
 	return slices.ContainsFunc(r.unchecked, func(place model.Unchecked) bool {
-		if place.Container != f.Container && !(place.Container == "*" && f.Container != "") {
+		if place.Container != f.Container && !(place.Container == model.EveryContainer && f.Container != "") {
 			return false
 		}
 		folder := strings.TrimRight(place.Path, "/")
