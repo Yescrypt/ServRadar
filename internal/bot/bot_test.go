@@ -85,6 +85,15 @@ func TestNoChannelsAndRestartInTheScan(t *testing.T) {
 	w.write(owner, code)
 	w.tap(w.telegram.last(), "English")
 	w.contains(w.telegram.last(), "The check failed", "/scan")
+	w.telegram.fail = errors.New("no network")
+	w.now = w.now.Add(scanEvery)
+	w.write(owner, "/scan")
+	before := len(w.telegram.messages)
+	w.telegram.fail = nil
+	w.now = w.now.Add(sendAgain)
+	w.locked(func() { w.deliver(t.Context()) })
+	w.count(before + 1)
+	w.contains(w.telegram.last(), "The check failed") // it is told when that is possible
 	w.server.err = nil
 
 	// The program ends while the owner waits.
@@ -137,6 +146,10 @@ func TestCode(t *testing.T) {
 		w.write(stranger, text)
 	}
 	w.count(0)
+	for range 2 * maxTries { // a typing mistake costs no try
+		w.write(stranger, "AAAA-AAA")
+		w.contains(w.telegram.last(), "This code is not right")
+	}
 	for range maxTries - 1 {
 		w.write(stranger, "AAAA-AAAA")
 		w.contains(w.telegram.last(), "Kod noto'g'ri", "This code is not right")
@@ -497,4 +510,160 @@ func TestEverythingOff(t *testing.T) {
 	}
 	w.write(owner, "/status")
 	w.contains(w.telegram.last(), "no score")
+}
+
+func TestOffset(t *testing.T) {
+	w := linked(t, "en")
+	for _, step := range []func() error{
+		func() error { return w.know(t.Context(), 7) },
+		func() error { return w.saveOffset(t.Context(), 42) },
+		func() error { return w.loadState(t.Context()) },
+		func() error { return w.know(t.Context(), 7) },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.offset() != 42 {
+		t.Error("the same bot:", w.offset())
+	}
+	w.now = w.now.Add(6 * 24 * time.Hour)
+	if w.offset() != 0 {
+		t.Error("after a quiet week:", w.offset())
+	}
+	w.now = w.now.Add(-6 * 24 * time.Hour)
+	if err := w.know(t.Context(), 8); err != nil || w.offset() != 0 {
+		t.Error("another bot:", w.offset(), err)
+	}
+}
+
+// A second conflict within 10 minutes is told, one alone is not.
+func TestOneConflict(t *testing.T) {
+	w := linked(t, "en")
+	for _, step := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 0}, {time.Hour, 0}, {time.Minute, 1}, {time.Minute, 1}, {25 * time.Hour, 1}, {time.Minute, 2}} {
+		w.now = w.now.Add(step.after)
+		w.tellConflict(t.Context())
+		w.count(step.want)
+	}
+}
+
+// Somebody else takes all updates, but sending works.
+func TestUrgentNewsDuringConflict(t *testing.T) {
+	w := linked(t, "en")
+	w.server.findings = []model.Finding{pack("next", model.Red, "kev")}
+	if _, err := w.server.Scan(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	calls := 0
+	w.telegram.updates = func(int64) ([]telegram.Update, error) {
+		if calls++; calls == 2 {
+			cancel()
+		}
+		return nil, telegram.ErrConflict
+	}
+	if err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	w.count(1)
+	w.contains(w.message(1), "next")
+}
+
+func TestDamagedDatabase(t *testing.T) {
+	w := linked(t, "uz")
+	fresh := newWorld(t)
+	fresh.Owner = w.Owner
+	load := func() {
+		t.Helper()
+		if err := fresh.loadState(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load()
+	if fresh.state.owner != 0 {
+		t.Error("the copy is only for a damaged database")
+	}
+	fresh.Store.CorruptCopy = "/x"
+	fresh.server.findings = []model.Finding{pack("next", model.Red, "kev")}
+	load()
+	fresh.locked(func() { fresh.resume(t.Context()) })
+	fresh.work.Wait()
+	fresh.count(3)
+	fresh.contains(fresh.message(1), "bazasi buzilgan")
+	fresh.contains(fresh.message(3), "next")
+}
+
+func TestAnotherOwnerInSettings(t *testing.T) {
+	w := linked(t, "en")
+	w.server.findings = []model.Finding{pack("next", model.Red, "kev")}
+	w.write(owner, "/scan")
+	w.Config.OwnerID, w.Config.Channels = stranger, nil
+	if err := w.loadState(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	before := len(w.telegram.messages)
+	w.write(owner, "/status")
+	w.count(before)
+	w.write(stranger, "/start")
+	w.pressAs(stranger, w.telegram.last(), w.data(w.telegram.last(), "English"))
+	last := w.telegram.last()
+	w.contains(last, "next") // the new owner hears everything that is open
+	if last.chat != stranger {
+		t.Error(last)
+	}
+}
+
+func TestSolvedButMaybeNotRestarted(t *testing.T) {
+	w := linked(t, "en")
+	f := pack("next", model.Red, "kev")
+	w.server.findings = []model.Finding{f}
+	w.write(owner, "/scan")
+	card := w.telegram.last()
+	if err := w.Store.SyncFindings(t.Context(), w.now, nil, func(model.Finding) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	w.locked(func() {
+		w.rechecked(t.Context(), card.id, f, &scan.Checked{Outcome: scan.Solved, MayRunOld: true}, nil)
+	})
+	w.locked(func() { w.deliver(t.Context()) })
+	w.contains(w.message(card.id), "restart it now")
+	if strings.Contains(w.message(card.id).text, "next") {
+		t.Error("details are left")
+	}
+}
+
+// Invented projects must not push a real red finding out of sight.
+func TestEveryRedIsNamed(t *testing.T) {
+	w := linked(t, "en")
+	const all = redsMost + 20
+	for i := range all {
+		w.server.findings = append(w.server.findings, pack(fmt.Sprintf("pkg%03d", i), model.Red, "high"))
+	}
+	w.write(owner, "/scan")
+	for range 10 {
+		w.locked(func() { w.deliver(t.Context()) })
+	}
+	text := ""
+	for _, message := range w.telegram.messages {
+		text += message.text
+	}
+	for i := range all {
+		if !strings.Contains(text, fmt.Sprintf("pkg%03d", i)) {
+			t.Errorf("pkg%03d was never named", i)
+		}
+	}
+	before := len(w.telegram.messages)
+	w.locked(func() { w.deliver(t.Context()) })
+	w.count(before)
+
+	f := pack("many", model.Red, "kev")
+	for i := range 5000 {
+		f.Fixes = append(f.Fixes, model.Fix{Current: fmt.Sprint(i), Target: "9"})
+	}
+	if parts := telegram.Split(w.card(f, "")); len(parts) != 1 {
+		t.Error("one finding fills", len(parts), "messages")
+	}
 }

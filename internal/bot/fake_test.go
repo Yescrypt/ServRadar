@@ -196,6 +196,7 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(func() { saved.Close() })
 	w := &world{t: t, telegram: &fakeTelegram{t: t}, server: &fakeServer{}, now: time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)}
 	w.Bot = &Bot{Telegram: w.telegram, Server: w.server, Store: saved, Texts: texts, Claim: filepath.Join(t.TempDir(), "claim"),
+		Owner:  filepath.Join(t.TempDir(), "owner.json"),
 		Config: config.Config{ServerName: "server-1", Channels: []config.Channel{{Name: "News", URL: "https://t.me/x"}}},
 		Now:    func() time.Time { return w.now },
 		Wait:   func(context.Context, time.Duration) error { return nil }, strange: map[int64]time.Time{}}

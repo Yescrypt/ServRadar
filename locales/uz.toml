@@ -240,7 +240,7 @@ yarn = "Yarn 2 yoki undan yangisida \"yarn upgrade\" o'rniga \"yarn up\" deb yoz
 pip = "Yangi versiyani requirements.txt ga ham yozing, aks holda keyingi deploy eskisini qaytaradi. Virtual muhitingiz venv papkasida bo'lmasa, buyruqning o'sha qismini o'zgartiring."
 poetry_range = "Poetry pyproject.toml ruxsat bergan eng yangi versiyani o'rnatadi. U tavsiya qilinganidan past bo'lsa, o'sha faylda versiyani ko'taring va buyruqlarni qayta bajaring."
 uv_range = "uv bu versiyaga ruxsat yo'q desa, pyproject.toml da versiyani ko'taring va buyruqlarni qayta bajaring."
-owner = "Yangilash papka egasi nomidan bajariladi, chunki paketlar o'z kodini ishga tushirishi mumkin. Papka root'niki bo'lsa, avval loyihani oddiy userga o'tkazing."
+owner = "Yangilash papka egasi nomidan bajariladi, chunki paketlar o'z kodini ishga tushirishi mumkin. Papka root'niki bo'lsa, buyruq hech narsa qilmay to'xtaydi: avval loyihani oddiy userga o'tkazing."
 restart = "Keyin build va testlarni bajaring, so'ng servisni restart qiling. \"command not found\" chiqsa, papka egasi bo'lib kiring va buyruqni sudo qismisiz bajaring."
 
 [setup]
@@ -329,6 +329,7 @@ attacks = "Hujumlar:"
 attacks_now = "hozir ishlatilyapti"
 attacks_soon = "yaqin 30 kunda ehtimoli yuqori"
 attacks_unknown = "hozircha ma'lum emas"
+details = "Batafsil:"
 solution = "Yechim:"
 break_risk = "Buzilish ehtimoli:"
 break_low = "past, lekin avval testda sinang"
@@ -372,4 +373,5 @@ restart = "🔄 Yangi versiya o'rnatilgan, lekin servis hali eski kodda ishlayap
 still_version = "❗ Hali hal bo'lmadi. Hozir o'rnatilgan versiya: {current}."
 still = "❗ Hali hal bo'lmadi, muammo joyida turibdi."
 solved = "✅ Hal qilindi"
+solved_restart = "✅ Yangi versiya o'rnatilgan. Dastur restart qilingani ko'rinmadi: qilmagan bo'lsangiz, hozir restart qiling."
 moved = "⬇️ Bu haqda pastda yangiroq xabar bor."

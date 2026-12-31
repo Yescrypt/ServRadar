@@ -16,6 +16,7 @@ import (
 
 const (
 	maxTries    = 5
+	codeLength  = 8
 	maxStranger = 1000 // IDs to remember, so that nobody can fill the memory
 )
 
@@ -68,8 +69,13 @@ func (b *Bot) claim(ctx context.Context, id int64, text string) {
 		b.tell(ctx, id, "bot.send_code")
 		return
 	}
-	if !likeCode(text) {
-		return // it must not cost a try
+	switch letters(text) {
+	case codeLength:
+	case codeLength - 2, codeLength - 1, codeLength + 1, codeLength + 2:
+		b.tell(ctx, id, "bot.wrong_code") // a typing mistake must not cost a try
+		return
+	default:
+		return
 	}
 	right, lang, answer := b.checkCode(ctx, text)
 	if !right {
@@ -95,17 +101,17 @@ func (b *Bot) tell(ctx context.Context, id int64, key string) {
 	}
 }
 
-// likeCode lets small typing mistakes through, they get an answer.
-func likeCode(text string) bool {
+// letters counts letters and digits, or returns 0 for what cannot be a code.
+func letters(text string) int {
 	n := 0
 	for _, r := range text {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			n++
 		} else if !unicode.IsSpace(r) && !unicode.Is(unicode.Pd, r) {
-			return false
+			return 0
 		}
 	}
-	return n >= 6 && n <= 10
+	return n
 }
 
 // checkCode counts the try before it compares, so that a crash gives no free one.

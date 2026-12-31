@@ -33,17 +33,16 @@ func For(f model.Finding) Commands {
 	return Commands{Lines: block(f.Path, t.files, update(f.Subject, f.Target)), Notes: notes(f, note)}
 }
 
-// notes keeps the two most important ones and the last step: nobody reads more.
+// notes explains the commands. Why they stop in a folder of root is always told.
 func notes(f model.Finding, ofManager string) []string {
 	found := wait(f)
 	if ofManager != "" {
 		found = append(found, ofManager)
 	}
-	found = append(found, "commands.owner")
-	if slices.Contains(f.Reasons, assess.ReasonLockOnly) {
+	if len(found) == 0 && slices.Contains(f.Reasons, assess.ReasonLockOnly) {
 		found = append(found, "commands.lock_only")
 	}
-	return append(found[:min(2, len(found))], "commands.restart")
+	return append(found, "commands.owner", "commands.restart")
 }
 
 // refuse returns why no command can be given, nil when one can.

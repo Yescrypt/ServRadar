@@ -18,7 +18,8 @@ import (
 
 const (
 	pageSize    = 10 // findings in one list
-	separateMax = 3  // findings that get an own message at once
+	redsMost    = 50
+	separateMax = 3 // findings that get an own message at once
 	notesMost   = 8
 	sendAgain   = 10 * time.Minute
 )
@@ -53,12 +54,10 @@ func (b *Bot) scanned(ctx context.Context, result *scan.Result, err error) {
 	}
 	if err != nil {
 		slog.Error("the scan failed", "error", err)
-		b.state.due = "" // the owner is told and can ask again
-		b.finishFirst(ctx)
-		_ = b.send(ctx, b.t("bot.scan_failed", nil), nil)
-		return
+		b.state.due = dueFailed
+	} else {
+		b.state.due = dueReport
 	}
-	b.state.due = dueReport
 	if err := b.saveState(ctx); err != nil {
 		slog.Error("save the state", "error", err)
 	}
@@ -87,7 +86,7 @@ func (b *Bot) finishFirst(ctx context.Context) {
 // deliver sends everything that the owner does not know yet. It runs after
 // every answer of Telegram, so what failed is tried again.
 func (b *Bot) deliver(ctx context.Context) {
-	if b.state.owner == 0 || b.Now().Before(b.nextTry) || b.state.step != stepDone && b.state.due != dueReport {
+	if b.state.owner == 0 || b.Now().Before(b.nextTry) || b.state.step != stepDone && b.state.due != dueReport && b.state.due != dueFailed {
 		return
 	}
 	if err := errors.Join(b.cleanSolved(ctx), b.deliverNews(ctx)); err != nil && ctx.Err() == nil {
@@ -97,8 +96,15 @@ func (b *Bot) deliver(ctx context.Context) {
 }
 
 func (b *Bot) deliverNews(ctx context.Context) error {
-	if b.state.due == dueReport {
-		text, rows, err := b.report(ctx)
+	switch b.state.due {
+	case dueFailed:
+		if err := b.send(ctx, b.t("bot.scan_failed", nil), nil); err != nil {
+			return err
+		}
+		b.state.due = "" // the owner can ask again
+		b.finishFirst(ctx)
+	case dueReport:
+		text, shown, rows, err := b.report(ctx)
 		if err != nil {
 			return err
 		}
@@ -111,7 +117,7 @@ func (b *Bot) deliverNews(ctx context.Context) error {
 		}
 		b.state.due = ""
 		b.finishFirst(ctx)
-		return b.tellPending(ctx, most, true)
+		return b.tellPending(ctx, most, shown)
 	}
 	if b.busy {
 		return nil // the scan tells what it finds itself
@@ -119,12 +125,13 @@ func (b *Bot) deliverNews(ctx context.Context) error {
 	if err := b.Store.WakeSnoozed(ctx, b.Now()); err != nil {
 		return err
 	}
-	return b.tellPending(ctx, separateMax, false)
+	return b.tellPending(ctx, separateMax, nil)
 }
 
 // tellPending sends the most urgent findings as own messages. The others are in
-// the report, or in a list of their own.
-func (b *Bot) tellPending(ctx context.Context, most int, reported bool) error {
+// the report, which has shown some by name, or in a list of their own.
+func (b *Bot) tellPending(ctx context.Context, most int, shown []store.StoredFinding) error {
+	reported := shown != nil
 	pending, err := b.Store.PendingFindings(ctx)
 	if err != nil || len(pending) == 0 {
 		return err
@@ -136,12 +143,17 @@ func (b *Bot) tellPending(ctx context.Context, most int, reported bool) error {
 	rest := pending[separate:]
 	if !reported && len(rest) > 0 {
 		text := b.t("bot.news", map[string]string{"server": b.Config.ServerName, "count": number(len(rest))}) + "\n\n" + b.jobs(rest, 0)
+		shown = rest[:shownOf(rest)]
 		rows := b.buttons(ctx, "", []choice{{b.t("bot.show_all", nil), "list 0"}})
 		if err := b.send(ctx, text, rows); err != nil {
 			return err
 		}
 	}
 	for _, f := range rest {
+		// A red one that was only counted is told next time.
+		if f.Severity == model.Red && !slices.ContainsFunc(shown, func(s store.StoredFinding) bool { return s.Fingerprint == f.Fingerprint }) {
+			continue
+		}
 		if err := b.told(ctx, f); err != nil {
 			return err
 		}
@@ -155,6 +167,16 @@ func (b *Bot) tellPending(ctx context.Context, most int, reported bool) error {
 		}
 	}
 	return nil
+}
+
+// shownOf is how many of a sorted list are shown by name: a page, but no red
+// one may hide behind "and more".
+func shownOf(list []store.StoredFinding) int {
+	reds := 0
+	for reds < len(list) && list[reds].Severity == model.Red {
+		reds++
+	}
+	return min(len(list), max(pageSize, min(reds, redsMost)))
 }
 
 func (b *Bot) told(ctx context.Context, f store.StoredFinding) error {
@@ -205,7 +227,7 @@ func (b *Bot) status(ctx context.Context) {
 		_ = b.send(ctx, b.t(key, nil), nil)
 		return
 	}
-	text, rows, reportErr := b.report(ctx)
+	text, _, rows, reportErr := b.report(ctx)
 	if err := errors.Join(err, reportErr); err != nil {
 		slog.Error("make the report", "error", err)
 		_ = b.send(ctx, b.t("bot.error", nil), nil)
@@ -220,19 +242,20 @@ func (b *Bot) open(ctx context.Context) ([]store.StoredFinding, error) {
 	return slices.DeleteFunc(all, func(f store.StoredFinding) bool { return f.Status == "ignored" }), err
 }
 
-// report is the text about the whole server. It counts jobs, not vulnerabilities.
-func (b *Bot) report(ctx context.Context) (string, [][]telegram.Button, error) {
+// report is the text about the whole server and the findings that it names. It
+// counts jobs, not vulnerabilities.
+func (b *Bot) report(ctx context.Context) (text string, shown []store.StoredFinding, rows [][]telegram.Button, err error) {
 	saved, err := b.Store.Setting(ctx, "summary")
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	last := summary{}
 	if err := json.Unmarshal([]byte(saved), &last); err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	list, err := b.open(ctx)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	count := map[model.Severity]int{}
 	for _, f := range list {
@@ -250,7 +273,7 @@ func (b *Bot) report(ctx context.Context) (string, [][]telegram.Button, error) {
 		verdict = "bot.report_no_jobs"
 	}
 	parts := []string{b.t(title, params), b.t(verdict, params)}
-	shown := jobs[:min(len(jobs), pageSize)]
+	shown = jobs[:shownOf(jobs)]
 	if len(shown) > 0 {
 		parts = append(parts, b.jobs(shown, 0))
 	}
@@ -264,7 +287,7 @@ func (b *Bot) report(ctx context.Context) (string, [][]telegram.Button, error) {
 		parts = append(parts, unknown)
 	}
 	parts = append(parts, b.t("bot.report_time", map[string]string{"time": b.clock(last.At)}))
-	return strings.Join(parts, "\n\n"), b.listButtons(ctx, shown, 0, len(list)), nil
+	return strings.Join(parts, "\n\n"), shown, b.listButtons(ctx, shown, 0, len(list)), nil
 }
 
 func icon(list []store.StoredFinding) string {
@@ -289,7 +312,7 @@ func (b *Bot) clock(at time.Time) string {
 func (b *Bot) jobs(list []store.StoredFinding, offset int) string {
 	lines := []string{}
 	for i, f := range list {
-		if i == pageSize {
+		if i == shownOf(list) {
 			lines = append(lines, b.t("bot.more", map[string]string{"count": number(len(list) - i)}))
 			break
 		}

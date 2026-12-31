@@ -25,6 +25,9 @@ type Checked struct {
 	Outcome Outcome
 	Finding model.Finding
 	Notes   []assess.Note
+	// MayRunOld is set with Solved when it is not known since when the program
+	// runs: it may still be the old code.
+	MayRunOld bool
 }
 
 // Recheck looks again at one finding and saves only what it learns about it.
@@ -48,7 +51,15 @@ func Recheck(ctx context.Context, in Input, f model.Finding) (*Checked, error) {
 		}
 		return &Checked{Outcome: Unknown, Finding: f, Notes: withoutOff(seen.result.Notes)}, nil
 	}
-	return &Checked{Outcome: Solved, Finding: f}, in.Saved.SyncFindings(ctx, in.Now, nil, same)
+	return &Checked{Outcome: Solved, Finding: f, MayRunOld: mayRunOldCode(seen.server, f)}, in.Saved.SyncFindings(ctx, in.Now, nil, same)
+}
+
+// mayRunOldCode is for what runsOldCode cannot tell. PHP reads its files again
+// for every visitor, so it is left out.
+func mayRunOldCode(server assess.Server, f model.Finding) bool {
+	return slices.ContainsFunc(server.Projects, func(p model.Project) bool {
+		return p.ID == f.ProjectID && p.Stack != "php" && (p.Running == "unknown" || p.Running == "yes" && p.StartedAt.IsZero())
+	})
 }
 
 // checkOf switches on only what can find this kind.

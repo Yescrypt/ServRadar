@@ -93,6 +93,7 @@ func (c *Client) Updates(ctx context.Context, offset int64) ([]Update, error) {
 	params := map[string]any{
 		"offset":          offset,
 		"timeout":         pollSeconds,
+		"limit":           10, // many huge messages at once would pass maxAnswer again and again
 		"allowed_updates": []string{"message", "callback_query"},
 	}
 	var raw []json.RawMessage

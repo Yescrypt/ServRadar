@@ -96,11 +96,16 @@ func composerUpdate(name, version string) []string {
 // could be exchanged for a link in between.
 const asOwner = `sudo -u "$(stat -c %U .)" -H `
 
+// notRoot stops in a folder of root. Somebody could have exchanged the project
+// for a link to a place such as /tmp after the scan: that folder belongs to
+// root, but everybody can put a package.json with a script of his own there.
+const notRoot = `[ "$(stat -c %u .)" -ne 0 ]`
+
 // block joins all steps with "&&": the first error stops the rest, and the
 // shell reads all lines before it runs the first, so no program can swallow
 // the lines after it.
 func block(folder string, files, update []string) []string {
-	lines := []string{"cd -- " + quote(folder)}
+	lines := []string{"cd -- " + quote(folder), notRoot}
 	for _, file := range files {
 		lines = append(lines, asOwner+"cp "+file+" "+file+".old")
 	}

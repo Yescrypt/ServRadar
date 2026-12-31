@@ -76,3 +76,10 @@ func (s *Store) WakeSnoozed(ctx context.Context, now time.Time) error {
 	}
 	return tx.Commit()
 }
+
+// ForgetTold is for a new owner, who has seen nothing yet. The messages of the
+// old one cannot be changed any more.
+func (s *Store) ForgetTold(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE findings SET notified_severity = NULL, message_id = NULL")
+	return err
+}

@@ -13,6 +13,7 @@ import (
 
 const (
 	namesMost   = 8
+	fixesMost   = 8   // a made-up lock file can have thousands of versions
 	summaryMost = 300 // characters of a text from the vulnerability database
 )
 
@@ -101,7 +102,11 @@ func (b *Bot) packageText(f model.Finding) []string {
 		facts = append(facts, b.fact("bot.attacks", b.t("bot.attacks_unknown", nil)))
 	}
 	solution := []string{}
-	for _, fix := range f.Fixes {
+	for i, fix := range f.Fixes {
+		if i == fixesMost {
+			solution = append(solution, b.t("bot.more", map[string]string{"count": number(len(f.Fixes) - i)}))
+			break
+		}
 		params := map[string]string{"subject": f.Subject, "current": fix.Current, "target": fix.Target,
 			"date": fix.WaitUntil.Format("2006-01-02")}
 		if fix.Target != "" {
@@ -147,27 +152,35 @@ func (b *Bot) impact(f model.Finding) string {
 
 func (b *Bot) serverText(f model.Finding) []string {
 	params := b.params(f)
-	solution := []string{}
+	details, advice := []string{}, []string{}
 	for _, reason := range f.Reasons {
-		solution = append(solution, b.line("scan.reason_"+reason, params))
+		details = append(details, b.line("scan.reason_"+reason, params))
 	}
 	if len(f.Names) > 0 {
-		solution = append(solution, b.line("scan.names", params))
+		details = append(details, b.line("scan.names", params))
 	}
 	switch f.Kind {
 	case checks.KindEOL:
 		if f.Target != "" {
-			solution = append(solution, b.line("scan.advice_eol", params))
+			advice = append(advice, b.line("scan.advice_eol", params))
 		}
 	case checks.KindPort:
-		solution = append(solution, b.line("scan.advice_port", params))
+		advice = append(advice, b.line("scan.advice_port", params))
 	case checks.KindSecretFile:
-		solution = append(solution, b.line("scan.advice_secret_file", params), b.t("bot.which_site", nil))
+		advice = append(advice, b.line("scan.advice_secret_file", params), b.t("bot.which_site", nil))
 	case checks.KindSSH:
-		solution = append(solution, b.line("scan.advice_ssh_"+f.Subject, params))
+		advice = append(advice, b.line("scan.advice_ssh_"+f.Subject, params))
+	default: // the reasons of the others tell what to do
+		details, advice = nil, details
 	}
-	return []string{b.fact("bot.may_happen", b.t("bot.may_"+f.Kind, nil)),
-		b.fact("bot.solution", strings.Join(solution, "\n")), b.fact("bot.break_risk", b.t("bot.break_"+f.Kind, nil))}
+	parts := []string{b.fact("bot.may_happen", b.t("bot.may_"+f.Kind, nil))}
+	if len(details) > 0 {
+		parts = append(parts, b.fact("bot.details", strings.Join(details, "\n")))
+	}
+	if len(advice) > 0 {
+		parts = append(parts, b.fact("bot.solution", strings.Join(advice, "\n")))
+	}
+	return append(parts, b.fact("bot.break_risk", b.t("bot.break_"+f.Kind, nil)))
 }
 
 func (b *Bot) fact(key, text string) string {

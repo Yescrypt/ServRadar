@@ -23,6 +23,8 @@ import (
 const (
 	// DefaultClaim is the file with the code that "servradar setup" shows.
 	DefaultClaim = "/etc/servradar/claim"
+	// DefaultOwner lies beside the database.
+	DefaultOwner = "/var/lib/servradar/owner.json"
 
 	retryPause    = 10 * time.Second // doubled after every failure
 	longestPause  = 5 * time.Minute
@@ -57,6 +59,7 @@ type Bot struct {
 	Texts    *i18n.Translator
 	Config   config.Config
 	Claim    string // path of the file with the hash of the code
+	Owner    string // path of a copy of the owner, for when the database is damaged
 	Now      func() time.Time
 	Wait     func(ctx context.Context, pause time.Duration) error
 
@@ -83,11 +86,12 @@ func (b *Bot) Run(ctx context.Context) error {
 	}
 	b.locked(func() { b.resume(ctx) })
 	for ctx.Err() == nil {
-		updates, err := b.Telegram.Updates(ctx, b.state.offset)
+		updates, err := b.Telegram.Updates(ctx, b.offset())
 		if err != nil {
 			if !b.survive(ctx, err) {
 				return nil
 			}
+			b.locked(func() { b.deliver(ctx) }) // sending may work all the same
 			continue
 		}
 		b.failures = 0
@@ -116,7 +120,7 @@ func (b *Bot) connect(ctx context.Context) bool {
 	for {
 		me, err := b.Telegram.Me(ctx)
 		if err == nil {
-			err = b.Telegram.DeleteWebhook(ctx)
+			err = errors.Join(b.know(ctx, me.ID), b.Telegram.DeleteWebhook(ctx))
 		}
 		if err == nil {
 			slog.Info("the bot is connected", "bot", model.CleanName(me.Username))

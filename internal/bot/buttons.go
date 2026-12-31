@@ -163,6 +163,10 @@ func (b *Bot) rechecked(ctx context.Context, message int64, f model.Finding, che
 	case err != nil:
 		slog.Error("the check of one finding failed", "error", err)
 		err = b.showCard(ctx, message, f, b.t("bot.check_failed", nil))
+	case checked.Outcome == scan.Solved && checked.MayRunOld:
+		if err = b.replace(ctx, message, b.t("bot.solved_restart", nil)); err == nil {
+			err = b.Store.SetMessage(ctx, f.Fingerprint, 0)
+		}
 	case checked.Outcome == scan.Solved:
 		err = b.cleanSolved(ctx)
 	case checked.Outcome == scan.Restart:

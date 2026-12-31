@@ -211,10 +211,12 @@ func (c *Client) read(status int, data []byte, readErr error, result any) error 
 	if code == 0 {
 		code = status
 	}
-	switch code {
-	case http.StatusUnauthorized, http.StatusNotFound:
+	switch {
+	// ErrToken stops the bot for good, so only the Bot API itself may say it and
+	// not the error page of a broken server in front of it.
+	case parseErr == nil && (answer.Code == http.StatusUnauthorized || answer.Code == http.StatusNotFound):
 		return ErrToken
-	case http.StatusConflict:
+	case code == http.StatusConflict:
 		return ErrConflict
 	}
 	seconds := min(max(answer.Parameters.RetryAfter, 0), day)

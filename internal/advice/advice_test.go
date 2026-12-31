@@ -133,7 +133,7 @@ func TestLines(t *testing.T) {
 			f.Reasons = []string{assess.ReasonIndirect}
 		}
 		got := For(f)
-		want := strings.Join(append([]string{"cd -- '/srv/shop api'"}, test.want...), " &&\n")
+		want := strings.Join(append([]string{"cd -- '/srv/shop api'", `[ "$(stat -c %u .)" -ne 0 ]`}, test.want...), " &&\n")
 		if text := strings.Join(got.Lines, "\n"); text != want {
 			t.Errorf("%s indirect=%v: got\n%s\nwant\n%s", test.manager, test.indirect, text, want)
 		}
@@ -178,11 +178,11 @@ func TestNoCommand(t *testing.T) {
 func TestNotesBesideCommand(t *testing.T) {
 	f := finding("npm", "next")
 	f.Reasons = []string{assess.ReasonLockOnly}
-	if got := For(f); len(got.Lines) == 0 || !slices.Equal(got.Notes, []string{"commands.owner", "commands.lock_only", "commands.restart"}) {
+	if got := For(f); len(got.Lines) == 0 || !slices.Equal(got.Notes, []string{"commands.lock_only", "commands.owner", "commands.restart"}) {
 		t.Errorf("%+v", got)
 	}
 	f.Manager, f.Fixes[0].WaitUntil = "uv", time.Now()
-	if got := For(f); len(got.Lines) == 0 || !slices.Equal(got.Notes, []string{"commands.wait", "commands.uv_range", "commands.restart"}) {
+	if got := For(f); len(got.Lines) == 0 || !slices.Equal(got.Notes, []string{"commands.wait", "commands.uv_range", "commands.owner", "commands.restart"}) {
 		t.Errorf("%+v", got)
 	}
 }

@@ -288,6 +288,9 @@ func TestStopsAtFirstError(t *testing.T) {
 		"no folder": func(t *testing.T, s sandbox) { os.RemoveAll(s.project) },
 		"no copy":   func(t *testing.T, s sandbox) { os.Remove(filepath.Join(s.project, "package.json")) },
 		"no sudo":   func(t *testing.T, s sandbox) { s.write(t, filepath.Join(s.bin, "sudo"), "#!/bin/sh\nexit 1\n") },
+		"folder of root": func(t *testing.T, s sandbox) {
+			s.write(t, filepath.Join(s.bin, "stat"), "#!/bin/sh\ncase $2 in %u) echo 0;; *) id -un;; esac\n")
+		},
 		"npm fails": func(t *testing.T, s sandbox) { s.write(t, filepath.Join(s.bin, "npm"), "#!/bin/sh\nexit 1\n") },
 	}
 	for name, breakIt := range breaks {

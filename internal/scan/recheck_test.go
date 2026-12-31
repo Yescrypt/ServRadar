@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yescrypt/servradar/internal/assess"
 	"github.com/Yescrypt/servradar/internal/config"
 	"github.com/Yescrypt/servradar/internal/feeds"
 	"github.com/Yescrypt/servradar/internal/model"
@@ -118,6 +119,25 @@ func TestRecheckOfAPort(t *testing.T) {
 	for address, want := range map[string]Outcome{"0.0.0.0": Still, "127.0.0.1": Solved} {
 		if got, err := Recheck(t.Context(), input(address), first.Findings[0]); err != nil || got.Outcome != want {
 			t.Errorf("%s: %+v, %v", address, got, err)
+		}
+	}
+}
+
+func TestMayRunOldCode(t *testing.T) {
+	f := model.Finding{ProjectID: "p"}
+	for _, test := range []struct {
+		project model.Project
+		want    bool
+	}{
+		{model.Project{ID: "p", Stack: "node", Running: "unknown"}, true},
+		{model.Project{ID: "p", Stack: "node", Running: "yes"}, true},
+		{model.Project{ID: "p", Stack: "node", Running: "yes", StartedAt: time.Now()}, false},
+		{model.Project{ID: "p", Stack: "node", Running: "no"}, false},
+		{model.Project{ID: "p", Stack: "php", Running: "unknown"}, false},
+		{model.Project{ID: "q", Stack: "node", Running: "unknown"}, false},
+	} {
+		if got := mayRunOldCode(assess.Server{Projects: []model.Project{test.project}}, f); got != test.want {
+			t.Errorf("%+v: %v", test.project, got)
 		}
 	}
 }

@@ -106,6 +106,22 @@ the services that need a restart come from the collector.
   files, folders, names and size.
 - A check that fails is told as "could not be checked" and solves no older finding.
 
+## The talk in Telegram
+
+- The bot answers one person in a private chat. Everybody else gets no answer, not even an error.
+- The owner is linked with a code that only root can see on the server. It works for 10 minutes,
+  once, and 5 wrong tries cancel it. Later the owner can only be changed with `owner_id` in
+  `config.toml`.
+- Nothing that comes from Telegram is run or used as a name. A button holds only a random ID.
+- Telegram gets the alias of the server, names of projects, containers and programs, folders of
+  projects inside commands, package names and versions, and port numbers. It never gets the
+  server's address, the domain of a site with an open secret file, passwords or file contents.
+  If a project folder is named like a domain, that name is sent.
+- The commands to copy are built from checked names in quotes. With an unusual name there is no
+  command. They run the package manager as the owner of the folder and stop in a folder of root.
+- `sudo servradar setup` writes only to `/etc/servradar`, never to the folder of the bot. The
+  token is typed without echo, belongs to root, and reaches the bot through systemd.
+
 ## If the bot is broken into
 
 The attacker **gets**: the bot token, the database, the answers to the five requests

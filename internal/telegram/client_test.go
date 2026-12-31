@@ -162,6 +162,14 @@ func TestRefusals(t *testing.T) {
 			t.Error(file, err)
 		}
 	}
+	// The error page of a proxy or a broken server says nothing about the token.
+	for _, page := range []string{"<html>404</html>", "", `{"message":"no route"}`} {
+		c, _ := newTest(t, reply(404, page))
+		var refusal *Error
+		if _, err := c.Me(context.Background()); errors.Is(err, ErrToken) || !errors.As(err, &refusal) || refusal.Code != 404 {
+			t.Errorf("%q: %v", page, err)
+		}
+	}
 	c, pauses := newTest(t, reply(409, `{"ok":false,"error_code":409,"description":"Conflict"}`))
 	if _, err := c.Updates(context.Background(), 0); !errors.Is(err, ErrConflict) || len(*pauses) != 0 {
 		t.Error(err)
@@ -263,7 +271,7 @@ func TestRequests(t *testing.T) {
 	if _, err := c.Updates(ctx, 12); err != nil {
 		t.Error(err)
 	}
-	check("getUpdates", `{"allowed_updates":["message","callback_query"],"offset":12,"timeout":50}`)
+	check("getUpdates", `{"allowed_updates":["message","callback_query"],"limit":10,"offset":12,"timeout":50}`)
 }
 
 func TestEditNotModified(t *testing.T) {
