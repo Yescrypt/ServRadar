@@ -204,12 +204,69 @@ func TestPermissionErrorDoesNotMoveFile(t *testing.T) {
 	if !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("error = %v, want permission error", err)
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
+	checkNotMoved(t, path)
+}
+
+func checkNotMoved(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); err != nil {
+		t.Error(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "s.db" {
-		t.Errorf("directory changed: %v", entries)
+	if copies, _ := filepath.Glob(path + ".corrupt-*"); len(copies) > 0 {
+		t.Errorf("the file was moved: %v", copies)
+	}
+}
+
+func TestDatabaseInUseIsNotMoved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	first := mustOpen(t, path)
+	// Empty the WAL, or its healthy pages would hide the damage.
+	mustExec(t, first, "PRAGMA wal_checkpoint(TRUNCATE)")
+	garbage := bytes.Repeat([]byte("not a database "), 1000)
+	mustWrite(t, path, garbage)
+
+	if s, err := Open(context.Background(), path); err == nil {
+		s.Close()
+		t.Fatal("want an error while another store is open")
+	}
+	checkNotMoved(t, path)
+
+	first.Close()
+	mustWrite(t, path, garbage)
+	if s := mustOpen(t, path); s.CorruptCopy == "" {
+		t.Error("not recovered after the other store was closed")
+	}
+}
+
+func TestForeignFolderIsRefused(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("/ belongs to root")
+	}
+	if err := checkOwner("/"); err == nil {
+		t.Error("a folder of another user was accepted")
+	}
+}
+
+func TestCheckResult(t *testing.T) {
+	cases := []struct {
+		result  string
+		damaged bool
+	}{
+		{"Tree 2 page 2: btreeInitPage() returns error code 11", true},
+		{"Tree 2 page 3: unable to get the page. error code=11", true},
+		{"Tree 2 page 3: unable to get the page. error code=10", false},
+		{"Tree 2 page 3: unable to get the page. error code=266", false}, // SQLITE_IOERR_READ
+		{"Freelist: failed to get page 7", false},
+		{"page 3: unable to get the page. error code=11\npage 4: unable to get the page. error code=10", false},
+	}
+	for _, c := range cases {
+		err := checkResult(c.result)
+		if err == nil || isDamaged(err) != c.damaged {
+			t.Errorf("%q: error %v, want damaged = %v", c.result, err, c.damaged)
+		}
+	}
+	if err := checkResult("ok"); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -255,6 +312,7 @@ func TestBadValuesAreRejected(t *testing.T) {
 	cases := []struct{ name, severity, status string }{
 		{"bad status", "red", "done"},
 		{"bad severity", "blue", "open"},
+		{"snoozed without an end", "red", "snoozed"},
 	}
 	for _, c := range cases {
 		_, err := s.db.Exec(`INSERT INTO findings (fingerprint, kind, severity, project_id, subject,

@@ -18,7 +18,9 @@ CREATE TABLE findings (
     last_seen         INTEGER NOT NULL,
     snoozed_until     INTEGER,
     notified_severity TEXT CHECK (notified_severity IN ('red', 'yellow', 'grey')),
-    message_id        INTEGER
+    message_id        INTEGER,
+    -- Without an end time a snoozed red finding would stay silent forever.
+    CHECK (status <> 'snoozed' OR snoozed_until IS NOT NULL)
 ) STRICT;
 
 -- No foreign key to findings: an old button must survive its finding.
