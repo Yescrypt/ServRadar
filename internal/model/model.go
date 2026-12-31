@@ -1,0 +1,86 @@
+// Package model holds the types that several packages share.
+// The collector fills them, the client decodes them on the bot side, so the
+// JSON names here are the protocol between the two processes.
+package model
+
+import (
+	"strings"
+	"time"
+	"unicode"
+)
+
+// Port is one listening socket on the host.
+type Port struct {
+	Proto   string `json:"proto"` // "tcp", "tcp6", "udp", "udp6"
+	Address string `json:"address"`
+	Port    int    `json:"port"`
+	Process string `json:"process"` // empty when the owner was not found
+	PID     int    `json:"pid"`     // 0 when the owner was not found
+	User    string `json:"user"`
+	Unit    string `json:"unit"` // systemd unit, may be empty
+}
+
+// SSHConfig is the configuration that sshd really uses.
+type SSHConfig struct {
+	Installed bool `json:"installed"`
+	// Known is false when sshd could not tell its settings. The other
+	// fields then mean nothing and must be shown as "unknown", not as safe.
+	Known bool  `json:"known"`
+	Ports []int `json:"ports"`
+	// Values as sshd prints them, e.g. "yes", "no", "prohibit-password".
+	PasswordAuthentication       string `json:"password_authentication"`
+	KbdInteractiveAuthentication string `json:"kbd_interactive_authentication"`
+	PermitRootLogin              string `json:"permit_root_login"`
+	PermitEmptyPasswords         string `json:"permit_empty_passwords"`
+	PubkeyAuthentication         string `json:"pubkey_authentication"`
+	// HasMatch: a Match block may change these values for some users.
+	HasMatch bool `json:"has_match"`
+}
+
+// Container is one Docker container.
+type Container struct {
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	Image      string            `json:"image"`
+	State      string            `json:"state"` // "running", "exited", ...
+	PID        int               `json:"pid"`   // main process on the host, 0 when stopped
+	StartedAt  time.Time         `json:"started_at"`
+	WorkingDir string            `json:"working_dir"`
+	Ports      []PublishedPort   `json:"ports"`
+	Privileged bool              `json:"privileged"`
+	DockerSock bool              `json:"docker_sock"` // docker.sock is mounted inside: equal to root
+	Versions   map[string]string `json:"versions"`    // only the allowed names, e.g. NODE_VERSION
+}
+
+// PublishedPort is a container port opened on the host.
+type PublishedPort struct {
+	Proto         string `json:"proto"`
+	HostAddress   string `json:"host_address"`
+	HostPort      int    `json:"host_port"`
+	ContainerPort int    `json:"container_port"`
+}
+
+// Service is a running unit that still uses files replaced by an update.
+type Service struct {
+	Unit  string   `json:"unit"`
+	Files []string `json:"files"` // replaced files still in use
+}
+
+const maxNameLength = 80
+
+// CleanName makes a file, process, container or user name safe to show and log.
+// Such names are chosen by others: control characters could fake terminal
+// output, and a very long name could push a message over Telegram's limit.
+// HTML escaping is separate and comes later, in i18n.
+func CleanName(name string) string {
+	clean := strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(name, "?"))
+	if runes := []rune(clean); len(runes) > maxNameLength {
+		return string(runes[:maxNameLength-1]) + "…"
+	}
+	return clean
+}
