@@ -84,3 +84,26 @@ func TestShowFinding(t *testing.T) {
 		t.Error("told again")
 	}
 }
+
+func TestWakeSnoozed(t *testing.T) {
+	s, ctx := findingStore(t), t.Context()
+	scan(t, s, 1, finding("a", model.Red))
+	told(t, s, model.Red)
+	until := time.Now()
+	must(t, s.SnoozeFinding(ctx, "a", until))
+	must(t, s.WakeSnoozed(ctx, until.Add(-time.Hour)))
+	if n := pending(t, s); n != 0 {
+		t.Error("too early")
+	}
+	must(t, s.WakeSnoozed(ctx, until.Add(time.Second)))
+	if n := pending(t, s); n != 1 {
+		t.Error("no reminder")
+	}
+	if f, err := s.Finding(ctx, "a"); err != nil || f.Fingerprint != "a" {
+		t.Error(f, err)
+	}
+	scan(t, s, 2)
+	if _, err := s.Finding(ctx, "a"); !errors.Is(err, ErrNoFinding) {
+		t.Error("a solved one:", err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 // SetMessage remembers which message tells about a finding, 0 for none.
@@ -47,4 +48,31 @@ func (s *Store) SolvedMessages(ctx context.Context) ([]StoredFinding, map[string
 // it is not told again as something new.
 func (s *Store) ShowFinding(ctx context.Context, fingerprint string) error {
 	return s.setStatus(ctx, fingerprint, statusOpen, sql.NullInt64{})
+}
+
+// Finding returns one finding that is not solved, or ErrNoFinding.
+func (s *Store) Finding(ctx context.Context, fingerprint string) (StoredFinding, error) {
+	rows, err := scanRows(s.db.QueryContext(ctx, selectFindings+" WHERE fingerprint = ? AND status <> 'resolved'", fingerprint))
+	if err != nil {
+		return StoredFinding{}, err
+	}
+	r, ok := rows[fingerprint]
+	if !ok || r.dataErr != nil {
+		return StoredFinding{}, ErrNoFinding
+	}
+	return r.stored(), nil
+}
+
+// WakeSnoozed opens the findings whose time is over, so that the owner is
+// reminded also when no scan runs.
+func (s *Store) WakeSnoozed(ctx context.Context, now time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // does nothing after Commit
+	if err := wakeSnoozed(ctx, tx, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
