@@ -6,7 +6,7 @@ joined = "✅ Obuna bo'ldim"
 usage = """
 ServRadar serveringizdagi eskirgan va ochiq qolgan narsalarni topib, sizga aytadi.
 
-Ishlatish: servradar BUYRUQ [--config PATH]
+Ishlatish: servradar BUYRUQ [--config PATH] [--json]
 
 Buyruqlar:
   version    versiya va commit'ni ko'rsatadi
@@ -17,10 +17,68 @@ Buyruqlar:
 
 Bayroqlar:
   --config PATH  sozlama fayli qayerdaligi
+  --json         faqat scan uchun: to'liq natijani boshqa dastur o'qiydigan ko'rinishda chiqaradi
 """
 not_ready = "\"{command}\" buyrug'i hali tayyor emas."
 unknown_command = "Noma'lum buyruq: {command}"
 config_error = "{path} sozlama faylida xatolar bor:"
+
+[scan]
+started = "Server tekshirilmoqda. Birinchi marta bir necha daqiqa ketishi mumkin."
+stopped = "Tekshiruv to'xtatildi."
+failed = "Tekshiruv bajarilmadi. Sababi yuqoridagi qatorda."
+no_user = "{user} foydalanuvchisi yo'q, shuning uchun tekshiruvni root huquqisiz ishga tushirib bo'lmaydi. ServRadar to'liq o'rnatilganmi?"
+no_collector = "Kollektorga ulanib bo'lmadi. Buyruqni sudo bilan ishga tushiring va tekshiring: systemctl status servradar-collector.socket"
+collector_busy = "Kollektor boshqa tekshiruvlar bilan band. Bir necha daqiqadan keyin qayta urinib ko'ring."
+finding_red = "🔴 {package} ({place})"
+finding_yellow = "🟡 {package} ({place})"
+finding_grey = "⚪ {package} ({place})"
+container = "{name} konteyneri"
+reason_malicious = "   Bu zararli paket. Uni olib tashlang, serverdagi parol va kalitlarni almashtiring."
+reason_kev = "   Bu zaiflikdan hujumchilar allaqachon foydalanmoqda."
+reason_critical_remote = "   Kritik: internetdan parolsiz hujum qilsa bo'ladi."
+reason_critical = "   Zaiflik kritik darajada."
+reason_high = "   Zaiflik jiddiy."
+reason_epss = "   Yaqin 30 kunda hujum bo'lish ehtimoli yuqori."
+reason_unknown_severity = "   Zaiflik qanchalik jiddiyligi noma'lum."
+reason_minor = "   Zaiflik jiddiy emas."
+reason_exposure_unknown = "   Loyiha internetga ochiqligini aniq tekshirib bo'lmadi, shuning uchun ochiq deb hisoblandi."
+reason_dev = "   Faqat dasturlash paytida ishlatiladi."
+reason_not_running = "   Loyiha hozir ishlamayapti."
+reason_indirect = "   Loyiha uni o'zi so'ramagan: boshqa paket olib kelgan, shuning uchun o'sha paketni yangilash kerak bo'lishi mumkin."
+reason_lock_only = "   Lock fayldan o'qildi. O'rnatilgan versiya boshqacha bo'lishi mumkin."
+fix = "   {current} → {target}, biror narsa buzilish xavfi: {risk}"
+fix_none = "   O'rnatilgan: {current}"
+risk_low = "past"
+risk_medium = "o'rtacha"
+risk_high = "yuqori"
+fix_no_fix = "   Tuzatilgan versiya hali yo'q."
+fix_check_manually = "   Mos versiyani avtomatik topib bo'lmadi. Paketning sahifasini ko'ring."
+fix_partly_fixed = "   Yangi versiya hammasini hal qilmaydi, lekin bundan yaxshisi yo'q."
+fix_target_unchecked = "   Yangi versiyaning o'zida zaiflik bor-yo'qligini tekshirib bo'lmadi."
+fix_target_new = "   Yangi versiya chiqqaniga 3 kun bo'lmagan, lekin ish shoshilinch: kutmang."
+fix_target_wait = "   Yangi versiya chiqqaniga 3 kun bo'lmagan. Uni {date} dan keyin o'rnating."
+fix_target_date_unknown = "   Yangi versiya qachon chiqqani noma'lum."
+vulnerabilities = "   Zaifliklar: {count} ta ({ids})"
+nothing_found = "Tekshirilgan paketlarda ma'lum zaiflik topilmadi."
+unknown_title = "Tekshirib bo'lmadi, demak noma'lum:"
+note_packages_off = "  - Paketlarni tekshirish sozlamada o'chirilgan."
+note_projects_unknown = "  - Loyihalar ro'yxatini o'qib bo'lmadi."
+note_projects_incomplete = "  - Ayrim papka yoki konteynerlarni ko'rib bo'lmadi. Yana loyihalar bo'lishi mumkin."
+note_project_slow = "  - {project}: tekshiruv juda uzoq davom etdi."
+note_versions_unknown = "  - {project}: paketlarining versiyasi noma'lum."
+note_project_incomplete = "  - {project}: ayrim paketlarni o'qib bo'lmadi."
+note_packages_private = "  - Hech qayerga yuborilmagan shaxsiy paketlar: {count} ta"
+note_packages_uncomparable = "  - Versiyasini solishtirib bo'lmaydigan paketlar: {count} ta"
+note_packages_unavailable = "  - Zaifliklar bazasi javob bermagan paketlar: {count} ta"
+note_packages_invalid = "  - Nomi yoki versiyasi g'alati paketlar: {count} ta"
+note_packages_limit = "  - Zaifliklar juda ko'p bo'lgani uchun keyingi tekshiruvga qolgan paketlar: {count} ta"
+note_osv_old = "  - Zaifliklar bazasining javoblari {days} kunlik."
+note_kev_unknown = "  - Hujum qilinayotgan zaifliklar ro'yxatini yuklab bo'lmadi."
+note_kev_old = "  - Hujum qilinayotgan zaifliklar ro'yxati {days} kunlik."
+note_network_unknown = "  - Ochiq portlar yoki konteynerlarni to'liq o'qib bo'lmadi."
+warnings = "  - Kollektor ogohlantirishlari: {count} ta. Ularni --json bilan ko'rasiz."
+summary = "Ball: {score}/100. Faqat loyihalarning paketlari tekshirildi.\nLoyihalar: {projects} ta. 🔴 {red}, 🟡 {yellow}, ⚪ {grey}. E'tiborsiz qoldirilgan: {ignored} ta."
 
 [config]
 unreadable = "{path} faylini o'qib bo'lmadi."

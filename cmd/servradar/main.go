@@ -66,7 +66,7 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	case "version":
 		return term.version(rest, stdout, stderr)
 	case "setup", "bot", "collector", "scan":
-		return term.withConfig(command, rest, stderr)
+		return term.withConfig(command, rest, stdout, stderr)
 	}
 	term.say(stderr, "cli.unknown_command", map[string]string{"command": command})
 	term.say(stderr, "cli.usage", nil)
@@ -90,16 +90,23 @@ func (t terminal) version(rest []string, stdout, stderr io.Writer) int {
 }
 
 // withConfig runs the commands that need the settings file.
-func (t terminal) withConfig(command string, rest []string, stderr io.Writer) int {
+func (t terminal) withConfig(command string, rest []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	// The flag package would print the raw argument, control characters included.
 	flags.SetOutput(io.Discard)
 	path := flags.String("config", config.DefaultPath, "")
+	asJSON := false
+	if command == "scan" {
+		flags.BoolVar(&asJSON, "json", false, "")
+	}
 	if err := flags.Parse(rest); err != nil || flags.NArg() > 0 {
 		return t.badUsage(stderr)
 	}
 
-	if command == "collector" {
+	switch command {
+	case "scan":
+		return t.scan(*path, asJSON, stdout, stderr)
+	case "collector":
 		// It reads the file itself at every request. An error in it must not stop
 		// it: systemd would give up on the socket after a few failed starts.
 		return runCollector(*path)
@@ -140,16 +147,20 @@ func (t terminal) badUsage(stderr io.Writer) int {
 	return exitUsage
 }
 
-// say prints one text. Parameters come from the command line and the settings
-// file, so they are cleaned before they can reach the terminal.
+// say prints one text.
 func (t terminal) say(w io.Writer, key string, params map[string]string) {
+	fmt.Fprintln(w, t.text(key, params))
+}
+
+// text returns one text. Parameters come from the command line, the settings
+// file and the projects, so they are cleaned before they can reach the terminal.
+func (t terminal) text(key string, params map[string]string) string {
 	clean := map[string]string{}
 	for name, value := range params {
 		clean[name] = printable(value)
 	}
 	// i18n escapes parameters for Telegram's HTML; a terminal needs them as they are.
-	text := html.UnescapeString(t.texts.T(t.lang, key, clean))
-	fmt.Fprintln(w, strings.TrimRight(text, "\n"))
+	return strings.TrimRight(html.UnescapeString(t.texts.T(t.lang, key, clean)), "\n")
 }
 
 // printable drops control and invisible characters, which could move the

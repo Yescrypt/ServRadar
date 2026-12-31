@@ -6,7 +6,7 @@ joined = "✅ I have joined"
 usage = """
 ServRadar finds outdated and exposed things on your server and tells you about them.
 
-Usage: servradar COMMAND [--config PATH]
+Usage: servradar COMMAND [--config PATH] [--json]
 
 Commands:
   version    show the version and commit
@@ -17,10 +17,68 @@ Commands:
 
 Flags:
   --config PATH  where the settings file is
+  --json         only for scan: print the full result for another program
 """
 not_ready = "The command \"{command}\" is not ready yet."
 unknown_command = "Unknown command: {command}"
 config_error = "There are problems in the settings file {path}:"
+
+[scan]
+started = "Checking the server. The first time can take several minutes."
+stopped = "The check was stopped."
+failed = "The check failed. The reason is in the line above."
+no_user = "The user {user} does not exist, so the check cannot run without root rights. Is ServRadar installed completely?"
+no_collector = "Cannot reach the collector. Run the command with sudo and check: systemctl status servradar-collector.socket"
+collector_busy = "The collector is busy with other checks. Try again in a few minutes."
+finding_red = "🔴 {package} ({place})"
+finding_yellow = "🟡 {package} ({place})"
+finding_grey = "⚪ {package} ({place})"
+container = "container {name}"
+reason_malicious = "   This package is malicious. Remove it and change the passwords and keys on this server."
+reason_kev = "   Attackers already use this vulnerability."
+reason_critical_remote = "   Critical: it can be attacked from the internet without a password."
+reason_critical = "   The vulnerability is critical."
+reason_high = "   The vulnerability is serious."
+reason_epss = "   An attack in the next 30 days is likely."
+reason_unknown_severity = "   Nobody has said how serious the vulnerability is."
+reason_minor = "   The vulnerability is not serious."
+reason_exposure_unknown = "   It could not be checked exactly whether the project is open to the internet, so it is counted as open."
+reason_dev = "   Only used for development."
+reason_not_running = "   The project is not running now."
+reason_indirect = "   The project does not ask for it itself: another package brought it, so that one may have to be updated."
+reason_lock_only = "   Read from the lock file. The installed version may be different."
+fix = "   {current} → {target}, risk of breaking something: {risk}"
+fix_none = "   Installed: {current}"
+risk_low = "low"
+risk_medium = "medium"
+risk_high = "high"
+fix_no_fix = "   There is no fixed version yet."
+fix_check_manually = "   A good version could not be found automatically. Look at the page of the package."
+fix_partly_fixed = "   The new version does not solve everything, but there is no better one."
+fix_target_unchecked = "   The new version itself could not be checked for vulnerabilities."
+fix_target_new = "   The new version is less than 3 days old, but this is urgent: do not wait."
+fix_target_wait = "   The new version is less than 3 days old. Install it after {date}."
+fix_target_date_unknown = "   It is not known when the new version was published."
+vulnerabilities = "   Vulnerabilities: {count} ({ids})"
+nothing_found = "No known vulnerabilities were found in the packages that were checked."
+unknown_title = "Could not be checked, so it is unknown:"
+note_packages_off = "  - The check of packages is switched off in the settings."
+note_projects_unknown = "  - The list of projects could not be read."
+note_projects_incomplete = "  - Some folders or containers could not be searched. There may be more projects."
+note_project_slow = "  - {project}: the check took too long."
+note_versions_unknown = "  - {project}: the versions of its packages are unknown."
+note_project_incomplete = "  - {project}: some packages could not be read."
+note_packages_private = "  - Private packages that were not sent anywhere: {count}"
+note_packages_uncomparable = "  - Packages with a version that cannot be compared: {count}"
+note_packages_unavailable = "  - Packages that the vulnerability database gave no answer about: {count}"
+note_packages_invalid = "  - Packages with an unusual name or version: {count}"
+note_packages_limit = "  - Packages left for the next check, because there were too many vulnerabilities: {count}"
+note_osv_old = "  - The answers of the vulnerability database are {days} days old."
+note_kev_unknown = "  - The list of attacked vulnerabilities could not be downloaded."
+note_kev_old = "  - The list of attacked vulnerabilities is {days} days old."
+note_network_unknown = "  - Open ports or containers could not be read completely."
+warnings = "  - Warnings of the collector: {count}. They are shown with --json."
+summary = "Score: {score}/100. Only the packages of projects were checked.\nProjects: {projects}. 🔴 {red}, 🟡 {yellow}, ⚪ {grey}. Ignored: {ignored}."
 
 [config]
 unreadable = "Cannot read the file {path}."

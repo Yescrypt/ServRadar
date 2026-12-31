@@ -31,11 +31,17 @@ const (
 	dockerMaxPath      = 4096 // PATH_MAX
 )
 
+// The warnings that mean "there are no containers" and not "some are missing".
+const (
+	WarnDockerMissing    = "docker: not installed"
+	WarnDockerNotRunning = "docker: not running"
+)
+
 // The errors are fixed texts: those of net/http and encoding/json can quote
 // the answer, and the answer contains passwords from Env.
 var (
-	errDockerMissing    = errors.New("docker: not installed")
-	errDockerNotRunning = errors.New("docker: not running")
+	errDockerMissing    = errors.New(WarnDockerMissing)
+	errDockerNotRunning = errors.New(WarnDockerNotRunning)
 	errDockerRequest    = errors.New("docker: request failed")
 	errDockerGone       = errors.New("docker: container is gone")
 	errDockerTooLarge   = errors.New("docker: answer is too large")
