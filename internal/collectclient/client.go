@@ -58,6 +58,13 @@ func Services(ctx context.Context, socket string) ([]model.Service, []string, er
 	return services, warnings, err
 }
 
+// Projects returns the projects on the host and in running containers.
+func Projects(ctx context.Context, socket string) ([]model.Project, []string, error) {
+	var projects []model.Project
+	warnings, err := call(ctx, socket, collector.OpProjects, &projects)
+	return projects, warnings, err
+}
+
 // call sends one request and decodes the data of the answer into target,
 // which must be a pointer.
 func call(ctx context.Context, socket, op string, target any) ([]string, error) {

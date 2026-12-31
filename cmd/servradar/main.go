@@ -100,9 +100,9 @@ func (t terminal) withConfig(command string, rest []string, stderr io.Writer) in
 	}
 
 	if command == "collector" {
-		// It needs no settings yet. An error in the file must not stop it:
-		// systemd would give up on the socket after a few failed starts.
-		return runCollector()
+		// It reads the file itself at every request. An error in it must not stop
+		// it: systemd would give up on the socket after a few failed starts.
+		return runCollector(*path)
 	}
 	if _, err := config.Load(*path); err != nil {
 		t.configError(stderr, *path, err)
@@ -113,10 +113,10 @@ func (t terminal) withConfig(command string, rest []string, stderr io.Writer) in
 }
 
 // runCollector serves until systemd asks it to stop.
-func runCollector() int {
+func runCollector(configPath string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	if err := collector.Run(ctx); err != nil {
+	if err := collector.Run(ctx, configPath); err != nil {
 		slog.Error("collector stopped", "error", err)
 		return exitError
 	}

@@ -1,0 +1,709 @@
+package collector
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Yescrypt/servradar/internal/config"
+	"github.com/Yescrypt/servradar/internal/inventory"
+	"github.com/Yescrypt/servradar/internal/model"
+)
+
+const (
+	projectTurnEntries = 1000        // looked at in one turn of a walk
+	projectTurnPause   = time.Second // a slow disk gives its turn away after this
+	projectMaxHomes    = 1000
+	projectMaxWarnings = 100
+	projectDockerTime  = 20 * time.Second
+	projectPackageJSON = 100 // bytes around the name and version of a package
+)
+
+// Variables so that tests can make them small.
+var (
+	projectsTime       = 60 * time.Second // for everything
+	projectTurnTime    = 10 * time.Second // after this a turn is stuck
+	projectReadTime    = 10 * time.Second // for the packages of one project
+	projectOpenTime    = 2 * time.Second  // for a small step such as opening a container
+	projectMaxEntries  = 100_000
+	projectMaxCount    = 500
+	projectMaxPackages = 200_000
+	projectMaxBytes    = 32 << 20 // of packages in the answer, which may have 64 MB
+)
+
+// Where a folder was found. The best place is shown when there are several.
+const (
+	projectFromProcess = iota
+	projectFromContainer
+	projectFromFolder
+)
+
+// projectPlace is one way to reach a folder.
+type projectPlace struct {
+	space *projectSpace
+	path  string
+	rank  int
+}
+
+// compare must not depend on what was found first, or a project's ID would
+// change from scan to scan.
+func (p projectPlace) compare(other projectPlace) int {
+	return cmp.Or(cmp.Compare(p.rank, other.rank),
+		cmp.Compare(p.space.container.Name, other.space.container.Name), cmp.Compare(p.path, other.path))
+}
+
+func (p projectPlace) name() string {
+	return cmp.Or(p.space.container.Name, path.Base(p.path))
+}
+
+// projectFolder is a folder with one or more technologies.
+type projectFolder struct {
+	place   projectPlace
+	found   []inventory.Found
+	bytes   int
+	running map[string]time.Time // by technology: the oldest start
+}
+
+// started notes a running process. The oldest counts, because one process with
+// old code is enough to be vulnerable. The zero time, unknown, is older than all.
+func (f *projectFolder) started(stack string, at time.Time) {
+	if known, ok := f.running[stack]; !ok || at.Before(known) {
+		f.running[stack] = at
+	}
+}
+
+func (f *projectFolder) has(stack string) bool {
+	return slices.ContainsFunc(f.found, func(found inventory.Found) bool { return found.Stack == stack })
+}
+
+// projectSource is one start folder, one container or the processes of one user.
+type projectSource struct {
+	name string
+	rank int
+	walk *projectWalk
+
+	entries, projects, bytes int
+	time                     time.Duration
+}
+
+// used returns the largest part that the source has taken of any limit.
+func (s *projectSource) used() float64 {
+	return max(float64(s.entries)/float64(projectMaxEntries), float64(s.projects)/float64(projectMaxCount),
+		float64(s.bytes)/float64(projectMaxBytes), float64(s.time)/float64(projectsTime))
+}
+
+// projectScan is the state of one request.
+type projectScan struct {
+	settings   config.Projects
+	host       *projectSpace
+	containers []*projectSpace
+	processes  projectProcesses
+	folders    map[projectLocation]*projectFolder
+	links      map[*projectSpace]map[string]string // real path -> stable name
+
+	entries, projects, packages, bytes int
+
+	limits   []string // about the whole scan, always shown
+	warnings []string
+	hidden   int // warnings above the limit
+}
+
+// readProjects finds the projects on the host and in running containers.
+func readProjects(ctx context.Context, procRoot, configPath, docker string) ([]model.Project, []string, error) {
+	settings, err := config.Load(configPath)
+	if err != nil {
+		// Without the list of excluded folders we could read what the owner forbade.
+		return []model.Project{}, []string{"projects: config.toml is not valid, nothing was scanned"}, nil
+	}
+	timed, cancel := context.WithTimeout(ctx, projectsTime)
+	defer cancel()
+	scan := &projectScan{settings: settings.Projects,
+		folders: map[projectLocation]*projectFolder{}, links: map[*projectSpace]map[string]string{}}
+	defer scan.close()
+	if !scan.openHost(procRoot) {
+		return []model.Project{}, []string{"projects: the server's list of mounts could not be read, nothing was scanned"}, nil
+	}
+	ids := scan.openContainers(timed, procRoot, docker)
+	scan.processes = projectReadProcesses(timed, procRoot, scan.host, ids)
+	scan.run(timed, scan.sources())
+	scan.readContainerEnvironments(timed)
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
+	if timed.Err() != nil {
+		scan.exhausted(timed) // the loop may have ended with its last source
+	}
+	scan.matchProcesses()
+	return scan.build(), scan.allWarnings(), nil
+}
+
+func (s *projectScan) close() {
+	for _, space := range s.containers {
+		space.root.Close()
+	}
+	if s.host != nil {
+		s.host.root.Close()
+	}
+}
+
+func (s *projectScan) warn(name, text string) {
+	s.add("projects: " + model.CleanName(name) + ": " + text)
+}
+
+func (s *projectScan) add(warning string) {
+	if len(s.warnings) >= projectMaxWarnings {
+		s.hidden++
+		return
+	}
+	s.warnings = append(s.warnings, warning)
+}
+
+func (s *projectScan) allWarnings() []string {
+	if !s.processes.complete {
+		s.limits = append(s.limits, "projects: some processes could not be checked, it may be unknown what is running")
+	}
+	if s.processes.foreign > 0 {
+		s.limits = append(s.limits, fmt.Sprintf(
+			"projects: %d processes run in containers that Docker does not know, their projects are not checked", s.processes.foreign))
+	}
+	all := append([]string{}, s.limits...)
+	all = append(all, s.warnings...)
+	if s.hidden > 0 {
+		all = append(all, fmt.Sprintf("projects: and %d more warnings", s.hidden))
+	}
+	return all
+}
+
+func (s *projectScan) openHost(procRoot string) bool {
+	var host *projectSpace
+	err := finishInTime(projectOpenTime, func() (err error) {
+		host, err = projectOpenHost(procRoot)
+		return err
+	})
+	if err != nil {
+		return false
+	}
+	paths := []string{}
+	for _, excluded := range s.settings.Exclude {
+		excluded = path.Clean(excluded)
+		paths = append(paths, excluded)
+		var real string
+		err := finishInTime(projectOpenTime, func() (err error) {
+			real, err = host.resolve(excluded)
+			return err
+		})
+		if err == nil {
+			paths = append(paths, real)
+		}
+	}
+	// A copy, because a goroutine left behind may still use the old one.
+	opened := *host
+	opened.excludedPaths = paths
+	s.host = &opened
+	return true
+}
+
+// openContainers returns the ids of all containers that Docker knows.
+func (s *projectScan) openContainers(ctx context.Context, procRoot, docker string) []string {
+	// Docker gets a part of the time, so that a daemon that hangs does not
+	// keep us from the folders of the host.
+	limited, cancel := context.WithTimeout(ctx, projectDockerTime)
+	defer cancel()
+	list, warnings, err := dockerReadAll(limited, docker)
+	if err != nil {
+		s.limits = append(s.limits, "docker: answers too slowly, not all containers are checked")
+	}
+	for _, warning := range warnings {
+		if warning != errDockerMissing.Error() { // then there is nothing to miss
+			s.add(warning)
+		}
+	}
+	excluded := []projectLocation{}
+	for _, name := range s.host.excludedPaths {
+		excluded = append(excluded, s.host.mounts.locate(name))
+	}
+	ids := []string{}
+	for _, container := range list {
+		ids = append(ids, container.ID)
+		if container.PID <= 0 {
+			s.warn(container.Name, "the container is not running, its projects are not checked")
+			continue
+		}
+		if ctx.Err() != nil {
+			continue // the limit is reported at the end
+		}
+		s.openContainer(procRoot, container, excluded)
+	}
+	return ids
+}
+
+func (s *projectScan) openContainer(procRoot string, container model.Container, excluded []projectLocation) {
+	var space *projectSpace
+	err := finishInTime(projectOpenTime, func() (err error) {
+		space, err = projectOpenContainer(procRoot, container)
+		return err
+	})
+	if err != nil {
+		s.warn(container.Name, "the container could not be opened: "+cmp.Or(projectProblem(err), "it has just stopped"))
+		return
+	}
+	space.excludedPlaces = excluded
+	s.containers = append(s.containers, space)
+}
+
+// sources lists everything that is searched.
+func (s *projectScan) sources() []*projectSource {
+	sources := s.processSources()
+	for _, space := range s.containers {
+		folder := cmp.Or(space.container.WorkingDir, "/")
+		sources = append(sources, &projectSource{name: space.container.Name, rank: projectFromContainer,
+			walk: &projectWalk{space: space, roots: []string{folder, "/app", "/srv", "/usr/src/app", "/var/www/html"}}})
+	}
+	add := func(folder string, required bool) {
+		sources = append(sources, &projectSource{name: folder, rank: projectFromFolder,
+			walk: &projectWalk{space: s.host, roots: []string{folder}, required: required}})
+	}
+	for _, folder := range slices.Concat([]string{"/var/www", "/srv", "/opt"}, s.homes(), []string{"/root"}) {
+		add(folder, false)
+	}
+	for _, folder := range s.settings.Paths {
+		add(path.Clean(folder), true)
+	}
+	return sources
+}
+
+// processSources makes one source per user, so that somebody who starts
+// thousands of processes delays only himself.
+func (s *projectScan) processSources() []*projectSource {
+	sources := []*projectSource{}
+	byUser := map[string]*projectWalk{}
+	known := map[projectClimb]bool{}
+	for _, process := range s.processes.list {
+		climb := projectClimb{process.cwd, process.env}
+		if known[climb] {
+			continue
+		}
+		known[climb] = true
+		walk := byUser[process.user]
+		if walk == nil {
+			walk = &projectWalk{space: s.host}
+			byUser[process.user] = walk
+			sources = append(sources, &projectSource{name: "processes of " + process.user, rank: projectFromProcess, walk: walk})
+		}
+		walk.climbs = append(walk.climbs, climb)
+	}
+	return sources
+}
+
+func (s *projectScan) homes() []string {
+	var names []string
+	err := finishInTime(projectOpenTime, func() (err error) {
+		names, err = projectListHomes(s.host)
+		return err
+	})
+	if err != nil {
+		if text := projectProblem(err); text != "" {
+			s.warn("/home", text)
+		}
+		return nil
+	}
+	if len(names) > projectMaxHomes {
+		s.warn("/home", fmt.Sprintf("only %d folders are checked", projectMaxHomes))
+		names = names[:projectMaxHomes]
+	}
+	folders := []string{}
+	for _, name := range names {
+		folders = append(folders, path.Join("/home", name))
+	}
+	slices.Sort(folders)
+	return folders
+}
+
+func projectListHomes(host *projectSpace) ([]string, error) {
+	real, err := host.resolve("/home")
+	if err != nil {
+		return nil, err
+	}
+	dir, err := host.open(real)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	file, err := dir.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	names, _ := file.Readdirnames(projectMaxHomes + 1) // the error is io.EOF for an empty folder
+	return slices.DeleteFunc(names, func(name string) bool { return slices.Contains(projectSkipped, name) }), nil
+}
+
+// run gives the next turn always to the source that has used the least so far.
+// A user with a million files, or with a thousand invented projects, only gets
+// what the others leave.
+func (s *projectScan) run(ctx context.Context, sources []*projectSource) {
+	defer func() {
+		for _, source := range sources {
+			source.walk.close()
+		}
+	}()
+	for len(sources) > 0 {
+		if s.exhausted(ctx) {
+			return
+		}
+		next := slices.MinFunc(sources, func(a, b *projectSource) int { return cmp.Compare(a.used(), b.used()) })
+		began := time.Now()
+		goOn := s.turn(ctx, next)
+		next.time += time.Since(began)
+		if !goOn {
+			sources = slices.DeleteFunc(sources, func(source *projectSource) bool { return source == next })
+		}
+	}
+}
+
+// exhausted tells whether a limit is reached, and writes the warning.
+func (s *projectScan) exhausted(ctx context.Context) bool {
+	var limit string
+	switch {
+	case ctx.Err() != nil:
+		limit = fmt.Sprintf("time limit of %v", projectsTime)
+	case s.entries >= projectMaxEntries:
+		limit = fmt.Sprintf("limit of %d files and folders", projectMaxEntries)
+	case s.projects >= projectMaxCount:
+		limit = fmt.Sprintf("limit of %d projects", projectMaxCount)
+	case s.packages >= projectMaxPackages || s.bytes >= projectMaxBytes:
+		limit = fmt.Sprintf("limit of %d packages", projectMaxPackages)
+	default:
+		return false
+	}
+	s.limit("projects: the " + limit + " was reached, the list is incomplete")
+	return true
+}
+
+func (s *projectScan) limit(warning string) {
+	if !slices.Contains(s.limits, warning) {
+		s.limits = append(s.limits, warning)
+	}
+}
+
+// projectTimeLeft shortens a limit to what is left of the whole scan.
+func projectTimeLeft(ctx context.Context, limit time.Duration) time.Duration {
+	if deadline, ok := ctx.Deadline(); ok {
+		limit = min(limit, time.Until(deadline))
+	}
+	return limit
+}
+
+// turn returns false when the source has nothing more.
+func (s *projectScan) turn(ctx context.Context, source *projectSource) bool {
+	var turn projectTurn
+	walk := source.walk
+	limit := min(projectTurnEntries, projectMaxEntries-s.entries)
+	until := time.Now().Add(projectTurnPause)
+	err := finishInTime(projectTimeLeft(ctx, projectTurnTime), func() error {
+		turn = walk.advance(limit, until)
+		return nil
+	})
+	if err != nil {
+		if ctx.Err() == nil {
+			s.warn(source.name, projectProblem(err)+", not everything there was checked")
+		}
+		// The walk now belongs to the goroutine that hangs.
+		source.walk = &projectWalk{}
+		return false
+	}
+	s.entries += turn.entries
+	source.entries += turn.entries
+	for _, warning := range turn.warnings {
+		s.warn(warning.name, warning.text)
+	}
+	s.noteLinks(walk.space, turn.links)
+	if turn.found != "" {
+		s.visit(ctx, source, projectPlace{walk.space, turn.found, source.rank}, turn.env)
+	}
+	return !turn.done
+}
+
+func (s *projectScan) noteLinks(space *projectSpace, links []projectLink) {
+	for _, link := range links {
+		if s.links[space] == nil {
+			s.links[space] = map[string]string{}
+		}
+		if known, ok := s.links[space][link.to]; !ok || link.from < known {
+			s.links[space][link.to] = link.from
+		}
+	}
+}
+
+// visit reads a project folder, unless it is known from a better place.
+//
+// The same folder can look different from another place: developers often mount
+// their code into a container and node_modules separately. So the packages are
+// always those of the place that is shown.
+func (s *projectScan) visit(ctx context.Context, source *projectSource, place projectPlace, env string) {
+	location := place.space.mounts.locate(place.path)
+	folder := s.folders[location]
+	if folder != nil && place.compare(folder.place) >= 0 && !(env != "" && folder.place.space == place.space && folder.lacksPackages()) {
+		s.noteContainer(folder, place)
+		return
+	}
+	if env == "" {
+		env = place.space.env
+	}
+	found, err := s.read(ctx, place, env)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.warn(place.name(), projectReadProblem(err))
+		}
+		return
+	}
+	if len(found) == 0 {
+		return
+	}
+	if folder == nil {
+		folder = &projectFolder{running: map[string]time.Time{}}
+	} else if folder.place.compare(place) < 0 {
+		place = folder.place // only the environment is new
+	}
+	if s.store(location, folder, found) {
+		folder.place = place
+		s.noteContainer(folder, place)
+		source.projects += len(found)
+		source.bytes += folder.bytes
+	}
+}
+
+func (f *projectFolder) lacksPackages() bool {
+	return slices.ContainsFunc(f.found, func(found inventory.Found) bool {
+		return found.Stack == "python" && found.Source != model.SourceInstalled
+	})
+}
+
+func projectReadProblem(err error) string {
+	switch {
+	case errors.Is(err, errProjectExcluded):
+		return "not read, a part of it is excluded in config.toml"
+	case errors.Is(err, os.ErrNotExist):
+		return "disappeared while it was read"
+	}
+	return "not read: " + projectProblem(err)
+}
+
+func (s *projectScan) read(ctx context.Context, place projectPlace, env string) ([]inventory.Found, error) {
+	limit := projectTimeLeft(ctx, projectReadTime)
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	var found []inventory.Found
+	err := finishInTime(limit, func() (err error) {
+		found, err = place.space.read(limited, place.path, env)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if limited.Err() != nil {
+		return nil, errServicesStuck // the reader stopped in the middle
+	}
+	return found, nil
+}
+
+// store keeps what was found if the limits allow it. It replaces what the
+// folder had before.
+func (s *projectScan) store(location projectLocation, folder *projectFolder, found []inventory.Found) bool {
+	packages, bytes := projectSize(found)
+	oldPackages, _ := projectSize(folder.found)
+	projects := s.projects + len(found) - len(folder.found)
+	packages += s.packages - oldPackages
+	total := s.bytes + bytes - folder.bytes
+	if projects > projectMaxCount || packages > projectMaxPackages || total > projectMaxBytes {
+		s.limit("projects: there are too many projects or packages, the list is incomplete")
+		return false
+	}
+	s.projects, s.packages, s.bytes = projects, packages, total
+	folder.found, folder.bytes = found, bytes
+	s.folders[location] = folder
+	return true
+}
+
+func projectSize(all []inventory.Found) (packages, bytes int) {
+	for _, found := range all {
+		packages += len(found.Packages)
+		for _, p := range found.Packages {
+			bytes += len(p.Name) + len(p.Version) + projectPackageJSON
+		}
+	}
+	return packages, bytes
+}
+
+// noteContainer marks a folder that a running container can see.
+func (s *projectScan) noteContainer(folder *projectFolder, place projectPlace) {
+	if place.space.container.ID != "" {
+		folder.started("node", place.space.container.StartedAt)
+		folder.started("python", place.space.container.StartedAt)
+	}
+}
+
+// readContainerEnvironments looks at containers in which no project was found.
+// A small Python image often has its packages in /usr/local and no file that
+// marks the project.
+func (s *projectScan) readContainerEnvironments(ctx context.Context) {
+	filled := map[*projectSpace]bool{}
+	for _, folder := range s.folders {
+		filled[folder.place.space] = true
+	}
+	for _, space := range s.containers {
+		if filled[space] || ctx.Err() != nil {
+			continue
+		}
+		s.readContainerEnvironment(ctx, space)
+	}
+}
+
+func (s *projectScan) readContainerEnvironment(ctx context.Context, space *projectSpace) {
+	limit := projectTimeLeft(ctx, projectReadTime)
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	var env *inventory.Found
+	err := finishInTime(limit, func() error {
+		env = space.readEnvironment(limited, space.env)
+		return nil
+	})
+	if err == nil && limited.Err() == nil && projectUseful(env) {
+		place := projectPlace{space, space.env, projectFromContainer}
+		folder := &projectFolder{place: place, running: map[string]time.Time{}}
+		if s.store(space.mounts.locate(space.env), folder, []inventory.Found{*env}) {
+			s.noteContainer(folder, place)
+		}
+		return
+	}
+	if errors.Is(space.check(cmp.Or(space.container.WorkingDir, "/")), errProjectExcluded) {
+		return // the owner knows
+	}
+	versions := space.container.Versions
+	if versions["NODE_VERSION"]+versions["PHP_VERSION"]+versions["PYTHON_VERSION"] != "" {
+		s.warn(space.container.Name, "no project was found in the container")
+	}
+}
+
+// matchProcesses gives every process to the nearest project above its working
+// folder that uses the same technology.
+func (s *projectScan) matchProcesses() {
+	for _, process := range s.processes.list {
+		name, placed := process.cwd, false
+		for range projectMaxClimb {
+			folder := s.folders[s.host.mounts.locate(name)]
+			if folder != nil && folder.has(process.stack) {
+				folder.started(process.stack, process.started)
+				placed = true
+				break
+			}
+			if name == "/" {
+				break
+			}
+			name = path.Dir(name)
+		}
+		if !placed {
+			s.processes.unplaced[process.stack] = true
+		}
+	}
+}
+
+func (s *projectScan) build() []model.Project {
+	folders := []*projectFolder{}
+	for _, folder := range s.folders {
+		folders = append(folders, folder)
+	}
+	slices.SortFunc(folders, func(a, b *projectFolder) int { return a.place.compare(b.place) })
+	projects := []model.Project{}
+	used := map[string]bool{}
+	for _, folder := range folders {
+		for _, found := range folder.found {
+			project := s.project(folder, found)
+			if used[project.ID] {
+				// Only for containers whose long names are equal after shortening.
+				// Two projects under one ID would overwrite each other.
+				project.ID = projectID(project.ID, project.ContainerID)
+			}
+			used[project.ID] = true
+			projects = append(projects, project)
+		}
+	}
+	return projects
+}
+
+func (s *projectScan) project(folder *projectFolder, found inventory.Found) model.Project {
+	container := folder.place.space.container
+	shown := s.shownPath(folder.place)
+	project := model.Project{
+		Name: container.Name, Path: shown, ContainerID: container.ID, Stack: found.Stack, Source: found.Source,
+		Packages: found.Packages, ManifestAt: found.ManifestAt,
+	}
+	if container.ID == "" {
+		project.ID = projectID("host", "", shown, found.Stack)
+		project.Name = model.CleanName(projectFolderName(shown))
+	} else {
+		project.ID = projectID("docker", container.Name, shown, found.Stack)
+	}
+	if project.Packages == nil {
+		project.Packages = []model.Package{} // null in JSON would mean something else
+	}
+	project.Running, project.StartedAt = s.state(folder, found.Stack)
+	if !dockerPlainPath(shown) {
+		// It would be shown in commands, and a cleaned path is another folder.
+		project.Path = ""
+		s.warn(project.Name, "its path has unusual characters and is not shown")
+	}
+	for _, warning := range found.Warnings {
+		s.warn(project.Name, warning)
+	}
+	return project
+}
+
+// state: php-fpm is not tied to a folder, so nothing is known about PHP. "no"
+// is only for sure when every process of the technology belongs to a project.
+func (s *projectScan) state(folder *projectFolder, stack string) (string, time.Time) {
+	started, running := folder.running[stack]
+	switch {
+	case stack == "php":
+		return "unknown", time.Time{}
+	case running:
+		return "yes", started
+	case !s.processes.complete || s.processes.unplaced[stack]:
+		return "unknown", time.Time{}
+	}
+	return "no", time.Time{}
+}
+
+// shownPath replaces the folder of a release by the link that leads to it, so
+// that the project keeps its path and ID when the next release is deployed.
+func (s *projectScan) shownPath(place projectPlace) string {
+	links := s.links[place.space]
+	for name := place.path; name != "/"; name = path.Dir(name) {
+		if link, ok := links[name]; ok {
+			return link + strings.TrimPrefix(place.path, name)
+		}
+	}
+	return place.path
+}
+
+// projectFolderName: every site has a "current", so its parent tells more.
+func projectFolderName(name string) string {
+	if path.Base(name) == "current" {
+		return path.Base(path.Dir(name))
+	}
+	return path.Base(name)
+}
+
+// projectID hashes the parts of a location. No path contains a zero byte.
+func projectID(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:])
+}

@@ -1,0 +1,268 @@
+package collector
+
+import (
+	"cmp"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const (
+	projectMaxDepth  = 5   // folders below a start folder
+	projectMaxClimb  = 20  // folders above a working folder
+	projectListNames = 256 // read at a time: a folder with a million files costs no memory
+)
+
+// projectSkipped are folders that are not entered. Virtual environments can
+// have any name and are recognized by their content.
+var projectSkipped = []string{".git", ".cache", ".npm", ".cargo", "lost+found", "node_modules", "vendor"}
+
+// projectWalk looks for project folders in one source. It works in turns, so
+// that sources can share the time, and only the current turn may touch it.
+type projectWalk struct {
+	space    *projectSpace
+	roots    []string // start folders that were not looked at yet
+	required bool     // the owner named the folder, so tell when it is missing
+	climbs   []projectClimb
+	queue    []*projectStep
+	listing  *projectListing // the folder that is being listed, or nil
+}
+
+// projectClimb is the working folder of a process.
+type projectClimb struct{ cwd, env string }
+
+// projectStep is a folder to look at. It holds its parent and not its path:
+// thousands of long paths would take a lot of memory.
+type projectStep struct {
+	parent *projectStep
+	name   string // the full path in a start folder
+	depth  int
+}
+
+func (s *projectStep) path() string {
+	if s.parent == nil {
+		return s.name
+	}
+	return path.Join(s.parent.path(), s.name)
+}
+
+type projectListing struct {
+	step   *projectStep
+	folder string
+	dir    *os.Root
+	file   *os.File
+}
+
+func (l *projectListing) close() {
+	l.file.Close()
+	l.dir.Close()
+}
+
+// projectTurn is the result of one turn.
+type projectTurn struct {
+	found    string // a project folder, or ""
+	env      string // the Python environment that its process uses
+	entries  int
+	links    []projectLink
+	warnings []projectWarning
+	done     bool
+}
+
+type projectLink struct{ from, to string }
+
+type projectWarning struct{ name, text string }
+
+func (t *projectTurn) warn(name string, err error) {
+	if text := projectProblem(err); text != "" {
+		t.warnings = append(t.warnings, projectWarning{name, text})
+	}
+}
+
+// projectProblem returns "" for what needs no warning. Errors of the system are
+// not quoted: they contain paths.
+func projectProblem(err error) string {
+	switch {
+	case errors.Is(err, errProjectExcluded), errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return ""
+	case errors.Is(err, errProjectUnread), errors.Is(err, errProjectReused):
+		return err.Error()
+	case errors.Is(err, errServicesStuck):
+		return "reading takes too long"
+	}
+	return "could not be read"
+}
+
+// advance looks at up to limit entries, stops at the first project and gives
+// the turn away when until has passed.
+//
+// Folders are visited level by level. Projects are usually near the start
+// folder, and one site full of files should not hide its neighbours.
+func (w *projectWalk) advance(limit int, until time.Time) projectTurn {
+	turn := projectTurn{}
+	for turn.entries < limit && turn.found == "" && time.Now().Before(until) {
+		switch {
+		case w.listing != nil:
+			w.list(&turn, limit-turn.entries)
+		case len(w.climbs) > 0:
+			climb := w.climbs[0]
+			w.climbs = w.climbs[1:]
+			w.climb(&turn, climb)
+		case len(w.queue) > 0:
+			step := w.queue[0]
+			w.queue = w.queue[1:]
+			w.enter(&turn, step)
+		case len(w.roots) > 0:
+			root := w.roots[0]
+			w.roots = w.roots[1:]
+			w.start(&turn, root)
+		default:
+			turn.done = true
+			return turn
+		}
+	}
+	return turn
+}
+
+func (w *projectWalk) close() {
+	if w.listing != nil {
+		w.listing.close()
+		w.listing = nil
+	}
+}
+
+func (w *projectWalk) start(turn *projectTurn, root string) {
+	turn.entries++
+	real, err := w.space.resolve(root)
+	if err != nil {
+		turn.warn(root, err)
+		if w.required && errors.Is(err, fs.ErrNotExist) {
+			turn.warnings = append(turn.warnings, projectWarning{root, "named in config.toml, but does not exist"})
+		}
+		return
+	}
+	turn.noteLink(root, real)
+	step := &projectStep{name: real}
+	if real == "/" && w.space.container.ID != "" {
+		// The usual working folder of an image that sets none. The project may
+		// be right there, but the rest of the system is not one.
+		step.depth = projectMaxDepth
+	}
+	w.queue = append(w.queue, step)
+}
+
+// climb finds the project that a working folder belongs to. It never looks
+// down from there: any user can start a process in any folder.
+func (w *projectWalk) climb(turn *projectTurn, climb projectClimb) {
+	var problem error
+	folder := climb.cwd
+	for _, name := range []string{"node_modules", "vendor"} { // a dependency is not a project
+		if before, _, found := strings.Cut(folder+"/", "/"+name+"/"); found {
+			folder = cmp.Or(before, "/")
+		}
+	}
+	for range projectMaxClimb {
+		if folder == "/" {
+			break
+		}
+		turn.entries++
+		dir, err := w.space.open(folder)
+		if err == nil {
+			isProject := w.space.has(dir, folder, projectMarkers...)
+			dir.Close()
+			if isProject {
+				turn.found, turn.env = folder, climb.env
+				return
+			}
+		} else if problem == nil {
+			problem = err
+		}
+		folder = path.Dir(folder)
+	}
+	if problem != nil {
+		turn.warn(climb.cwd, problem)
+	}
+}
+
+// enter checks one folder and prepares the listing of what is in it.
+func (w *projectWalk) enter(turn *projectTurn, step *projectStep) {
+	folder := step.path()
+	dir, err := w.space.open(folder)
+	if err != nil {
+		turn.warn(folder, err)
+		return
+	}
+	if w.space.has(dir, folder, projectMarkers...) {
+		turn.found = folder
+	}
+	isEnvironment := w.space.has(dir, folder, "pyvenv.cfg", "conda-meta/history")
+	if step.depth >= projectMaxDepth || isEnvironment {
+		dir.Close()
+		return
+	}
+	file, err := dir.Open(".")
+	if err != nil {
+		turn.warn(folder, err)
+		dir.Close()
+		return
+	}
+	w.listing = &projectListing{step, folder, dir, file}
+}
+
+func (w *projectWalk) list(turn *projectTurn, limit int) {
+	names, err := w.listing.file.Readdirnames(min(limit, projectListNames))
+	turn.entries += len(names)
+	for _, name := range names {
+		w.look(turn, name)
+	}
+	if err != nil {
+		if err != io.EOF {
+			turn.warn(w.listing.folder, err)
+		}
+		w.close()
+	}
+}
+
+func (w *projectWalk) look(turn *projectTurn, name string) {
+	if slices.Contains(projectSkipped, name) {
+		return
+	}
+	full := path.Join(w.listing.folder, name)
+	if err := w.space.check(full); err != nil {
+		turn.warn(full, err)
+		return
+	}
+	info, err := w.listing.dir.Lstat(name)
+	switch {
+	case err != nil:
+		turn.warn(full, err)
+	case info.IsDir():
+		w.queue = append(w.queue, &projectStep{w.listing.step, name, w.listing.step.depth + 1})
+	case info.Mode()&fs.ModeSymlink != 0:
+		if target, err := w.listing.dir.Readlink(name); err == nil {
+			if !path.IsAbs(target) {
+				target = path.Join(w.listing.folder, target)
+			}
+			turn.noteLink(full, path.Clean(target))
+		}
+	}
+}
+
+// noteLink remembers names like /var/www/shop/current -> releases/12. Symlinks
+// are not followed in a walk, but such a name stays the same when the next
+// version is deployed, and the real path does not. See projectScan.shownPath.
+//
+// The target must be below the folder that holds the link. Otherwise a user
+// could make a link to somebody else's project, and the owner would be told to
+// run commands in a folder of that user.
+func (t *projectTurn) noteLink(from, to string) {
+	holder := path.Dir(from)
+	if holder != "/" && from != to && strings.HasPrefix(to, holder+"/") {
+		t.links = append(t.links, projectLink{from, to})
+	}
+}

@@ -99,7 +99,10 @@ func TestClientGetsWhatTheServerSends(t *testing.T) {
 	sshConfig := model.SSHConfig{Installed: true, Known: true, Ports: []int{22}, PermitRootLogin: "no"}
 	containers := []model.Container{{ID: "ab", StartedAt: time.Unix(1, 0).UTC(), Versions: map[string]string{"PG_MAJOR": "17"}}}
 	services := []model.Service{{Unit: "nginx.service", Files: []string{"/usr/lib/libssl.so"}}}
+	projects := []model.Project{{ID: "ab", Name: "shop", Path: "/srv/shop", Stack: "node", Running: "no",
+		Packages: []model.Package{{Ecosystem: "npm", Name: "next", Version: "15.0.0"}}}}
 	socket := collector.StartServer(t, map[string]collector.Operation{
+		collector.OpProjects:   returns(projects),
 		collector.OpPorts:      returns(ports, "one warning"),
 		collector.OpSSHConfig:  returns(sshConfig),
 		collector.OpContainers: returns(containers),
@@ -117,6 +120,8 @@ func TestClientGetsWhatTheServerSends(t *testing.T) {
 	expect(t, gotContainers, containers, err)
 	gotServices, _, err := collectclient.Services(ctx, socket)
 	expect(t, gotServices, services, err)
+	gotProjects, _, err := collectclient.Projects(ctx, socket)
+	expect(t, gotProjects, projects, err)
 }
 
 func expect(t *testing.T, got, want any, err error) {

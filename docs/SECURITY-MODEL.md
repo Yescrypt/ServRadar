@@ -36,10 +36,27 @@ It does not get `CAP_DAC_OVERRIDE`, `CAP_SYS_ADMIN`, `CAP_NET_ADMIN` or any othe
 - Command lines are never read. From a container's environment only eight version
   variables are kept, the rest is dropped while decoding.
 
+## Reading project folders
+
+A project folder may belong to an attacker, and the collector reads it as root. So:
+
+- Nothing from a project is ever run: no `npm`, `composer`, `pip`, `php` or `node`.
+- Only package names, versions, folder paths and file times leave the collector. A name or
+  version with unexpected characters is dropped. File contents never appear in errors or logs.
+- A symlink that leads out of the project is not followed. FIFOs, devices and sockets are
+  not opened. A file may have 50 MB, `poetry.lock` and `uv.lock` 5 MB.
+- Network disks and FUSE are not touched at all, because they can block forever.
+- `projects.exclude` also applies to a folder that is mounted into a container. If
+  `config.toml` is not valid, nothing is scanned, as we would not know what is excluded.
+- One scan has 60 seconds, 100,000 files and folders, 500 projects and 200,000 packages.
+  The source that has used the least goes next, so one user with a million files cannot
+  hide the projects of others. A reached limit gives a warning.
+
 ## If the bot is broken into
 
 The attacker **gets**: the bot token, the database, the answers to the five requests
-(open ports, SSH settings, containers, outdated services), and outgoing internet access.
+(open ports, SSH settings, containers, outdated services, projects with their packages), and
+outgoing internet access.
 With the token they can read what you write to the bot, hide alerts, or send you a fake
 message with a harmful command. **Read a command before you run it as root.**
 
@@ -83,6 +100,8 @@ These cases give a warning or an "unknown" value, never "safe":
 - The sshd files were changed, but sshd was not reloaded: it may still use the old ones.
 - A process that blocks reading, or too many processes, sockets or open files.
 - Docker is not installed or not running.
+- Projects in stopped containers, in containers of other programs such as Podman, on
+  network disks, and projects without installed packages or a lock file.
 
 These cases are silent:
 
@@ -95,3 +114,9 @@ These cases are silent:
 - A `podman --pid=host` container inside a systemd unit is reported as that unit.
 - A `cron` or `at` job of a user can fake an "outdated `cron.service`" line. It cannot hide a real one.
 - Only the first 20 outdated files of a unit are listed.
+- Projects more than 5 folders below a start folder, or outside `/var/www`, `/srv`, `/opt`,
+  `/home`, `/root` and `projects.paths`, unless a running process works in them.
+- Projects behind a symlink that lies inside a start folder, unless a process works in them.
+- A Python environment outside the project folder, when its program has loaded no compiled
+  package from it. The versions then come from the lock file.
+- Any user can create a false project in a folder of their own. It cannot hide a real one.

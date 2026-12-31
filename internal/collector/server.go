@@ -44,8 +44,12 @@ type server struct {
 	running sync.Mutex    // held while an operation runs
 }
 
-// Run answers requests on the socket from systemd until ctx ends.
-func Run(ctx context.Context) error {
+// Run answers requests on the socket from systemd until ctx ends. configPath is
+// only read when projects are searched.
+func Run(ctx context.Context, configPath string) error {
+	// The unit may use 300 MB. Without a hint, Go would let garbage grow above
+	// that after a big project, and the kernel would kill us.
+	debug.SetMemoryLimit(200 << 20)
 	uid, err := serverLookupUID(serverBotUser)
 	if err != nil {
 		return err
@@ -54,7 +58,7 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return newServer(uid, serverOperations()).serve(ctx, listener)
+	return newServer(uid, serverOperations(configPath)).serve(ctx, listener)
 }
 
 func newServer(botUID uint32, operations map[string]serverOperation) *server {
@@ -79,20 +83,16 @@ func serverExit(operation string) {
 	os.Exit(1)
 }
 
-func serverOperations() map[string]serverOperation {
+func serverOperations(configPath string) map[string]serverOperation {
 	return map[string]serverOperation{
 		OpPorts:      func(ctx context.Context) (any, []string, error) { return readPorts(ctx, "/proc") },
 		OpSSHConfig:  func(ctx context.Context) (any, []string, error) { return readSSHConfig(ctx) },
 		OpContainers: func(ctx context.Context) (any, []string, error) { return readContainers(ctx) },
 		OpServices:   func(ctx context.Context) (any, []string, error) { return readServices(ctx, "/proc") },
-		OpProjects:   serverProjects,
+		OpProjects: func(ctx context.Context) (any, []string, error) {
+			return readProjects(ctx, "/proc", configPath, dockerSocket)
+		},
 	}
-}
-
-// serverProjects keeps the place of the project scanner, which comes in phase 3.
-func serverProjects(context.Context) (any, []string, error) {
-	// A plain nil would drop the field "data" from the answer.
-	return json.RawMessage("null"), []string{"projects: not available yet"}, nil
 }
 
 func serverLookupUID(name string) (uint32, error) {

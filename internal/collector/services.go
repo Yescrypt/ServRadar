@@ -94,22 +94,37 @@ type servicesFound struct {
 // that: reading maps waits for the process's memory lock, which is held while
 // a page is loaded, and the page may come from the user's own file system.
 func servicesCheckInTime(procRoot string, pid int, host servicesHost) servicesFound {
-	done := make(chan servicesFound, 1) // room for one, so a late answer does not wait
+	var found servicesFound
+	err := finishInTime(servicesProcessTime, func() error {
+		found.unit, found.files, found.err = servicesCheckProcess(procRoot, pid, host)
+		return nil
+	})
+	if err != nil {
+		return servicesFound{err: err} // work may still be writing to found
+	}
+	return found
+}
+
+// finishInTime runs work, returns its error and gives up on it after the limit.
+// A blocked system call cannot be cancelled, so work may go on in the
+// background: after an error the caller must not touch anything that work uses.
+func finishInTime(limit time.Duration, work func() error) error {
+	done := make(chan error, 1) // room for one, so a late answer does not wait
 	go func() {
-		var found servicesFound
+		var err error
 		defer func() {
 			if value := recover(); value != nil { // the server's recover does not reach here
-				found = servicesFound{err: fmt.Errorf("panic of type %T", value)}
+				err = fmt.Errorf("panic of type %T", value)
 			}
-			done <- found
+			done <- err
 		}()
-		found.unit, found.files, found.err = servicesCheckProcess(procRoot, pid, host)
+		err = work()
 	}()
 	select {
-	case found := <-done:
-		return found
-	case <-time.After(servicesProcessTime):
-		return servicesFound{err: errServicesStuck}
+	case err := <-done:
+		return err
+	case <-time.After(limit):
+		return errServicesStuck
 	}
 }
 

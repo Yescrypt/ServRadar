@@ -130,15 +130,19 @@ func serverForTest(operations map[string]serverOperation) *server {
 }
 
 func TestServerAnswers(t *testing.T) {
+	broken := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(broken, []byte("nonsense = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	socket, _ := serverStart(t, serverForTest(map[string]serverOperation{
 		OpPorts:    serverReturns([]int{}),
-		OpProjects: serverProjects,
+		OpProjects: serverOperations(broken)[OpProjects],
 	}))
 	tests := []struct{ name, request, want string }{
 		{"ok", serverPortsRequest, `{"v":1,"ok":true,"data":[],"warnings":[]}`},
 		{"newline at the end", serverPortsRequest + "\n", `{"v":1,"ok":true,"data":[],"warnings":[]}`},
-		{"projects", `{"v":1,"op":"projects"}`,
-			`{"v":1,"ok":true,"data":null,"warnings":["projects: not available yet"]}`},
+		{"broken config", `{"v":1,"op":"projects"}`,
+			`{"v":1,"ok":true,"data":[],"warnings":["projects: config.toml is not valid, nothing was scanned"]}`},
 		{"unknown op", `{"v":1,"op":"shell"}`, serverBadAnswer},
 		{"path as a field", `{"v":1,"op":"ports","path":"/etc/shadow"}`, serverBadAnswer},
 		{"too large", serverPortsRequest + strings.Repeat(" ", maxRequestSize), serverBadAnswer},
@@ -154,7 +158,7 @@ func TestServerAnswers(t *testing.T) {
 
 func TestServerOperationsAreTheFiveKnown(t *testing.T) {
 	var names []string
-	for name := range serverOperations() {
+	for name := range serverOperations("") {
 		names = append(names, name)
 	}
 	slices.Sort(names)
