@@ -111,6 +111,17 @@ func TestLanguage(t *testing.T) {
 	}
 }
 
+func TestTokenInConfigIsHidden(t *testing.T) {
+	secret := strings.Repeat("Ab_-9", 7)
+	token := strings.Repeat("1", 9) + ":" + secret
+	path := writeConfig(t, "[[channels]]\nurl = \"https://api.telegram.org/bot"+token+"/\"\n")
+	_, _, stderr := runWith(nil, "bot", "--config", path)
+	checkStream(t, "stderr", stderr, "[token hidden]")
+	if strings.Contains(stderr, secret) {
+		t.Errorf("token is visible: %s", stderr)
+	}
+}
+
 func TestControlCharactersAreStripped(t *testing.T) {
 	// TOML turns the \u escapes into real control characters.
 	path := writeConfig(t, `weekly_day = "a\u001b[31mb\u0007\u009b\u202ec\nd"`)

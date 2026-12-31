@@ -41,6 +41,9 @@ type terminal struct {
 
 func run(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	slog.SetDefault(logging.New(stdout))
+	// A token pasted into the wrong setting would be shown in the error,
+	// and systemd keeps stderr in the journal.
+	stderr = logging.HideTokens(stderr)
 	texts, err := i18n.Load()
 	if err != nil {
 		slog.Error("load translations", "error", err)

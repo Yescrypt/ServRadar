@@ -15,7 +15,13 @@ var tokenPattern = regexp.MustCompile(`[0-9]{6,}(?::|%3[Aa])[A-Za-z0-9_-]{20,}`)
 // New returns a text logger with UTC times that writes to w.
 func New(w io.Writer) *slog.Logger {
 	options := &slog.HandlerOptions{ReplaceAttr: useUTC}
-	return slog.New(slog.NewTextHandler(hideTokens{w}, options))
+	return slog.New(slog.NewTextHandler(HideTokens(w), options))
+}
+
+// HideTokens filters everything written to w. Each Write is checked on its
+// own, so a text must be written in one piece.
+func HideTokens(w io.Writer) io.Writer {
+	return hideTokens{w}
 }
 
 func useUTC(_ []string, attr slog.Attr) slog.Attr {
@@ -25,7 +31,7 @@ func useUTC(_ []string, attr slog.Attr) slog.Attr {
 	return attr
 }
 
-// hideTokens filters the finished log line, so the message, attributes, groups
+// For logs this sees the finished line, so the message, attributes, groups
 // and errors are all covered by one check.
 type hideTokens struct {
 	out io.Writer
