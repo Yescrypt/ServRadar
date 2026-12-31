@@ -7,6 +7,7 @@ package feeds
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Yescrypt/servradar/internal/model"
@@ -28,7 +29,8 @@ const staleAfter = 48 * time.Hour
 type Feeds struct {
 	client  *client
 	store   *store.Store
-	private []string // lower case, see isPrivate; a "*" at the end means "begins with"
+	large   sync.Mutex // held while a very large answer is read
+	private []string   // lower case, see isPrivate; a "*" at the end means "begins with"
 }
 
 // New needs the version of this program for the User-Agent, and the names from

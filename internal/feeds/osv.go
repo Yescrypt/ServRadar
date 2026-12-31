@@ -79,10 +79,11 @@ const (
 	osvMaxVersion  = 100
 	osvMaxSummary  = 300
 	osvMaxMentions = 20
-	osvMaxRefused  = 20      // packages in one run
-	osvSaveEvery   = 200     // details
-	osvMaxFound    = 50_000  // vulnerabilities of all packages in one call
-	osvMaxDetail   = 4 << 20 // several come at the same time, real ones have 0.3 MB
+	osvMaxRefused  = 20       // packages in one run
+	osvSaveEvery   = 200      // details
+	osvMaxFound    = 50_000   // vulnerabilities of all packages in one call
+	osvMaxDetail   = 4 << 20  // several come at the same time
+	osvLargeDetail = 32 << 20 // one at a time, some of Ubuntu (USN) have 6 MB
 	osvKeepAlive   = 7 * 24 * time.Hour
 )
 
@@ -504,7 +505,14 @@ func (w *osvWanted) markOutdated() {
 // osvFetch keeps the saved older detail when the new one cannot be fetched.
 func (f *Feeds) osvFetch(ctx context.Context, w *osvWanted) {
 	var record osvRecord
-	_, err := f.client.do(ctx, request{address: osvVulnURL + url.PathEscape(w.id), limit: osvMaxDetail, read: jsonInto(&record)})
+	question := request{address: osvVulnURL + url.PathEscape(w.id), limit: osvMaxDetail, read: jsonInto(&record)}
+	_, err := f.client.do(ctx, question)
+	if errors.Is(err, errTooLarge) {
+		f.large.Lock() // together they could need too much memory
+		defer f.large.Unlock()
+		question.limit = osvLargeDetail
+		_, err = f.client.do(ctx, question)
+	}
 	if err != nil || record.ID != w.id {
 		// A deleted record never comes back. The problem is still reported by its ID.
 		w.failed = !hasStatus(err, http.StatusNotFound)

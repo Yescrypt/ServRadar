@@ -534,3 +534,18 @@ func TestPackagesWithdrawnAgainValid(t *testing.T) {
 		}
 	}
 }
+
+func TestPackagesLargeDetail(t *testing.T) {
+	record := func(id string, commas int) string {
+		return `{"id":"` + id + `","severity":[{"type":"Ubuntu","score":"high"}],"affected":[{"database_specific":[0` +
+			strings.Repeat(",0", commas) + `]}]}`
+	}
+	// The largest real one, USN-8961-1, has 220 000 commas.
+	o := &fakeOSV{batch: listing(map[string][]string{"a": {"USN-1", "USN-2", "USN-3"}}), detail: map[string]string{
+		"USN-1": record("USN-1", 250_000), "USN-2": record("USN-2", 250_000), "USN-3": record("USN-3", 700_000)}}
+	f := testFeeds(t, o.ServeHTTP)
+	vulns := check(t, f, npm("a"))[0].Vulns
+	if len(vulns) != 3 || !vulns[0].Complete || vulns[1].Severity != "high" || vulns[2].Complete || osvFresh(t, f) {
+		t.Errorf("%+v", vulns)
+	}
+}

@@ -98,3 +98,15 @@ func TestLiveReleaseDates(t *testing.T) {
 		}
 	}
 }
+
+// The largest records that were seen. A limit that is too small would make OSV
+// look out of date for ever.
+func TestLiveLargeRecords(t *testing.T) {
+	f := liveFeeds(t)
+	for _, id := range []string{"USN-8575-1", "USN-8875-1", "USN-8961-1", "USN-9907-1"} {
+		w := &osvWanted{id: id}
+		if f.osvFetch(t.Context(), w); w.failed || w.detail == nil {
+			t.Errorf("%s could not be fetched", id)
+		}
+	}
+}
