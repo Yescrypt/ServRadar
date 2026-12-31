@@ -9,6 +9,39 @@ import (
 	"unicode"
 )
 
+// Package is one installed dependency of a project.
+type Package struct {
+	Ecosystem string `json:"ecosystem"` // "npm", "Packagist", "PyPI": the names that OSV uses
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	Dev       bool   `json:"dev"` // only needed for development
+	// Uncomparable: a version like "dev-main" that cannot be called older or
+	// newer than another. It must be shown as "unknown", not as safe.
+	Uncomparable bool `json:"uncomparable"`
+}
+
+// Where the versions of a project were read from.
+const (
+	SourceInstalled = "installed" // the packages on the disk
+	SourceLock      = "lock"      // a lock file: the disk may hold something else
+	SourceNone      = ""          // versions are unknown
+)
+
+// Project is one application on the server. A folder with two technologies
+// (Laravel and npm) gives two projects.
+type Project struct {
+	ID          string    `json:"id"`           // stable hash of the location
+	Name        string    `json:"name"`         // folder or container name, shown to the user
+	Path        string    `json:"path"`         // full path, inside the container when there is one
+	ContainerID string    `json:"container_id"` // empty when not in Docker
+	Stack       string    `json:"stack"`        // "node", "php", "python"
+	Source      string    `json:"source"`
+	Packages    []Package `json:"packages"`
+	Running     string    `json:"running"`     // "yes", "no", "unknown"
+	StartedAt   time.Time `json:"started_at"`  // zero when unknown
+	ManifestAt  time.Time `json:"manifest_at"` // when the installed packages last changed
+}
+
 // Port is one listening socket on the host.
 type Port struct {
 	Proto   string `json:"proto"` // "tcp", "tcp6", "udp", "udp6"
