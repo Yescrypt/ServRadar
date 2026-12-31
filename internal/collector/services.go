@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Yescrypt/servradar/internal/model"
 )
@@ -16,6 +18,19 @@ const (
 	servicesMaxMaps  = 8 << 20 // bytes read from one /proc/PID/maps; browsers need about 1 MB
 	servicesMaxFiles = 20      // per unit
 )
+
+// Variables so that tests can make them small.
+var (
+	servicesTime        = 60 * time.Second // for all processes
+	servicesProcessTime = 2 * time.Second  // for one process
+)
+
+// servicesMaxStuck bounds the threads that we lose to processes that block us.
+// shortcut: a lost thread stays until its process is gone, restart the
+// collector after such a scan if they ever pile up.
+const servicesMaxStuck = 20
+
+var errServicesStuck = errors.New("process blocks reading")
 
 // Where packages install programs and libraries. /bin, /sbin and /lib are real
 // folders on systems without the merged /usr, and links to /usr elsewhere.
@@ -40,20 +55,62 @@ func readServices(ctx context.Context, procRoot string) ([]model.Service, []stri
 	}
 
 	units := map[string][]string{}
-	warnings := []string{}
+	complete := true
+	stuck := 0
+	started := time.Now()
 	for _, pid := range pids {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
-		unit, files, err := servicesCheckProcess(procRoot, pid, host)
-		if len(files) > 0 {
-			units[unit] = servicesMerge(units[unit], files)
+		if stuck >= servicesMaxStuck || time.Since(started) > servicesTime {
+			complete = false
+			break
 		}
-		if err != nil && !procGone(err) && len(warnings) == 0 {
-			warnings = append(warnings, "services: some processes could not be checked completely")
+		found := servicesCheckInTime(procRoot, pid, host)
+		if len(found.files) > 0 {
+			units[found.unit] = servicesMerge(units[found.unit], found.files)
+		}
+		if found.err != nil && !procGone(found.err) {
+			complete = false
+		}
+		if errors.Is(found.err, errServicesStuck) {
+			stuck++
 		}
 	}
+	warnings := []string{}
+	if !complete {
+		warnings = append(warnings, "services: some processes could not be checked completely")
+	}
 	return servicesBuild(units), warnings, nil
+}
+
+type servicesFound struct {
+	unit  string
+	files []string
+	err   error
+}
+
+// servicesCheckInTime leaves a process behind that blocks us. A user can do
+// that: reading maps waits for the process's memory lock, which is held while
+// a page is loaded, and the page may come from the user's own file system.
+func servicesCheckInTime(procRoot string, pid int, host servicesHost) servicesFound {
+	done := make(chan servicesFound, 1) // room for one, so a late answer does not wait
+	go func() {
+		var found servicesFound
+		defer func() {
+			if value := recover(); value != nil { // the server's recover does not reach here
+				found = servicesFound{err: fmt.Errorf("panic of type %T", value)}
+			}
+			done <- found
+		}()
+		found.unit, found.files, found.err = servicesCheckProcess(procRoot, pid, host)
+	}()
+	select {
+	case found := <-done:
+		return found
+	case <-time.After(servicesProcessTime):
+		return servicesFound{err: errServicesStuck}
+	}
 }
 
 func servicesReadHost(procRoot string) (servicesHost, error) {

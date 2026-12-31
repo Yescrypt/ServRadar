@@ -35,6 +35,9 @@ type SSHConfig struct {
 	PubkeyAuthentication         string `json:"pubkey_authentication"`
 	// HasMatch: a Match block may change these values for some users.
 	HasMatch bool `json:"has_match"`
+	// ReloadPending: the files are newer than the running sshd, which may
+	// still use the old values. A problem is not solved until this is false.
+	ReloadPending bool `json:"reload_pending"`
 }
 
 // Container is one Docker container.

@@ -20,6 +20,7 @@ import (
 const (
 	sshdProgram    = "/usr/sbin/sshd"
 	sshdConfigFile = "/etc/ssh/sshd_config"
+	sshdPIDFile    = "/run/sshd.pid" // sshd writes it at every start and reload
 
 	sshdTimeout   = 10 * time.Second
 	sshdWaitDelay = time.Second // for a child that keeps the pipe open
@@ -39,10 +40,10 @@ var (
 
 // readSSHConfig asks sshd for the settings it really uses.
 func readSSHConfig(ctx context.Context) (model.SSHConfig, []string, error) {
-	return sshReadConfig(ctx, sshdProgram, sshdConfigFile)
+	return sshReadConfig(ctx, sshdProgram, sshdConfigFile, sshdPIDFile)
 }
 
-func sshReadConfig(ctx context.Context, program, configFile string) (model.SSHConfig, []string, error) {
+func sshReadConfig(ctx context.Context, program, configFile, pidFile string) (model.SSHConfig, []string, error) {
 	warnings := []string{}
 	if _, err := os.Stat(program); errors.Is(err, fs.ErrNotExist) {
 		return model.SSHConfig{Ports: []int{}}, warnings, nil
@@ -68,7 +69,37 @@ func sshReadConfig(ctx context.Context, program, configFile string) (model.SSHCo
 		config.HasMatch = true
 		warnings = append(warnings, "ssh: could not check all config files for Match blocks")
 	}
+	config.ReloadPending = sshReloadPending(configFile, pidFile)
+	if config.ReloadPending {
+		warnings = append(warnings, "ssh: settings changed after sshd was started, it may still use the old ones")
+	}
 	return config, warnings, ctx.Err()
+}
+
+// sshReloadPending tells that the config is newer than the running sshd.
+// "sshd -T" reads the files, so without this check an owner who edits them and
+// forgets the reload would be told that the problem is solved.
+// Without a PID file nothing is known to run, and sshd reads the files at start.
+// shortcut: files included from other folders are not looked at.
+func sshReloadPending(configFile, pidFile string) bool {
+	started, err := os.Stat(pidFile)
+	if err != nil {
+		return false
+	}
+	dropIns := configFile + ".d"
+	paths := []string{configFile, dropIns} // the folder changes when a file is added or removed
+	entries, _ := os.ReadDir(dropIns)
+	for _, entry := range entries {
+		paths = append(paths, filepath.Join(dropIns, entry.Name()))
+	}
+	for _, path := range paths {
+		var info syscall.Stat_t
+		// Ctim, because "cp -p" and "mv" keep the old modification time.
+		if syscall.Stat(path, &info) == nil && time.Unix(info.Ctim.Unix()).After(started.ModTime()) {
+			return true
+		}
+	}
+	return false
 }
 
 // sshRunTest runs "sshd -T". Its error text is dropped, because it can quote

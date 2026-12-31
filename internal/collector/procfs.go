@@ -32,7 +32,43 @@ type procProcess struct {
 
 func procOpen(procRoot string, pid int) (procProcess, error) {
 	dir, err := os.OpenRoot(filepath.Join(procRoot, strconv.Itoa(pid)))
-	return procProcess{pid, dir}, err
+	if err != nil {
+		return procProcess{}, err
+	}
+	process := procProcess{pid, dir}
+	if thread := process.survivor(); thread != nil {
+		process.close()
+		process.dir = thread
+	}
+	return process, nil
+}
+
+// survivor returns the folder of a living thread when the main thread has
+// exited, and nil otherwise. The files of such a process are all empty in
+// /proc/PID, although its other threads go on using ports and libraries.
+func (p procProcess) survivor() *os.Root {
+	stat, err := p.readSmall("stat")
+	// The name before ")" is chosen by the process and may contain ")" too.
+	if err != nil || !strings.HasPrefix(stat[strings.LastIndex(stat, ")")+1:], " Z") {
+		return nil
+	}
+	tasks, err := p.dir.Open("task")
+	if err != nil {
+		return nil
+	}
+	defer tasks.Close()
+	names, _ := tasks.Readdirnames(-1)
+	for _, name := range names {
+		thread, err := p.dir.OpenRoot("task/" + name)
+		if err != nil {
+			continue
+		}
+		if _, err := thread.Readlink("exe"); err == nil {
+			return thread
+		}
+		thread.Close()
+	}
+	return nil
 }
 
 func (p procProcess) close() { _ = p.dir.Close() }
@@ -120,11 +156,11 @@ func procCgroupPath(content string) string {
 	return strings.TrimSuffix(cmp.Or(v1, v2), " (deleted)")
 }
 
-// procUnit returns the innermost systemd unit of a cgroup path. Inside a user
-// session the user picks this name, so "nginx.service" here is not proof that
-// it is the system's nginx.
+// procUnit returns the outermost systemd unit of a cgroup path, as systemd does.
+// Names further inside are chosen by the service itself (Delegate=yes), which
+// could call a part of itself "ssh.service".
 func procUnit(cgroup string) string {
-	for _, part := range slices.Backward(strings.Split(cgroup, "/")) {
+	for _, part := range strings.Split(cgroup, "/") {
 		switch filepath.Ext(part) {
 		case ".service", ".socket", ".scope":
 			return model.CleanName(part)

@@ -222,3 +222,13 @@ func FuzzProcNetLine(f *testing.F) {
 		}
 	})
 }
+
+func TestReadPortsOwnerSearchTooLong(t *testing.T) {
+	old := portsOwnerTime
+	t.Cleanup(func() { portsOwnerTime = old })
+	portsOwnerTime = 0
+	ports, warnings := portsTestRead(t, portsTestTree(t))
+	if len(ports) == 0 || len(warnings) != 1 {
+		t.Errorf("want the ports and one warning, got %d ports, %q", len(ports), warnings)
+	}
+}

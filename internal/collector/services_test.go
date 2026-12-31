@@ -2,13 +2,16 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Yescrypt/servradar/internal/model"
 )
@@ -183,4 +186,55 @@ func FuzzServicesMapsLine(f *testing.F) {
 			t.Errorf("unsafe path %q", path)
 		}
 	})
+}
+
+func TestReadServicesBlockingProcess(t *testing.T) {
+	old := servicesProcessTime
+	t.Cleanup(func() { servicesProcessTime = old })
+	servicesProcessTime = 100 * time.Millisecond
+
+	// Opening a FIFO without a writer blocks, like maps of a process whose
+	// memory lock is held.
+	root := procTestTree(t,
+		procTestProcess{pid: 20, cgroup: "/user.slice/user-1000.slice/a.scope", exe: "/usr/bin/a"},
+		procTestProcess{pid: 21, cgroup: "/system.slice/b.service", exe: "/usr/bin/b (deleted)"},
+	)
+	fifo := filepath.Join(root, "20/maps")
+	if err := errors.Join(os.Remove(fifo), syscall.Mkfifo(fifo, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { // let the lost goroutine end
+		if writer, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			writer.Close()
+		}
+	})
+
+	services, warnings := servicesTestRead(t, root)
+	if len(services) != 1 || services[0].Unit != "b.service" || len(warnings) != 1 {
+		t.Errorf("a blocking process hides others: %v, %q", services, warnings)
+	}
+}
+
+func TestReadServicesTooLong(t *testing.T) {
+	old := servicesTime
+	t.Cleanup(func() { servicesTime = old })
+	servicesTime = 0
+	root := procTestTree(t, procTestProcess{pid: 20, cgroup: "/system.slice/a.service", exe: "/usr/bin/a (deleted)"})
+	if services, warnings := servicesTestRead(t, root); len(services) != 0 || len(warnings) != 1 {
+		t.Errorf("got %v, %q", services, warnings)
+	}
+}
+
+func TestReadServicesMainThreadExited(t *testing.T) {
+	root := procTestTree(t, procTestProcess{pid: 20, cgroup: "/system.slice/a.service"}) // no exe
+	procTestFile(t, filepath.Join(root, "20/stat"), "20 (a) b) Z 1 20")
+	thread := filepath.Join(root, "20/task/25")
+	procTestFile(t, filepath.Join(thread, "cgroup"), "0::/system.slice/a.service\n")
+	procTestFile(t, filepath.Join(thread, "maps"), "")
+	procTestLink(t, procTestHostMount, filepath.Join(thread, "ns/mnt"))
+	procTestLink(t, "/usr/bin/a (deleted)", filepath.Join(thread, "exe"))
+	services, warnings := servicesTestRead(t, root)
+	if len(services) != 1 || services[0].Unit != "a.service" || len(warnings) != 0 {
+		t.Errorf("got %v, %q", services, warnings)
+	}
 }

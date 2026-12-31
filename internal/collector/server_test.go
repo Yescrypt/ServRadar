@@ -376,3 +376,31 @@ func TestServerLookupUID(t *testing.T) {
 		t.Error("a missing user gave no error")
 	}
 }
+
+func TestServerHangingOperation(t *testing.T) {
+	release := make(chan struct{})
+	hung := make(chan string, 1)
+	s := serverForTest(map[string]serverOperation{
+		OpPorts: func(context.Context) (any, []string, error) { // like a blocked system call: deaf to ctx
+			<-release
+			return 1, nil, nil
+		},
+		OpSSHConfig: serverReturns(1),
+	})
+	s.hangTimeout = 50 * time.Millisecond
+	s.onHang = func(operation string) {
+		hung <- operation
+		close(release)
+	}
+	socket, _ := serverStart(t, s)
+	serverAsk(t, socket, serverPortsRequest)
+	if got := <-hung; got != OpPorts {
+		t.Errorf("gave up on %q", got)
+	}
+	// A normal operation must not trigger it later.
+	serverAsk(t, socket, serverSSHRequest)
+	time.Sleep(2 * s.hangTimeout)
+	if len(hung) != 0 {
+		t.Error("gave up on a finished operation")
+	}
+}

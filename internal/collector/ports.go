@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Yescrypt/servradar/internal/model"
 )
@@ -28,6 +29,11 @@ const (
 	portsTCPListen      = 0x0A
 	portsUDPUnconnected = 0x07 // a connected UDP socket is a client, not an open port
 )
+
+// A user can make this search very long, for example with processes that share a
+// huge table of open files. The ports themselves must still be reported.
+// A variable so that a test can make it small.
+var portsOwnerTime = 60 * time.Second
 
 var errPortsTooMany = errors.New("too many sockets")
 
@@ -195,6 +201,8 @@ func portsFindOwners(ctx context.Context, procRoot string, sockets map[portsKey]
 		}
 	}
 	owners = map[uint64]portsOwner{}
+	search, cancel := context.WithTimeout(ctx, portsOwnerTime)
+	defer cancel()
 	pids, err := procPIDs(procRoot)
 	complete = err == nil
 	if len(pids) > 0 && pids[0] == 1 {
@@ -204,9 +212,12 @@ func portsFindOwners(ctx context.Context, procRoot string, sockets map[portsKey]
 		if len(missing) == 0 {
 			break
 		}
-		err := portsClaim(ctx, procRoot, pid, missing, owners)
+		err := portsClaim(search, procRoot, pid, missing, owners)
 		if ctx.Err() != nil {
 			return nil, false, ctx.Err()
+		}
+		if search.Err() != nil {
+			return owners, false, nil
 		}
 		if err != nil && !procGone(err) {
 			complete = false

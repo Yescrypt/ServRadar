@@ -36,7 +36,7 @@ func sshTestRead(t *testing.T, script string) (model.SSHConfig, []string) {
 	program, configFile := filepath.Join(folder, "sshd"), filepath.Join(folder, "sshd_config")
 	sshTestWrite(t, program, "#!/bin/sh\n"+script)
 	sshTestWrite(t, configFile, "")
-	config, warnings, err := sshReadConfig(t.Context(), program, configFile)
+	config, warnings, err := sshReadConfig(t.Context(), program, configFile, "/none")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ printf '%%s' '%s'`, fd, sshTestOutput)
 }
 
 func TestSSHNotInstalled(t *testing.T) {
-	config, warnings, err := sshReadConfig(t.Context(), filepath.Join(t.TempDir(), "none"), "/none")
+	config, warnings, err := sshReadConfig(t.Context(), filepath.Join(t.TempDir(), "none"), "/none", "/none")
 	if err != nil || config.Installed || config.Known || len(warnings) != 0 || config.Ports == nil {
 		t.Errorf("got %+v, %q, %v", config, warnings, err)
 	}
@@ -120,7 +120,7 @@ func TestSSHHonoursContext(t *testing.T) {
 	sshTestWrite(t, program, "#!/bin/sh\nexec sleep 5\n")
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	config, _, err := sshReadConfig(ctx, program, filepath.Join(folder, "none"))
+	config, _, err := sshReadConfig(ctx, program, filepath.Join(folder, "none"), "/none")
 	if err == nil || config.Known {
 		t.Errorf("got %+v, %v", config, err)
 	}
@@ -202,8 +202,46 @@ func TestSSHUnsureMatchIsReported(t *testing.T) {
 	folder := t.TempDir()
 	program := filepath.Join(folder, "sshd")
 	sshTestWrite(t, program, "#!/bin/sh\nprintf '%s' '"+sshTestOutput+"'\n")
-	config, warnings, err := sshReadConfig(t.Context(), program, filepath.Join(folder, "none"))
+	config, warnings, err := sshReadConfig(t.Context(), program, filepath.Join(folder, "none"), "/none")
 	if err != nil || !config.Known || !config.HasMatch || len(warnings) != 1 {
 		t.Errorf("got %+v, %q, %v", config, warnings, err)
 	}
+}
+
+func TestSSHReloadPending(t *testing.T) {
+	folder := t.TempDir()
+	configFile, pidFile := filepath.Join(folder, "sshd_config"), filepath.Join(folder, "sshd.pid")
+	write := func(path string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reload := func(at time.Time) {
+		t.Helper()
+		if err := os.Chtimes(pidFile, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(when string, want bool) {
+		t.Helper()
+		if got := sshReloadPending(configFile, pidFile); got != want {
+			t.Errorf("%s: got %v", when, got)
+		}
+	}
+
+	write(configFile)
+	expect("sshd does not run", false)
+	write(pidFile)
+	reload(time.Now().Add(time.Minute))
+	expect("started after the change", false)
+	reload(time.Now().Add(-time.Minute))
+	expect("changed after the start", true)
+
+	configFile = filepath.Join(folder, "other")
+	expect("nothing changed", false)
+	if err := os.Mkdir(configFile+".d", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	expect("new file in the .d folder", true)
 }

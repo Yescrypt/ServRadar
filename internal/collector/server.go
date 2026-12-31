@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"os/user"
 	"runtime/debug"
 	"strconv"
@@ -35,6 +36,8 @@ type server struct {
 	readTimeout      time.Duration
 	operationTimeout time.Duration
 	writeTimeout     time.Duration
+	hangTimeout      time.Duration // after this a running operation is stuck for good
+	onHang           func(operation string)
 	maxAnswerSize    int
 
 	slots   chan struct{} // one entry per open connection
@@ -61,9 +64,19 @@ func newServer(botUID uint32, operations map[string]serverOperation) *server {
 		readTimeout:      5 * time.Second,
 		operationTimeout: 2 * time.Minute,
 		writeTimeout:     30 * time.Second,
+		hangTimeout:      2*time.Minute + 10*time.Second,
+		onHang:           serverExit,
 		maxAnswerSize:    MaxAnswerSize,
 		slots:            make(chan struct{}, serverMaxConnections),
 	}
+}
+
+// serverExit ends the program when an operation ignores its time limit: a
+// blocked system call cannot be cancelled, and the operation would keep all
+// others waiting for ever. systemd starts us again at the next request.
+func serverExit(operation string) {
+	slog.Error("operation hangs, giving up", "op", operation)
+	os.Exit(1)
 }
 
 func serverOperations() map[string]serverOperation {
@@ -205,6 +218,8 @@ func (s *server) perform(ctx context.Context, name string) []byte {
 	defer s.running.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
+	watchdog := time.AfterFunc(s.hangTimeout, func() { s.onHang(name) })
+	defer watchdog.Stop()
 
 	answer, err := serverRunSafely(ctx, s.operations[name])
 	if err == nil && len(answer) > s.maxAnswerSize {

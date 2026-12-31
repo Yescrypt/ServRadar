@@ -128,6 +128,7 @@ func TestProcUnit(t *testing.T) {
 		{"v2 with a group below the unit", "0::/system.slice/systemd-udevd.service/udev\n", "systemd-udevd.service"},
 		{"v1", "12:pids:/system.slice/a.service\n1:name=systemd:/system.slice/ssh.service\n0::/\n", "ssh.service"},
 		{"colon in the name", "0::/system.slice/app@a:b.service\n", "app@a:b.service"},
+		{"name chosen inside a delegated unit", "0::/system.slice/app.service/ssh.service\n", "app.service"},
 		{"docker", "0::/system.slice/docker-0123456789ab.scope\n", "docker-0123456789ab.scope"},
 		{"docker without systemd", "0::/docker/0123456789ab\n", ""},
 		{"socket", "0::/system.slice/ssh.socket\n", "ssh.socket"},
