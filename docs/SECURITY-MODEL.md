@@ -72,6 +72,7 @@ HTTPS, and follows a redirect only on the same host.
 | npm, PyPI, Packagist | name of the package whose new version is recommended |
 | EPSS | CVE numbers |
 | CISA KEV, endoflife.date | nothing |
+| GitHub (releases of ServRadar, once a day) | nothing; `new_version = false` turns it off |
 
 Names that match `private_scopes`, and versions that are not plain versions (they can hold a git
 address), are never sent. Such packages are reported as not checked.
@@ -119,8 +120,22 @@ the services that need a restart come from the collector.
   If a project folder is named like a domain, that name is sent.
 - The commands to copy are built from checked names in quotes. With an unusual name there is no
   command. They run the package manager as the owner of the folder and stop in a folder of root.
+- A message waits in the database until Telegram takes it. An urgent one is never dropped. If the
+  disk is full and nothing can be saved, the bot says so directly.
+- When systemd stops the bot, it says so. After a crash or a power cut it says how long it was away.
+  A server that stays off, or an attacker who kills the bot, causes only silence: if the weekly
+  message does not come, look at the server.
 - `sudo servradar setup` writes only to `/etc/servradar`, never to the folder of the bot. The
   token is typed without echo, belongs to root, and reaches the bot through systemd.
+
+## The package
+
+- The installation scripts download nothing and start nothing before `servradar setup`.
+- If a user `servradar` exists that is not ours, the installation stops, and `purge` leaves it alone.
+- `remove` keeps the settings and the database, `purge` deletes them.
+- ServRadar never updates itself. It only tells that there is a new version.
+- A release is built twice, by CI and by the maintainer, and is signed only if both files are the
+  same. The key is not in CI. See [RELEASE.md](RELEASE.md).
 
 ## If the bot is broken into
 
