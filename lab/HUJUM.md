@@ -69,7 +69,17 @@ Keyin Telegram'da `/tekshir` bosing va `names` papkasidagi loyihalarning xabarin
 
 Boshqa akkauntdan botga yozing: `/start`, `/holat`, 6 marta tasodifiy kod. Keyin egasining xabarini o'sha akkauntga "forward" qilib, tugmasini bosib ko'ring.
 
-Kod bekor bo'lishini ko'rish uchun yangi kod oling (`sudo serverqalqon setup --new-code`), uni begona akkauntdan 5 marta xato tering, keyin to'g'risini egasi yuborsin.
+Kod faqat egasi yo'q botda ishlaydi. Bot holatini chetga olib qo'ying, kodni ko'rmasdan faylga yozing:
+
+```sh
+sudo systemctl stop serverqalqon-bot
+sudo cp -a /var/lib/serverqalqon /root/bot-zaxira
+sudo find /var/lib/serverqalqon -type f -delete
+sudo systemctl start serverqalqon-bot
+sudo sh -c 'umask 077; serverqalqon setup --new-code >/root/kod.txt'
+```
+
+Begona akkauntdan 5 ta xato kod yuboring (8 belgili, masalan `ABCD2345`). Keyin `sudo cat /root/kod.txt` dagi to'g'ri kodni 10 daqiqa ichida yuboring. Oxirida botni to'xtating, `/root/bot-zaxira` ni joyiga qaytaring (`sudo cp -a /root/bot-zaxira/. /var/lib/serverqalqon/`) va botni yoqing.
 
 **Kutiladi:** egasi ulangandan keyin begonaga javob yo'q. 5 xatodan keyin to'g'ri kod ham ishlamaydi.
 
