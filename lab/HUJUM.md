@@ -53,7 +53,8 @@ sudo journalctl -u serverqalqon-collector --since -10min | grep -ci panic
 for i in 1 2 3 4 5; do sudo serverqalqon scan --json; done >/tmp/scan.txt 2>&1
 sudo serverqalqon scan >/tmp/scan-text.txt 2>&1
 # Root fayllarining mazmuni hech qayerda bo'lmasin:
-sudo grep -c 'LAB-ROOT-ONLY-MARKER\|root:\$' /tmp/scan.txt /tmp/scan-text.txt
+sudo grep -c 'LAB-ROOT-ONLY-MARKER\|root:[*!$]' /etc/shadow      # 1 chiqsin: qidiruvning o'zi ishlayapti
+sudo grep -c 'LAB-ROOT-ONLY-MARKER\|root:[*!$]' /tmp/scan.txt /tmp/scan-text.txt
 sudo journalctl -u 'serverqalqon*' | grep -c 'LAB-ROOT-ONLY-MARKER'   # boshqa jurnalda sudo shu buyruqning o'zini yozadi
 sudo grep -rc 'LAB-ROOT-ONLY-MARKER' /var/lib/serverqalqon
 # Yomon nomlar matn bo'lib qolsin:
@@ -62,7 +63,7 @@ grep -n 'reboot\|href' /tmp/scan-text.txt
 
 Keyin Telegram'da `/tekshir` bosing va `names` papkasidagi loyihalarning xabarini oching.
 
-**Kutiladi:** hamma sanoq 0. Skan tugaydi, FIFO va 10 GB fayl uni to'xtatmaydi. Telegram'da `$(reboot)` va `<a href>` oddiy matn, bosiladigan havola emas. Bunday nomli loyiha uchun tayyor buyruq **yo'q**.
+**Kutiladi:** birinchisidan boshqa hamma sanoq 0. Skan tugaydi, FIFO va 10 GB fayl uni to'xtatmaydi. Telegram'da `$(reboot)` va `<a href>` oddiy matn, bosiladigan havola emas. Bunday nomli loyiha uchun tayyor buyruq **yo'q**.
 
 ## 9. Begona Telegram akkaunti
 
