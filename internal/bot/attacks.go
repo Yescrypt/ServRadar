@@ -23,7 +23,7 @@ const (
 	attacksMost = 3                // messages in a day
 
 	// Many addresses with a few tries each are one attack, and one message.
-	crowdGuesses = 300
+	crowdGuesses = 100
 	crowdSize    = 20
 	crowd        = "crowd" // stands for all of them where the told ones are kept
 
