@@ -2,3 +2,8 @@
 token
 .env
 dist/
+*.pem
+*.key
+*.deb
+*.sbom.json
+SHA256SUMS*

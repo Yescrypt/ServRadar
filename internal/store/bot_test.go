@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -91,11 +92,17 @@ func TestWakeSnoozed(t *testing.T) {
 	told(t, s, model.Red)
 	until := time.Now()
 	must(t, s.SnoozeFinding(ctx, "a", until))
-	must(t, s.WakeSnoozed(ctx, until.Add(-time.Hour)))
+	woken, err := s.WakeSnoozed(ctx, until.Add(-time.Hour))
+	if err != nil || len(woken) != 0 {
+		t.Error(woken, err)
+	}
 	if n := pending(t, s); n != 0 {
 		t.Error("too early")
 	}
-	must(t, s.WakeSnoozed(ctx, until.Add(time.Second)))
+	woken, err = s.WakeSnoozed(ctx, until.Add(time.Second))
+	if err != nil || !slices.Equal(woken, []string{"a"}) {
+		t.Error(woken, err)
+	}
 	if n := pending(t, s); n != 1 {
 		t.Error("no reminder")
 	}

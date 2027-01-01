@@ -34,6 +34,7 @@ const (
 
 // allowedHosts is everything that this package may talk to.
 var allowedHosts = map[string]bool{
+	"api.github.com":     true,
 	"api.osv.dev":        true,
 	"www.cisa.gov":       true,
 	"api.first.org":      true,

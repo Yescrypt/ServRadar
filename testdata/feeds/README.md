@@ -15,3 +15,6 @@ Real answers, fetched on 2026-12-31, made smaller by hand:
 - `eol-*.json`: the 12 newest releases of every product.
 - `npm-next.json`, `pypi-django-4.2.16.json`, `packagist-laravel-framework.json`: most fields and
   versions are removed. The real answer for next has 31 MB.
+- `github-releases-cli.json`: the 2 newest releases of cli/cli, fetched on 2027-01-01; most fields and
+  the assets are removed, the texts are cut. It shows the format, ours has the same.
+- `github-releases-servradar.json`: complete answer for our own repository on 2027-01-01, still empty.

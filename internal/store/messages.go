@@ -64,22 +64,33 @@ func (s *Store) Finding(ctx context.Context, fingerprint string) (StoredFinding,
 }
 
 // WakeSnoozed opens the findings whose time is over, so that the owner is
-// reminded also when no scan runs.
-func (s *Store) WakeSnoozed(ctx context.Context, now time.Time) error {
+// reminded also when no scan runs. It returns their fingerprints, sorted.
+func (s *Store) WakeSnoozed(ctx context.Context, now time.Time) ([]string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback() // does nothing after Commit
+	woken, err := wakeSnoozed(ctx, tx, now)
+	if err != nil {
+		return nil, err
+	}
+	return woken, tx.Commit()
+}
+
+// ForgetTold is for a new owner, who has seen nothing yet. The messages of the
+// old one cannot be changed any more, and what still waits was meant for them.
+func (s *Store) ForgetTold(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() // does nothing after Commit
-	if err := wakeSnoozed(ctx, tx, now); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE findings SET notified_severity = NULL, message_id = NULL"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM outbox"); err != nil {
 		return err
 	}
 	return tx.Commit()
-}
-
-// ForgetTold is for a new owner, who has seen nothing yet. The messages of the
-// old one cannot be changed any more.
-func (s *Store) ForgetTold(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE findings SET notified_severity = NULL, message_id = NULL")
-	return err
 }

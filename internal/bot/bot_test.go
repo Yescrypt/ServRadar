@@ -92,7 +92,7 @@ func TestNoChannelsAndRestartInTheScan(t *testing.T) {
 	w.telegram.fail = nil
 	w.now = w.now.Add(sendAgain)
 	w.locked(func() { w.deliver(t.Context()) })
-	w.count(before + 1)
+	w.count(before + 2)                               // also "the check has started"
 	w.contains(w.telegram.last(), "The check failed") // it is told when that is possible
 	w.server.err = nil
 
@@ -314,6 +314,7 @@ func TestManyFindings(t *testing.T) {
 
 func TestScanLimitAndCommands(t *testing.T) {
 	w := linked(t, "uz")
+	w.plan.Parts = map[string]partState{}
 	w.write(owner, "/status")
 	w.contains(w.telegram.last(), "hali tekshirilmagan")
 	w.write(owner, "/tekshir")
@@ -377,7 +378,7 @@ func TestHostileNames(t *testing.T) {
 			}
 			for _, action := range []string{"commands", "back", "ignore", "snooze"} {
 				w.server.findings = []model.Finding{f}
-				if _, err := w.server.Scan(t.Context()); err != nil {
+				if _, err := w.server.Scan(t.Context(), config.Checks{}, false); err != nil {
 					t.Fatal(err)
 				}
 				if err := w.sendCard(t.Context(), f); err != nil {
@@ -459,6 +460,7 @@ func (w *world) t0(key string) string { return w.Bot.t(key, nil) }
 
 func TestErrorsOfTelegram(t *testing.T) {
 	w := linked(t, "en")
+	w.Config.Checks = config.Checks{} // no check runs beside this, the clock is not made for that
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	pauses := []time.Duration{}
@@ -491,7 +493,8 @@ func TestErrorsOfTelegram(t *testing.T) {
 	if fmt.Sprint(pauses) != "[10s 20s 1h0m0s 1m0s 1m0s 1m0s]" {
 		t.Error(pauses)
 	}
-	w.count(2)
+	w.count(3)
+	w.contains(w.message(3), "was stopped")
 	w.contains(w.message(1), "Another program uses the token")
 	w.contains(w.message(2), "does NOT check")
 	if offsets[len(offsets)-1] != 42 {
@@ -504,10 +507,7 @@ func TestErrorsOfTelegram(t *testing.T) {
 
 func TestEverythingOff(t *testing.T) {
 	w := linked(t, "en")
-	w.Config.Checks = config.Checks{}
-	if err := w.saveSummary(t.Context(), &scan.Result{At: w.now}); err != nil {
-		t.Fatal(err)
-	}
+	w.Config.Checks = config.Checks{NewVersion: true} // that says nothing about the server
 	w.write(owner, "/status")
 	w.contains(w.telegram.last(), "no score")
 }
@@ -554,7 +554,7 @@ func TestOneConflict(t *testing.T) {
 func TestUrgentNewsDuringConflict(t *testing.T) {
 	w := linked(t, "en")
 	w.server.findings = []model.Finding{pack("next", model.Red, "kev")}
-	if _, err := w.server.Scan(t.Context()); err != nil {
+	if _, err := w.server.Scan(t.Context(), config.Checks{}, false); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -568,8 +568,9 @@ func TestUrgentNewsDuringConflict(t *testing.T) {
 	if err := w.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
-	w.count(1)
+	w.count(2)
 	w.contains(w.message(1), "next")
+	w.contains(w.message(2), "was stopped")
 }
 
 func TestDamagedDatabase(t *testing.T) {

@@ -216,7 +216,7 @@ func scanOnce(ctx context.Context, cfg config.Config, socket, database string,
 		return nil, err
 	}
 	defer saved.Close()
-	result, err := scan.Run(ctx, scan.Input{Config: cfg, Socket: socket, Saved: saved, Data: open(saved, cfg), Now: time.Now()})
+	result, err := scan.Run(ctx, scan.Input{Config: cfg, Socket: socket, Saved: saved, Data: open(saved, cfg), Version: version, Now: time.Now()})
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func (t terminal) findingText(out io.Writer, f model.Finding) {
 // titleKey: some kinds have a code as the subject, others a name.
 func titleKey(f model.Finding) string {
 	switch f.Kind {
-	case checks.KindOS, checks.KindAutoUpdate, checks.KindReboot, checks.KindRestart, checks.KindSSH:
+	case checks.KindOS, checks.KindAutoUpdate, checks.KindReboot, checks.KindRestart, checks.KindSSH, checks.KindServRadar:
 		return "scan.title_" + f.Kind + "_" + f.Subject
 	}
 	return "scan.title_" + f.Kind

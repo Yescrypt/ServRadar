@@ -20,7 +20,8 @@ const configTemplate = `# ServRadar settings. After a change: sudo systemctl res
 # The name of this server in messages. Do not use a domain or an IP address.
 server_name = "server-1"
 
-# Time zone and time of the weekly report.
+# Time zone, and when messages that can wait are sent: the weekly report on
+# this day, a reminder about urgent jobs every day.
 # timezone = "Asia/Tashkent"
 # weekly_day = "monday"
 # weekly_time = "09:00"
@@ -40,6 +41,7 @@ server_name = "server-1"
 # ports = true
 # ssh = true
 # secret_files = true
+# new_version = true # tell about a new ServRadar; it never updates itself
 `
 
 // The value of a one-line string; what follows it (a comment) is kept.

@@ -56,7 +56,7 @@ func mustWrite(t *testing.T, path string, data []byte) {
 func TestOpenNewDatabase(t *testing.T) {
 	s := mustOpen(t, filepath.Join(t.TempDir(), "s.db"))
 
-	tables := []string{"settings", "findings", "callbacks", "outbox", "feed_cache", "known_ports", "scans"}
+	tables := []string{"settings", "findings", "callbacks", "outbox", "feed_cache", "known_ports"}
 	for _, table := range tables {
 		got := queryString(t, s, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = '"+table+"'")
 		if got != "1" {
@@ -64,7 +64,7 @@ func TestOpenNewDatabase(t *testing.T) {
 		}
 	}
 	pragmas := []struct{ name, want string }{
-		{"user_version", "1"},
+		{"user_version", "2"},
 		{"journal_mode", "wal"},
 		{"busy_timeout", "5000"},
 	}

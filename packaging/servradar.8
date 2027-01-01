@@ -1,0 +1,92 @@
+.TH SERVRADAR 8 "" "ServRadar" "System Administration"
+.SH NAME
+servradar \- find outdated and exposed things on a server
+.SH SYNOPSIS
+.B servradar setup
+.RB [ \-\-lang
+.BR uz | en ]
+.RB [ \-\-new\-code ]
+.RB [ \-\-new\-token ]
+.br
+.B servradar scan
+.RB [ \-\-json ]
+.RB [ \-\-config
+.IR FILE ]
+.br
+.B servradar bot
+.RB [ \-\-config
+.IR FILE ]
+.br
+.B servradar collector
+.RB [ \-\-config
+.IR FILE ]
+.br
+.B servradar version
+.br
+.B servradar help
+.SH DESCRIPTION
+ServRadar looks for outdated packages and exposed settings on a server and
+explains them to the owner in Telegram. It changes nothing on the server, and
+no command sent in Telegram is ever run.
+.SH COMMANDS
+.TP
+.B setup
+Ask for the bot token and the server name, start the services and show the
+one-time code that links the owner. Needs root.
+.B \-\-lang
+chooses the language,
+.B \-\-new\-code
+makes a new code,
+.B \-\-new\-token
+replaces the token.
+.TP
+.B scan
+Check once and print the result, without Telegram and without changing the
+database. The collector must be running. Started by root, it continues as the
+user
+.BR servradar .
+.B \-\-json
+prints JSON.
+.TP
+.B bot
+The checks and the Telegram messages. systemd starts it.
+.TP
+.B collector
+The privileged, read-only helper of the bot. systemd starts it.
+.TP
+.B version
+Print the version and the commit.
+.SH FILES
+.TP
+.I /etc/servradar/config.toml
+Settings. The default values are in
+.IR /usr/share/doc/servradar/config.toml.example .
+.TP
+.I /etc/servradar/token
+The bot token, readable by root only.
+.TP
+.I /etc/servradar/claim
+The one-time code that links the owner.
+.TP
+.I /var/lib/servradar/
+The database and the owner, readable by the user
+.B servradar
+only.
+.TP
+.I /run/servradar/collector.sock
+The socket between the bot and the collector.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+An error.
+.TP
+.B 2
+The command line is wrong.
+.SH SEE ALSO
+.BR systemctl (1),
+.BR journalctl (1)
+.PP
+https://github.com/Yescrypt/ServRadar

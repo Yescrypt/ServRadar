@@ -77,13 +77,15 @@ func checkOf(kind string) config.Checks {
 		return config.Checks{SSH: true}
 	case checks.KindSecretFile:
 		return config.Checks{SecretFiles: true}
+	case checks.KindServRadar:
+		return config.Checks{NewVersion: true}
 	}
 	return config.Checks{}
 }
 
 // withoutOff drops the notes about the checks that Recheck left out itself.
 func withoutOff(notes []assess.Note) []assess.Note {
-	off := offNotes(config.Checks{})
+	off := OffNotes(config.Checks{})
 	return slices.DeleteFunc(slices.Clone(notes), func(n assess.Note) bool {
 		return slices.ContainsFunc(off, func(o assess.Note) bool { return o.Code == n.Code })
 	})

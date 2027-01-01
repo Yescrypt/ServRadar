@@ -49,7 +49,7 @@ func (t terminal) bot(configPath string, getenv func(string) string, stderr io.W
 	}
 	defer saved.Close()
 	b := bot.Bot{Telegram: client, Store: saved, Texts: t.texts, Config: cfg, Claim: bot.DefaultClaim, Owner: bot.DefaultOwner, Now: time.Now, Wait: wait,
-		Server: bot.Local{Config: cfg, Socket: collectclient.DefaultSocket, Saved: saved, Data: newFeeds(saved, cfg)}}
+		Server: &bot.Local{Version: version, Config: cfg, Socket: collectclient.DefaultSocket, Saved: saved, Data: newFeeds(saved, cfg)}}
 	if err := b.Run(ctx); err != nil {
 		slog.Error("the bot stopped", "error", err)
 		return exitError

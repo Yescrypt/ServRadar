@@ -161,9 +161,10 @@ func (b *Bot) resume(ctx context.Context) {
 		return
 	}
 	if b.Store.CorruptCopy != "" {
-		if b.send(ctx, b.t("bot.database_lost", nil), nil) == nil {
+		if b.notify(ctx, "database", b.t("bot.database_lost", nil)) == nil {
 			b.Store.CorruptCopy = ""
 		}
+		b.flush(ctx)
 	}
 	switch b.state.step {
 	case stepLanguage:

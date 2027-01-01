@@ -22,9 +22,7 @@ const (
 
 // What the owner waits for. It is saved, so a restart does not lose it.
 const (
-	dueScan   = "scan"
-	dueReport = "report"
-	dueFailed = "failed" // the news that the scan failed
+	dueScan = "scan"
 )
 
 // state is what the bot remembers in the settings table.
@@ -36,12 +34,17 @@ type state struct {
 	offset   int64
 	offsetAt time.Time
 	lastScan time.Time // that the owner asked for
-	due      string    // what the owner still waits for: dueScan, dueReport or ""
+	due      string    // dueScan while the owner waits for a scan, else ""
+	alive    time.Time // zero after a goodbye
+	// The message that told about the stop, 0 when there was none.
+	stoppedMessage int64
+	stoppedAt      time.Time
 }
 
 func (b *Bot) loadState(ctx context.Context) error {
 	values := map[string]string{}
-	for _, key := range []string{"owner_id", "lang", "step", "bot_id", "update_offset", "update_offset_at", "last_scan", "report_due"} {
+	for _, key := range []string{"owner_id", "lang", "step", "bot_id", "update_offset", "update_offset_at", "last_scan", "report_due",
+		"alive", "stopped_message", "stopped_at"} {
 		value, err := b.Store.Setting(ctx, key)
 		if err != nil {
 			return err
@@ -56,12 +59,18 @@ func (b *Bot) loadState(ctx context.Context) error {
 	b.state = state{owner: owner, lang: values["lang"], step: values["step"],
 		bot: id, offset: offset, offsetAt: time.Unix(offsetAt, 0),
 		lastScan: time.Unix(last, 0), due: values["report_due"]}
+	if alive, _ := strconv.ParseInt(values["alive"], 10, 64); alive != 0 {
+		b.state.alive = time.Unix(alive, 0)
+	}
+	b.state.stoppedMessage, _ = strconv.ParseInt(values["stopped_message"], 10, 64)
+	stoppedAt, _ := strconv.ParseInt(values["stopped_at"], 10, 64)
+	b.state.stoppedAt = time.Unix(stoppedAt, 0)
 	// Root has written the owner into the settings file, that counts more.
 	if configured := b.Config.OwnerID; configured != 0 && configured != owner {
 		if err := b.Store.ForgetTold(ctx); err != nil {
 			return err
 		}
-		b.state.owner, b.state.step, b.state.due = configured, stepLanguage, ""
+		b.state.owner, b.state.step, b.state.due, b.state.stoppedMessage = configured, stepLanguage, "", 0
 		return b.saveState(ctx)
 	}
 	if b.state.owner == 0 && b.Store.CorruptCopy != "" {

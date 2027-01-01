@@ -26,6 +26,7 @@ type Databases interface {
 	assess.Databases
 	checks.SystemFeeds
 	Lifecycles(ctx context.Context) (map[string]feeds.Lifecycle, error)
+	OwnReleases(ctx context.Context) ([]feeds.OwnRelease, error)
 }
 
 // Input of one scan.
@@ -35,6 +36,18 @@ type Input struct {
 	Saved  *store.Store
 	Data   Databases
 	Now    time.Time
+	// Version of this program, to look for a newer one.
+	Version string
+	// Known is what the collector told earlier. With it the projects are not read
+	// again, which is enough to judge them with new data from the internet.
+	Known *Known
+}
+
+// Known is the answer of the collector.
+type Known struct {
+	server      assess.Server
+	warnings    []string
+	projectsErr error
 }
 
 // Result is what a scan found. The JSON is the output of "scan --json".
@@ -50,6 +63,10 @@ type Result struct {
 
 	// CollectorErr is set when the projects could not be read. The rest is checked all the same.
 	CollectorErr error `json:"-"`
+	// NewVersion is a newer ServRadar, or "".
+	NewVersion string `json:"-"`
+	// Known is for a later Input.
+	Known *Known `json:"-"`
 }
 
 // Run checks everything that is switched on and saves the findings.
@@ -64,10 +81,25 @@ func Run(ctx context.Context, in Input) (*Result, error) {
 	if err := in.Saved.SyncFindings(ctx, in.Now, seen.result.Findings, seen.covers); err != nil {
 		return nil, err
 	}
-	if err := in.Saved.PruneFeeds(ctx, in.Now.Add(-keepFeeds)); err != nil {
-		return nil, err
+	if in.Config.Checks.Packages { // the ports are checked too often for this
+		if err := in.Saved.PruneFeeds(ctx, in.Now.Add(-keepFeeds)); err != nil {
+			return nil, err
+		}
+	}
+	if in.Config.Checks.NothingOn() {
+		return seen.result, nil
 	}
 	return seen.result, seen.result.rate(ctx, in.Saved)
+}
+
+// RunPart is Run for some of the checks. Its notes are only about those.
+func RunPart(ctx context.Context, in Input, part config.Checks) (*Result, error) {
+	in.Config.Checks = in.Config.Checks.And(part)
+	result, err := Run(ctx, in)
+	if err == nil {
+		result.Notes = withoutOff(result.Notes)
+	}
+	return result, err
 }
 
 // sight is what one look at the server gives, before anything is saved.
@@ -79,22 +111,27 @@ type sight struct {
 
 // look runs the checks. With a project ID all other projects are left out.
 func look(ctx context.Context, in Input, projectID string) (*sight, error) {
-	result := &Result{At: in.Now, Findings: []model.Finding{}, Notes: offNotes(in.Config.Checks),
+	result := &Result{At: in.Now, Findings: []model.Finding{}, Notes: OffNotes(in.Config.Checks),
 		Ignored: []string{}, Unchecked: []model.Unchecked{}, Warnings: []string{}}
 	seen := &sight{result: result, covers: func(model.Finding) bool { return false }}
 	if in.Config.Checks == (config.Checks{}) {
 		return seen, nil
 	}
-	server, warnings, projectsErr := readServer(ctx, in.Socket)
+	known := in.Known
+	if known == nil {
+		// Reading the projects is work for the disk, the ports do not need it.
+		known = readServer(ctx, in.Socket, in.Config.Checks.Packages || in.Config.Checks.EOL)
+	}
+	server, warnings, projectsErr := known.server, known.warnings, known.projectsErr
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	if projectID != "" {
-		server.Projects = slices.DeleteFunc(server.Projects, func(p model.Project) bool { return p.ID != projectID })
+		server.Projects = slices.DeleteFunc(slices.Clone(server.Projects), func(p model.Project) bool { return p.ID != projectID })
 	}
 	seen.server = server
 	result.Projects, result.Unchecked, result.Warnings = len(server.Projects), server.Unchecked, warnings
-	result.CollectorErr = projectsErr
+	result.CollectorErr, result.Known = projectsErr, known
 
 	packages := func(model.Finding) bool { return false }
 	if in.Config.Checks.Packages {
@@ -105,7 +142,7 @@ func look(ctx context.Context, in Input, projectID string) (*sight, error) {
 		result.add(report.Findings, report.Notes)
 		packages = report.Covers
 	}
-	report, err := checks.Run(ctx, in.serverChecks(server))
+	report, err := checks.Run(ctx, in.serverChecks(server, result))
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +160,7 @@ func runsOldCode(server assess.Server, f model.Finding) bool {
 }
 
 // serverChecks are the ones that the owner did not switch off.
-func (in Input) serverChecks(server assess.Server) []checks.Check {
+func (in Input) serverChecks(server assess.Server, result *Result) []checks.Check {
 	on := in.Config.Checks
 	all := []checks.Check{}
 	if on.Ports {
@@ -146,14 +183,17 @@ func (in Input) serverChecks(server assess.Server) []checks.Check {
 		all = append(all, checks.EOL(checks.EOLInput{System: checks.ReadSystem, Origins: checks.ReadOrigins,
 			Lifecycles: in.Data.Lifecycles, Server: server, ESM: checks.ReadESM, Now: in.Now}))
 	}
+	if on.NewVersion {
+		all = append(all, checks.NewVersion(in.Version, in.Data.OwnReleases, &result.NewVersion))
+	}
 	if on.SecretFiles {
 		all = append(all, checks.SecretFiles(server)) // the slowest one is the last
 	}
 	return all
 }
 
-// offNotes: a check that is switched off must not look like a good result.
-func offNotes(on config.Checks) []assess.Note {
+// OffNotes: a check that is switched off must not look like a good result.
+func OffNotes(on config.Checks) []assess.Note {
 	notes := []assess.Note{}
 	for _, part := range []struct {
 		on   bool
@@ -218,14 +258,20 @@ func (r *Result) Count(severity model.Severity) int {
 	return n
 }
 
-// readServer asks the collector. The error is that of the projects. Without
-// the ports the checks go on and expect the worst.
-func readServer(ctx context.Context, socket string) (assess.Server, []string, error) {
-	projects, unchecked, warnings, projectsErr := collectclient.Projects(ctx, socket)
+// readServer asks the collector. Without the ports the checks go on and expect
+// the worst.
+func readServer(ctx context.Context, socket string, withProjects bool) *Known {
+	var projects []model.Project
+	var unchecked []model.Unchecked
+	var warnings []string
+	var projectsErr error
+	if withProjects {
+		projects, unchecked, warnings, projectsErr = collectclient.Projects(ctx, socket)
+	}
 	if projectsErr != nil {
 		slog.Warn("cannot read the projects", "error", projectsErr)
 	}
-	server := assess.Server{Projects: projects, ProjectsRead: projectsErr == nil,
+	server := assess.Server{Projects: projects, ProjectsRead: withProjects && projectsErr == nil,
 		Unchecked: append([]model.Unchecked{}, unchecked...)} // not null in the JSON
 
 	ports, portWarnings, portsErr := collectclient.Ports(ctx, socket)
@@ -245,7 +291,7 @@ func readServer(ctx context.Context, socket string) (assess.Server, []string, er
 	all := slices.Concat([]string{}, warnings, portWarnings, containerWarnings)
 	// Most servers have no Docker, and that is no problem.
 	all = slices.DeleteFunc(all, func(w string) bool { return w == collector.WarnDockerMissing })
-	return server, all, projectsErr
+	return &Known{server, all, projectsErr}
 }
 
 // hidesContainers is false for the warnings that say that there are none.

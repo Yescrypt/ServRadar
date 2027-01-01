@@ -106,7 +106,7 @@ func (s *Store) SyncFindings(ctx context.Context, now time.Time, found []model.F
 	}
 	defer tx.Rollback() // does nothing after Commit
 
-	if err := wakeSnoozed(ctx, tx, now); err != nil {
+	if _, err := wakeSnoozed(ctx, tx, now); err != nil {
 		return err
 	}
 	stored, err := scanRows(tx.QueryContext(ctx, selectFindings+" WHERE status <> 'resolved'"))
@@ -121,7 +121,7 @@ func (s *Store) SyncFindings(ctx context.Context, now time.Time, found []model.F
 		delete(stored, f.Fingerprint)
 	}
 	// Only the findings that were not found are left.
-	if err := resolveMissing(ctx, tx, stored, checked); err != nil {
+	if err := resolveMissing(ctx, tx, now, stored, checked); err != nil {
 		return err
 	}
 	if err := forgetOld(ctx, tx, now); err != nil {
@@ -154,11 +154,24 @@ func forgetOld(ctx context.Context, tx *sql.Tx, now time.Time) error {
 }
 
 // wakeSnoozed does not ask whether the scan found them: while the collector
-// fails, an urgent finding would stay quiet for ever.
-func wakeSnoozed(ctx context.Context, tx *sql.Tx, now time.Time) error {
-	_, err := tx.ExecContext(ctx, `UPDATE findings SET status = ?, snoozed_until = NULL, notified_severity = NULL
-		WHERE status = ? AND snoozed_until <= ?`, statusOpen, statusSnoozed, now.Unix())
-	return err
+// fails, an urgent finding would stay quiet for ever. It returns what it opened.
+func wakeSnoozed(ctx context.Context, tx *sql.Tx, now time.Time) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `UPDATE findings SET status = ?, snoozed_until = NULL, notified_severity = NULL
+		WHERE status = ? AND snoozed_until <= ? RETURNING fingerprint`, statusOpen, statusSnoozed, now.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var woken []string
+	for rows.Next() {
+		var fingerprint string
+		if err := rows.Scan(&fingerprint); err != nil {
+			return nil, err
+		}
+		woken = append(woken, fingerprint)
+	}
+	slices.Sort(woken) // RETURNING has no order of its own
+	return woken, rows.Err()
 }
 
 func checkUnique(found []model.Finding) error {
@@ -229,20 +242,21 @@ func saveFinding(ctx context.Context, tx *sql.Tx, r findingRow) error {
 		ON CONFLICT (fingerprint) DO UPDATE SET kind = excluded.kind, severity = excluded.severity,
 			project_id = excluded.project_id, subject = excluded.subject, data_json = excluded.data_json,
 			status = excluded.status, first_seen = excluded.first_seen, last_seen = excluded.last_seen,
-			snoozed_until = excluded.snoozed_until, notified_severity = excluded.notified_severity`,
+			snoozed_until = excluded.snoozed_until, notified_severity = excluded.notified_severity,
+			resolved_at = NULL`,
 		r.fingerprint, r.data.Kind, r.severity, r.data.ProjectID, r.data.Subject,
 		string(raw), r.status, r.firstSeen, r.lastSeen, r.snoozedUntil, r.notified)
 	return err
 }
 
-func resolveMissing(ctx context.Context, tx *sql.Tx, missing map[string]findingRow, checked func(model.Finding) bool) error {
+func resolveMissing(ctx context.Context, tx *sql.Tx, now time.Time, missing map[string]findingRow, checked func(model.Finding) bool) error {
 	for fingerprint, r := range missing {
 		// An unreadable row cannot be shown to checked, so it stays.
 		if r.dataErr != nil || !checked(r.data.Finding) {
 			continue
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE findings SET status = ?, snoozed_until = NULL WHERE fingerprint = ?",
-			statusResolved, fingerprint)
+		_, err := tx.ExecContext(ctx, "UPDATE findings SET status = ?, snoozed_until = NULL, resolved_at = ? WHERE fingerprint = ?",
+			statusResolved, now.Unix(), fingerprint)
 		if err != nil {
 			return err
 		}
@@ -363,6 +377,14 @@ func (s *Store) setStatus(ctx context.Context, fingerprint, status string, until
 		return ErrNoFinding
 	}
 	return err
+}
+
+// SolvedSince counts the red and yellow findings that were solved since then.
+func (s *Store) SolvedSince(ctx context.Context, since time.Time) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM findings
+		WHERE status = ? AND severity IN ('red', 'yellow') AND resolved_at >= ?`, statusResolved, since.Unix()).Scan(&count)
+	return count, err
 }
 
 // OpenCopy opens a private copy of the database at path, made in dir, so that

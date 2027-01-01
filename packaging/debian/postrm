@@ -1,0 +1,37 @@
+#!/bin/sh
+# "remove" keeps settings and data; "purge" deletes them, then the user.
+set -e
+
+#CHECK_USER#
+
+# The user goes only if this package made it. Failing here would leave a
+# package that cannot be purged, so problems are only reported.
+delete_user() {
+	user_is_ours || return 0
+	if command -v userdel >/dev/null; then
+		userdel servradar || echo "servradar: could not delete the user 'servradar'." >&2
+	else
+		echo "servradar: userdel is missing, the user 'servradar' was kept." >&2
+		return 0
+	fi
+	# userdel usually takes the group with it.
+	if ! getent passwd servradar >/dev/null && getent group servradar >/dev/null; then
+		groupdel servradar || echo "servradar: could not delete the group 'servradar'." >&2
+	fi
+}
+
+if [ "$1" = purge ]; then
+	rm -rf /etc/servradar /var/lib/servradar
+	# Links left by "systemctl enable" when systemd was not running at removal.
+	rm -f /etc/systemd/system/multi-user.target.wants/servradar-bot.service \
+		/etc/systemd/system/sockets.target.wants/servradar-collector.socket
+	delete_user
+fi
+
+case $1 in
+remove | purge)
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload
+	fi
+	;;
+esac

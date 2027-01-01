@@ -1,0 +1,68 @@
+#!/bin/sh
+# Root runs this. It creates the user and the folders and never uses the network.
+set -e
+
+#CHECK_USER#
+
+# Never follows a link: root would change whatever the link points to.
+check_folder() {
+	[ ! -L "$1" ] || refuse "$1 is a symbolic link."
+	[ ! -e "$1" ] || [ -d "$1" ] || refuse "$1 is not a folder."
+}
+
+# The same rule as "servradar setup": owned by root, writable by nobody else.
+make_config_folder() {
+	dir=/etc/servradar
+	check_folder "$dir"
+	if [ -d "$dir" ]; then
+		[ "$(stat -c %u "$dir")" = 0 ] || refuse "$dir does not belong to root."
+		[ -z "$(find "$dir" -maxdepth 0 -perm /022)" ] || refuse "others can write into $dir."
+	else
+		mkdir -m 0750 "$dir"
+	fi
+	chown -h root:servradar "$dir"
+	chmod 0750 "$dir"
+}
+
+make_data_folder() {
+	dir=/var/lib/servradar
+	check_folder "$dir"
+	if [ -d "$dir" ]; then
+		[ "$(stat -c %U "$dir")" = servradar ] || refuse "$dir does not belong to the user 'servradar'."
+	else
+		mkdir -m 0700 "$dir"
+	fi
+	chown -h servradar:servradar "$dir"
+	chmod 0700 "$dir"
+}
+
+# After an upgrade the running services must use the new program. A service
+# that fails to start must not leave the package half installed.
+restart_services() {
+	# The socket cannot restart while the collector holds it; the next
+	# request starts the collector again.
+	systemctl stop servradar-collector.service &&
+		systemctl restart servradar-collector.socket servradar-bot.service ||
+		echo "servradar: the services did not restart, see: systemctl status servradar-bot" >&2
+}
+
+[ "$1" = configure ] || exit 0
+
+check_user
+if ! getent passwd servradar >/dev/null; then
+	useradd --system --user-group --no-create-home --home-dir /nonexistent \
+		--shell /usr/sbin/nologin --comment "$comment" servradar
+fi
+make_config_folder
+make_data_folder
+
+# "servradar setup" enables the services; until then nothing is started.
+set_up=
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload
+	if systemctl is-enabled --quiet servradar-bot.service || systemctl is-active --quiet servradar-bot.service; then
+		set_up=yes
+		restart_services
+	fi
+fi
+[ -n "$set_up" ] || echo "ServRadar is installed. To set it up, run: sudo servradar setup"

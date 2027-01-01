@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"runtime/debug"
 	"slices"
 	"time"
 
@@ -20,22 +21,43 @@ type Local struct {
 	Socket string // of the collector
 	Saved  *store.Store
 	Data   scan.Databases
+	// Version of this program.
+	Version string
+
+	known *scan.Known // the packages that were read last, nil when they may have changed
 }
 
-func (l Local) input() scan.Input {
-	return scan.Input{Config: l.Config, Socket: l.Socket, Saved: l.Saved, Data: l.Data, Now: time.Now()}
+func (l *Local) input() scan.Input {
+	return scan.Input{Config: l.Config, Socket: l.Socket, Saved: l.Saved, Data: l.Data, Version: l.Version, Now: time.Now()}
 }
 
-// Scan checks everything.
-func (l Local) Scan(ctx context.Context) (*scan.Result, error) { return scan.Run(ctx, l.input()) }
+// Scan is never called twice at the same time, nor beside Recheck.
+func (l *Local) Scan(ctx context.Context, some config.Checks, known bool) (*scan.Result, error) {
+	// The answers about many packages need much memory for a moment. Without this
+	// the bot would keep it for minutes on a small server.
+	defer debug.FreeOSMemory()
+	in := l.input()
+	if known {
+		in.Known = l.known
+	}
+	result, err := scan.RunPart(ctx, in, some)
+	if some.Packages {
+		l.known = nil
+		if err == nil && result.CollectorErr == nil {
+			l.known = result.Known
+		}
+	}
+	return result, err
+}
 
 // Recheck looks at one finding again.
-func (l Local) Recheck(ctx context.Context, f model.Finding) (*scan.Checked, error) {
+func (l *Local) Recheck(ctx context.Context, f model.Finding) (*scan.Checked, error) {
+	l.known = nil // the owner has changed something: the old list would bring it back
 	return scan.Recheck(ctx, l.input(), f)
 }
 
 // Ports lists the open ports. complete is false when some may be missing.
-func (l Local) Ports(ctx context.Context) (open []checks.OpenPort, complete bool, err error) {
+func (l *Local) Ports(ctx context.Context) (open []checks.OpenPort, complete bool, err error) {
 	ports, warnings, err := collectclient.Ports(ctx, l.Socket)
 	if err != nil {
 		return nil, false, err

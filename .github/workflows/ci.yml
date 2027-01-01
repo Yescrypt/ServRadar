@@ -89,3 +89,24 @@ jobs:
           go build -trimpath -o dist/servradar-${{ matrix.goarch }} ./cmd/servradar
       - name: check static binary
         run: file dist/servradar-${{ matrix.goarch }} | grep -q 'statically linked'
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: the package is the same when built twice
+        run: |
+          git clone . "$RUNNER_TEMP/second"
+          packaging/build-deb.sh 0.0.0 amd64 "$RUNNER_TEMP/dist"
+          "$RUNNER_TEMP/second/packaging/build-deb.sh" 0.0.0 amd64 "$RUNNER_TEMP/again"
+          diff -r "$RUNNER_TEMP/dist" "$RUNNER_TEMP/again"
+          sha256sum "$RUNNER_TEMP"/dist/* # to compare with a build at home
+      - name: install, remove and purge
+        run: sudo env CI=true packaging/test-deb.sh "$RUNNER_TEMP/dist/servradar_0.0.0_amd64.deb"

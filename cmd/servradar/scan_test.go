@@ -56,6 +56,8 @@ func answer(data, warnings string) string {
 // fakeDatabases knows one critical vulnerability of lodash.
 type fakeDatabases struct{}
 
+func (fakeDatabases) OwnReleases(context.Context) ([]feeds.OwnRelease, error) { return nil, nil }
+
 func (fakeDatabases) Packages(_ context.Context, packages []model.Package) ([]feeds.PackageResult, bool, error) {
 	results := []feeds.PackageResult{}
 	for _, p := range packages {
@@ -306,7 +308,7 @@ func TestServerFindingTexts(t *testing.T) {
 			checks.KindAutoUpdate: {checks.SubjectAutoUpdateOff, checks.SubjectNotRunning},
 			checks.KindReboot:     {checks.SubjectReboot}, checks.KindRestart: {checks.SubjectServices},
 			checks.KindSSH: {checks.SubjectEmptyPasswords, checks.SubjectPasswords},
-			checks.KindEOL: {"php"}, checks.KindPort: {"redis 6379/tcp"}, checks.KindSecretFile: {"example.com/.env"},
+			checks.KindEOL: {"php"}, checks.KindPort: {"redis 6379/tcp"}, checks.KindSecretFile: {"example.com/.env"}, checks.KindServRadar: {checks.SubjectServRadar},
 		} {
 			for _, subject := range subjects {
 				var out strings.Builder

@@ -144,17 +144,28 @@ type fakeServer struct {
 	err      error
 	outcome  scan.Outcome
 	ports    []checks.OpenPort
-	scans    int
+	scans    int // of the packages
+	parts    []config.Checks
+	scan     func(config.Checks)
+
+	collectorErr error
+	newVersion   string
 }
 
-func (s *fakeServer) Scan(ctx context.Context) (*scan.Result, error) {
-	s.scans++
+func (s *fakeServer) Scan(ctx context.Context, some config.Checks, _ bool) (*scan.Result, error) {
+	s.parts = append(s.parts, some)
+	if some.Packages {
+		s.scans++
+	}
+	if s.scan != nil {
+		s.scan(some)
+	}
 	if s.err != nil {
 		return nil, s.err
 	}
 	all := func(model.Finding) bool { return true }
-	score := 0
-	return &scan.Result{At: s.b.Now(), Projects: 3, Notes: s.notes, Score: &score}, s.b.Store.SyncFindings(ctx, s.b.Now(), s.findings, all)
+	return &scan.Result{At: s.b.Now(), Projects: 3, Notes: s.notes, CollectorErr: s.collectorErr, NewVersion: s.newVersion},
+		s.b.Store.SyncFindings(ctx, s.b.Now(), s.findings, all)
 }
 
 func (s *fakeServer) Recheck(ctx context.Context, f model.Finding) (*scan.Checked, error) {
@@ -196,10 +207,12 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(func() { saved.Close() })
 	w := &world{t: t, telegram: &fakeTelegram{t: t}, server: &fakeServer{}, now: time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)}
 	w.Bot = &Bot{Telegram: w.telegram, Server: w.server, Store: saved, Texts: texts, Claim: filepath.Join(t.TempDir(), "claim"),
-		Owner:  filepath.Join(t.TempDir(), "owner.json"),
-		Config: config.Config{ServerName: "server-1", Channels: []config.Channel{{Name: "News", URL: "https://t.me/x"}}},
-		Now:    func() time.Time { return w.now },
-		Wait:   func(context.Context, time.Duration) error { return nil }, strange: map[int64]time.Time{}}
+		Owner: filepath.Join(t.TempDir(), "owner.json"),
+		Config: config.Config{ServerName: "server-1", WeeklyDay: "monday", WeeklyTime: "09:00", Timezone: "UTC",
+			Checks:   config.Checks{Packages: true, OS: true, EOL: true, Ports: true, SSH: true, SecretFiles: true, NewVersion: true},
+			Channels: []config.Channel{{Name: "News", URL: "https://t.me/x"}}},
+		Now:  func() time.Time { return w.now },
+		Wait: func(context.Context, time.Duration) error { return nil }, strange: map[int64]time.Time{}, plan: plan{Parts: map[string]partState{}}}
 	w.server.b = w.Bot
 	w.writeClaim("salt")
 	return w
@@ -222,10 +235,20 @@ func linked(t *testing.T, lang string) *world {
 	t.Helper()
 	w := newWorld(t)
 	w.state = state{owner: owner, lang: lang, step: stepDone}
+	for _, p := range parts { // everything was checked a moment ago
+		w.plan.Parts[p.name] = partState{Next: w.now.Add(p.every), Done: w.now}
+	}
 	if err := w.saveState(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	return w
+}
+
+// sendCard is what "open" does.
+func (w *world) sendCard(ctx context.Context, f model.Finding) error {
+	err := w.addFinding(ctx, f.Fingerprint, reply)
+	w.flush(ctx)
+	return err
 }
 
 // round is what Run does with one update.

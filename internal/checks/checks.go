@@ -26,6 +26,7 @@ const (
 	KindPort       = "port"
 	KindSSH        = "ssh"
 	KindSecretFile = "secret_file"
+	KindServRadar  = "servradar" // this program itself has a known hole
 )
 
 // A variable so that a test can make it small.

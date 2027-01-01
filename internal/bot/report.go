@@ -2,7 +2,6 @@ package bot
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/Yescrypt/servradar/internal/assess"
 	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/scan"
 	"github.com/Yescrypt/servradar/internal/store"
 	"github.com/Yescrypt/servradar/internal/telegram"
 )
@@ -24,16 +22,7 @@ const (
 	sendAgain   = 10 * time.Minute
 )
 
-// summary is what a report needs beside the stored findings.
-type summary struct {
-	At       time.Time
-	Projects int
-	Notes    []assess.Note
-	Warnings int
-	Rated    bool // false: everything is switched off
-}
-
-// startScan runs a whole scan and then reports. The caller has told the owner.
+// startScan runs all checks and then reports. The caller has told the owner.
 func (b *Bot) startScan(ctx context.Context) {
 	if b.busy {
 		return
@@ -42,131 +31,67 @@ func (b *Bot) startScan(ctx context.Context) {
 	if err := b.saveState(ctx); err != nil {
 		slog.Error("save the state", "error", err)
 	}
-	b.start(ctx, scanTime, func(limited context.Context) func() {
-		result, err := b.Server.Scan(limited)
-		return func() { b.scanned(ctx, result, err) }
-	})
+	all := slices.DeleteFunc(b.active(), func(p part) bool { return p.name == partAttacks })
+	b.runParts(ctx, all, func(failed bool) { b.scanned(ctx, failed) })
 }
 
-func (b *Bot) scanned(ctx context.Context, result *scan.Result, err error) {
+// scanned tells the result, and then the most urgent findings one by one.
+func (b *Bot) scanned(ctx context.Context, failed bool) {
+	most := separateMax
+	if b.state.step == stepScan {
+		most = 1 // the first impression must not be a flood
+	}
+	reds, err := b.pending(ctx, model.Red) // the report tells them, then they are not pending
 	if err == nil {
-		err = b.saveSummary(ctx, result)
+		if failed {
+			err = b.add(ctx, "failed", reply, waiting{About: aboutText, Text: b.t("bot.scan_failed", nil)})
+		} else {
+			err = b.add(ctx, aboutReport, reply, waiting{About: aboutReport})
+		}
 	}
 	if err != nil {
-		slog.Error("the scan failed", "error", err)
-		b.state.due = dueFailed
-	} else {
-		b.state.due = dueReport
+		slog.Error("save the report", "error", err)
+		return // it is made again after a restart
+	}
+	b.state.due = ""
+	if b.state.step == stepScan {
+		b.state.step = stepDone // ends the first start
 	}
 	if err := b.saveState(ctx); err != nil {
 		slog.Error("save the state", "error", err)
+	}
+	b.flush(ctx)
+	if !failed {
+		for _, f := range reds[:min(most, len(reds))] {
+			if err := b.addFinding(ctx, f.Fingerprint, urgent); err != nil {
+				slog.Error("save a message", "error", err)
+			}
+		}
 	}
 	b.nextTry = time.Time{}
 	b.deliver(ctx)
 }
 
-func (b *Bot) saveSummary(ctx context.Context, r *scan.Result) error {
-	raw, err := json.Marshal(summary{At: r.At, Projects: r.Projects, Notes: r.Notes, Warnings: len(r.Warnings), Rated: r.Score != nil})
-	if err != nil {
-		return err
-	}
-	return b.Store.SaveSettings(ctx, map[string]string{"summary": string(raw)})
-}
-
-// finishFirst ends the first start.
-func (b *Bot) finishFirst(ctx context.Context) {
-	if b.state.step == stepScan {
-		b.state.step = stepDone
-	}
-	if err := b.saveState(ctx); err != nil {
-		slog.Error("save the state", "error", err)
-	}
-}
-
-// deliver sends everything that the owner does not know yet. It runs after
-// every answer of Telegram, so what failed is tried again.
+// deliver finds out what the owner does not know yet and sends what waits.
 func (b *Bot) deliver(ctx context.Context) {
-	if b.state.owner == 0 || b.Now().Before(b.nextTry) || b.state.step != stepDone && b.state.due != dueReport && b.state.due != dueFailed {
+	if b.state.owner == 0 {
 		return
 	}
-	if err := errors.Join(b.cleanSolved(ctx), b.deliverNews(ctx)); err != nil && ctx.Err() == nil {
-		slog.Warn("not everything could be delivered", "error", err)
+	// During the first start and while the owner waits for a report, that one
+	// comes first.
+	if b.state.step == stepDone && b.state.due != dueScan {
+		if err := errors.Join(b.queueNews(ctx, separateMax), b.planMessages(ctx)); err != nil && ctx.Err() == nil {
+			slog.Error("not every message could be planned", "error", err)
+		}
+	}
+	b.flush(ctx)
+	if b.Now().Before(b.nextTry) {
+		return
+	}
+	if err := b.cleanSolved(ctx); err != nil && ctx.Err() == nil {
+		slog.Warn("old messages could not be changed", "error", err)
 		b.nextTry = b.Now().Add(sendAgain)
 	}
-}
-
-func (b *Bot) deliverNews(ctx context.Context) error {
-	switch b.state.due {
-	case dueFailed:
-		if err := b.send(ctx, b.t("bot.scan_failed", nil), nil); err != nil {
-			return err
-		}
-		b.state.due = "" // the owner can ask again
-		b.finishFirst(ctx)
-	case dueReport:
-		text, shown, rows, err := b.report(ctx)
-		if err != nil {
-			return err
-		}
-		if err := b.send(ctx, text, rows); err != nil {
-			return err
-		}
-		most := separateMax
-		if b.state.step == stepScan {
-			most = 1 // the first impression must not be a flood
-		}
-		b.state.due = ""
-		b.finishFirst(ctx)
-		return b.tellPending(ctx, most, shown)
-	}
-	if b.busy {
-		return nil // the scan tells what it finds itself
-	}
-	if err := b.Store.WakeSnoozed(ctx, b.Now()); err != nil {
-		return err
-	}
-	return b.tellPending(ctx, separateMax, nil)
-}
-
-// tellPending sends the most urgent findings as own messages. The others are in
-// the report, which has shown some by name, or in a list of their own.
-func (b *Bot) tellPending(ctx context.Context, most int, shown []store.StoredFinding) error {
-	reported := shown != nil
-	pending, err := b.Store.PendingFindings(ctx)
-	if err != nil || len(pending) == 0 {
-		return err
-	}
-	separate := 0
-	for separate < len(pending) && separate < most && (pending[separate].Severity == model.Red || !reported && len(pending) <= most) {
-		separate++
-	}
-	rest := pending[separate:]
-	if !reported && len(rest) > 0 {
-		text := b.t("bot.news", map[string]string{"server": b.Config.ServerName, "count": number(len(rest))}) + "\n\n" + b.jobs(rest, 0)
-		shown = rest[:shownOf(rest)]
-		rows := b.buttons(ctx, "", []choice{{b.t("bot.show_all", nil), "list 0"}})
-		if err := b.send(ctx, text, rows); err != nil {
-			return err
-		}
-	}
-	for _, f := range rest {
-		// A red one that was only counted is told next time.
-		if f.Severity == model.Red && !slices.ContainsFunc(shown, func(s store.StoredFinding) bool { return s.Fingerprint == f.Fingerprint }) {
-			continue
-		}
-		if err := b.told(ctx, f); err != nil {
-			return err
-		}
-	}
-	for _, f := range pending[:separate] {
-		if err := b.sendCard(ctx, f.Finding); err != nil {
-			return err
-		}
-		if err := b.told(ctx, f); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // shownOf is how many of a sorted list are shown by name: a page, but no red
@@ -179,12 +104,14 @@ func shownOf(list []store.StoredFinding) int {
 	return min(len(list), max(pageSize, min(reds, redsMost)))
 }
 
-func (b *Bot) told(ctx context.Context, f store.StoredFinding) error {
-	err := b.Store.MarkNotified(ctx, f.Fingerprint, f.Severity)
-	if errors.Is(err, store.ErrNoFinding) {
-		return nil
+// told remembers that the owner knows them.
+func (b *Bot) told(ctx context.Context, list ...store.StoredFinding) error {
+	for _, f := range list {
+		if err := b.Store.MarkNotified(ctx, f.Fingerprint, f.Severity); err != nil && !errors.Is(err, store.ErrNoFinding) {
+			return err
+		}
 	}
-	return err
+	return nil
 }
 
 // cleanSolved takes the details of solved findings out of the chat: an old
@@ -218,8 +145,7 @@ func (b *Bot) replace(ctx context.Context, message int64, text string) error {
 }
 
 func (b *Bot) status(ctx context.Context) {
-	saved, err := b.Store.Setting(ctx, "summary")
-	if err == nil && saved == "" {
+	if _, any := b.summary(); !any {
 		key := "bot.not_scanned"
 		if b.busy {
 			key = "bot.busy"
@@ -227,13 +153,11 @@ func (b *Bot) status(ctx context.Context) {
 		_ = b.send(ctx, b.t(key, nil), nil)
 		return
 	}
-	text, _, rows, reportErr := b.report(ctx)
-	if err := errors.Join(err, reportErr); err != nil {
-		slog.Error("make the report", "error", err)
-		_ = b.send(ctx, b.t("bot.error", nil), nil)
+	if err := b.add(ctx, aboutReport, reply, waiting{About: aboutReport}); err != nil {
+		slog.Error("save a message", "error", err)
 		return
 	}
-	_ = b.send(ctx, text, rows)
+	b.flush(ctx)
 }
 
 // open returns the findings that the owner does not ignore, the urgent first.
@@ -242,20 +166,13 @@ func (b *Bot) open(ctx context.Context) ([]store.StoredFinding, error) {
 	return slices.DeleteFunc(all, func(f store.StoredFinding) bool { return f.Status == "ignored" }), err
 }
 
-// report is the text about the whole server and the findings that it names. It
-// counts jobs, not vulnerabilities.
-func (b *Bot) report(ctx context.Context) (text string, shown []store.StoredFinding, rows [][]telegram.Button, err error) {
-	saved, err := b.Store.Setting(ctx, "summary")
-	if err != nil {
-		return "", nil, nil, err
-	}
-	last := summary{}
-	if err := json.Unmarshal([]byte(saved), &last); err != nil {
-		return "", nil, nil, err
-	}
+// writeReport is the message about the whole server. It counts jobs, not
+// vulnerabilities.
+func (b *Bot) writeReport(ctx context.Context) (*letter, error) {
+	last, _ := b.summary()
 	list, err := b.open(ctx)
 	if err != nil {
-		return "", nil, nil, err
+		return nil, err
 	}
 	count := map[model.Severity]int{}
 	for _, f := range list {
@@ -266,14 +183,14 @@ func (b *Bot) report(ctx context.Context) (text string, shown []store.StoredFind
 		"score": number(assess.Score(count[model.Red], count[model.Yellow])), "grey": number(count[model.Grey]), "icon": icon(list)}
 
 	title, verdict := "bot.report_title", "bot.report_jobs"
-	if !last.Rated {
+	if b.Config.Checks.NothingOn() {
 		title = "bot.report_unrated"
 	}
 	if len(jobs) == 0 {
 		verdict = "bot.report_no_jobs"
 	}
 	parts := []string{b.t(title, params), b.t(verdict, params)}
-	shown = jobs[:shownOf(jobs)]
+	shown := jobs[:shownOf(jobs)]
 	if len(shown) > 0 {
 		parts = append(parts, b.jobs(shown, 0))
 	}
@@ -286,8 +203,13 @@ func (b *Bot) report(ctx context.Context) (text string, shown []store.StoredFind
 	if unknown := b.unknown(last); unknown != "" {
 		parts = append(parts, unknown)
 	}
-	parts = append(parts, b.t("bot.report_time", map[string]string{"time": b.clock(last.At)}))
-	return strings.Join(parts, "\n\n"), shown, b.listButtons(ctx, shown, 0, len(list)), nil
+	if !last.At.IsZero() {
+		parts = append(parts, b.t("bot.report_time", map[string]string{"time": b.clock(last.At)}))
+	}
+	return &letter{strings.Join(parts, "\n\n"), b.listButtons(ctx, shown, 0, len(list)), func(int64) error {
+		// The others were only counted. That is enough, but not for urgent ones.
+		return b.told(ctx, slices.Concat(shown, list[count[model.Red]:])...)
+	}}, nil
 }
 
 func icon(list []store.StoredFinding) string {
@@ -297,16 +219,18 @@ func icon(list []store.StoredFinding) string {
 	return icons[list[0].Severity]
 }
 
-// clock shows a moment in the time zone of the settings.
-func (b *Bot) clock(at time.Time) string {
-	place := time.Local
+// zone is the time zone of the settings. Empty means the one of the server,
+// while time.LoadLocation would take UTC.
+func (b *Bot) zone() *time.Location {
 	if b.Config.Timezone != "" {
 		if zone, err := time.LoadLocation(b.Config.Timezone); err == nil {
-			place = zone
+			return zone
 		}
 	}
-	return at.In(place).Format("2006-01-02 15:04")
+	return time.Local
 }
+
+func (b *Bot) clock(at time.Time) string { return at.In(b.zone()).Format("2006-01-02 15:04") }
 
 // jobs is a numbered list, one line for each.
 func (b *Bot) jobs(list []store.StoredFinding, offset int) string {
@@ -366,6 +290,9 @@ func (b *Bot) unknown(last summary) string {
 		if line := b.note(note); !slices.Contains(lines, line) {
 			lines = append(lines, line)
 		}
+	}
+	if last.Late {
+		lines = append(lines, b.t("bot.late", nil))
 	}
 	if last.Warnings > 0 {
 		lines = append(lines, b.t("bot.warnings", map[string]string{"count": number(last.Warnings)}))

@@ -79,7 +79,10 @@ func TestChecksAreIndependent(t *testing.T) {
 		"permit_root_login":"no","permit_empty_passwords":"no","pubkey_authentication":"yes"}`)
 
 	first := run(map[string]string{"projects": failed, "ports": redis, "containers": answer("[]"), "ssh_config": password})
-	if first.CollectorErr == nil || len(first.Findings) != 2 || first.Findings[0].Severity != model.Red || *first.Score > 40 {
+	if first.CollectorErr != nil { // reading them is much work, and the ports do not need it
+		t.Error("the projects were asked:", first.CollectorErr)
+	}
+	if len(first.Findings) != 2 || first.Findings[0].Severity != model.Red || *first.Score > 40 {
 		t.Errorf("without projects: %+v, score %v", first, first.Score)
 	}
 	second := run(map[string]string{"projects": answer("[]"), "ports": failed, "containers": failed, "ssh_config": failed})
@@ -95,5 +98,38 @@ func TestChecksAreIndependent(t *testing.T) {
 	third := run(map[string]string{"projects": answer("[]"), "ports": closed, "containers": answer("[]"), "ssh_config": password})
 	if got := stored(); !slices.Equal(got, []string{"ssh"}) || len(third.Findings) != 1 {
 		t.Errorf("the closed port is still there: %v, %+v", got, third.Findings)
+	}
+}
+
+// Known packages are judged again without asking the collector.
+func TestRunPartWithKnown(t *testing.T) {
+	saved, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer saved.Close()
+	in := Input{Config: config.Config{Checks: config.Checks{Packages: true, SSH: true}}, Saved: saved, Data: fakeData{}, Now: time.Now(),
+		Socket: fakeCollector(t, map[string]string{"ports": answer("[]"), "containers": answer("[]"),
+			"projects": answer("[" + project("p1", "4.17.20", time.Now()) + "]")})}
+	part := config.Checks{Packages: true, OS: true}
+	first, err := RunPart(t.Context(), in, part)
+	if err != nil || len(first.Findings) != 1 || first.Known == nil {
+		t.Fatal(first, err)
+	}
+	if slices.ContainsFunc(first.Notes, func(n assess.Note) bool { return n.Code == "ssh_off" || n.Code == "os_off" }) {
+		t.Error("notes about other parts:", first.Notes)
+	}
+	in.Socket, in.Known = "/nowhere", first.Known
+	second, err := RunPart(t.Context(), in, part)
+	if err != nil || second.CollectorErr != nil || len(second.Findings) != 1 {
+		t.Error(second, err)
+	}
+	in.Known = nil
+	third, err := RunPart(t.Context(), in, part)
+	if err != nil || third.CollectorErr == nil {
+		t.Error("the collector is away:", third, err)
+	}
+	if open, err := saved.Findings(t.Context()); err != nil || len(open) != 1 {
+		t.Error("nobody looked, so nothing is solved:", open, err)
 	}
 }

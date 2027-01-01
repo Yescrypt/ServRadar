@@ -66,11 +66,14 @@ func (b *Bot) act(ctx context.Context, c telegram.Callback) error {
 	// These only show something, they can be pressed again.
 	switch action {
 	case "open":
-		f, err := b.Store.Finding(ctx, button.Fingerprint)
-		if err != nil {
+		if _, err := b.Store.Finding(ctx, button.Fingerprint); err != nil {
 			return err
 		}
-		return b.sendCard(ctx, f.Finding)
+		if err := b.addFinding(ctx, button.Fingerprint, reply); err != nil {
+			return err
+		}
+		b.flush(ctx)
+		return nil
 	case "list":
 		offset, err := strconv.Atoi(value)
 		if err != nil {
@@ -148,7 +151,11 @@ func (b *Bot) actOn(ctx context.Context, action string, f model.Finding, message
 
 func (b *Bot) recheck(ctx context.Context, message int64, f model.Finding) error {
 	started := b.start(ctx, recheckTime, func(limited context.Context) func() {
-		checked, err := b.Server.Recheck(limited, f)
+		var checked *scan.Checked
+		err := guard(func() (err error) {
+			checked, err = b.Server.Recheck(limited, f)
+			return err
+		})
 		return func() { b.rechecked(ctx, message, f, checked, err) }
 	})
 	if !started {
@@ -182,28 +189,6 @@ func (b *Bot) rechecked(ctx context.Context, message int64, f model.Finding, che
 	if err != nil {
 		slog.Warn("the result of the check could not be shown", "error", err)
 	}
-}
-
-// sendCard sends a finding as a new message. Only the newest message of a
-// finding has the details.
-func (b *Bot) sendCard(ctx context.Context, f model.Finding) error {
-	old, err := b.Store.Message(ctx, f.Fingerprint)
-	if err != nil {
-		return err
-	}
-	id, err := b.sendID(ctx, b.card(f, ""), b.cardButtons(ctx, f))
-	if err != nil {
-		return err
-	}
-	if err := b.Store.SetMessage(ctx, f.Fingerprint, id); err != nil {
-		return err
-	}
-	if old != 0 {
-		if err := b.replace(ctx, old, b.t("bot.moved", nil)); err != nil {
-			slog.Warn("an old message could not be changed", "error", err)
-		}
-	}
-	return nil
 }
 
 func (b *Bot) showCard(ctx context.Context, message int64, f model.Finding, notice string) error {

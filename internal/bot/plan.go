@@ -1,0 +1,279 @@
+package bot
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"math/rand/v2"
+	"slices"
+	"time"
+
+	"github.com/Yescrypt/servradar/internal/assess"
+	"github.com/Yescrypt/servradar/internal/config"
+	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/servradar/internal/scan"
+	"github.com/Yescrypt/servradar/internal/schedule"
+	"github.com/Yescrypt/servradar/internal/store"
+)
+
+// part is a group of checks that run together.
+type part struct {
+	name   string
+	every  time.Duration
+	checks config.Checks
+}
+
+const (
+	partPackages = "packages"
+	partAttacks  = "attacks" // the known packages against the new list of attacked vulnerabilities
+)
+
+// parts are in the order in which they run when several are due.
+var parts = []part{
+	{partPackages, 12 * time.Hour, config.Checks{Packages: true, OS: true}},
+	{"daily", 24 * time.Hour, config.Checks{EOL: true, SSH: true, SecretFiles: true, NewVersion: true}},
+	{"ports", 5 * time.Minute, config.Checks{Ports: true}},
+	{partAttacks, 6 * time.Hour, config.Checks{Packages: true, OS: true}},
+}
+
+const (
+	retryPart   = time.Hour     // after a failure, or after it has ended the whole program
+	catchUp     = 2 * time.Hour // how long a planned message waits for the checks after a start
+	freshRed    = 12 * time.Hour
+	quietMost   = 3 // daily messages in a week that are not about urgent things
+	week        = 7 * 24 * time.Hour
+	weeklyMost  = 3
+	aliveEvery  = time.Minute
+	offlineLong = time.Hour
+)
+
+// plan is what the schedule remembers over a restart.
+type plan struct {
+	Parts                  map[string]partState
+	Daily, Weekly, Monthly time.Time   // the planned moment of the last one
+	Quiet                  []time.Time // daily messages without anything urgent
+	Score                  *int        // in the last weekly message
+	ScoreAt                time.Time
+	NewVersion             string    // of ServRadar, "" when this one is the newest
+	OfflineSince           time.Time // Telegram cannot be reached
+	RestartTold            time.Time
+}
+
+type partState struct {
+	Next     time.Time
+	Done     time.Time // zero: never
+	Projects int
+	Notes    []assess.Note
+	Warnings int
+}
+
+func (b *Bot) loadPlan(ctx context.Context) error {
+	b.plan = plan{}
+	saved, err := b.Store.Setting(ctx, "plan")
+	if err == nil && saved != "" {
+		if err := json.Unmarshal([]byte(saved), &b.plan); err != nil {
+			slog.Error("the plan is unreadable, a new one is made", "error", err)
+			b.plan = plan{}
+		}
+	}
+	if b.plan.Parts == nil {
+		b.plan.Parts = map[string]partState{}
+	}
+	return err
+}
+
+func (b *Bot) savePlan(ctx context.Context) {
+	raw, err := json.Marshal(b.plan)
+	if err == nil {
+		err = b.Store.SaveSettings(ctx, map[string]string{"plan": string(raw)})
+	}
+	if err != nil {
+		slog.Error("save the plan", "error", err)
+	}
+}
+
+// active leaves out the parts that are switched off.
+func (b *Bot) active() []part {
+	return slices.DeleteFunc(slices.Clone(parts), func(p part) bool { return b.Config.Checks.And(p.checks) == config.Checks{} })
+}
+
+// due is also true when the clock was years ahead and was set right.
+func (b *Bot) due(p part) bool {
+	next, now := b.plan.Parts[p.name].Next, b.Now()
+	return !now.Before(next) || next.Sub(now) > 2*p.every
+}
+
+// startDue starts one part. The next one has its turn when this one is ready.
+func (b *Bot) startDue(ctx context.Context) {
+	if b.busy || b.state.step != stepDone || b.state.due == dueScan {
+		return
+	}
+	for _, p := range b.active() {
+		if b.due(p) {
+			b.runParts(ctx, []part{p}, func(bool) { b.deliver(ctx) })
+			return
+		}
+	}
+}
+
+// runParts runs parts one after the other beside the talk with the owner. It
+// returns false when something runs already.
+func (b *Bot) runParts(ctx context.Context, list []part, then func(failed bool)) bool {
+	if b.busy {
+		return false
+	}
+	for _, p := range list {
+		// Before it runs: a part that ends the whole program must not do so again
+		// at once after every restart.
+		state := b.plan.Parts[p.name]
+		state.Next = b.Now().Add(min(p.every, retryPart))
+		b.plan.Parts[p.name] = state
+	}
+	b.savePlan(ctx)
+	return b.start(ctx, scanTime, func(limited context.Context) func() {
+		results := make([]*scan.Result, len(list))
+		for i, p := range list {
+			err := guard(func() (err error) {
+				results[i], err = b.Server.Scan(limited, p.checks, p.name == partAttacks)
+				return err
+			})
+			if err != nil {
+				slog.Error("a check failed", "part", p.name, "error", err)
+				results[i] = nil
+			}
+		}
+		return func() {
+			failed := false
+			for i, p := range list {
+				if results[i] == nil {
+					failed = true
+					continue
+				}
+				b.keep(p, results[i])
+			}
+			b.savePlan(ctx)
+			then(failed)
+		}
+	})
+}
+
+// keep remembers the result of a part. The findings are saved already.
+func (b *Bot) keep(p part, r *scan.Result) {
+	state := b.plan.Parts[p.name]
+	if r.CollectorErr == nil { // else it is tried again soon
+		state.Next = schedule.Next(b.Now(), p.every, rand.Float64())
+	}
+	if p.name != partAttacks { // that one reads nothing on the server
+		state.Done, state.Projects, state.Notes, state.Warnings = r.At, r.Projects, r.Notes, len(r.Warnings)
+	}
+	b.plan.Parts[p.name] = state
+	if p.name == partPackages { // it has just read the newest list of attacks, too
+		b.plan.Parts[partAttacks] = partState{Next: schedule.Next(b.Now(), 6*time.Hour, rand.Float64())}
+	}
+	if p.checks.NewVersion && b.Config.Checks.NewVersion {
+		b.plan.NewVersion = r.NewVersion
+	}
+}
+
+// planMessages puts the daily, weekly and monthly message into the queue.
+func (b *Bot) planMessages(ctx context.Context) error {
+	now := b.Now()
+	for _, last := range []*time.Time{&b.plan.Daily, &b.plan.Weekly, &b.plan.Monthly} {
+		if last.IsZero() || last.After(now) { // the first time, or the clock was wrong
+			*last = now
+		}
+	}
+	// After a long break the weekly message shall not tell about old checks.
+	if now.Sub(b.started) < catchUp && (b.busy || slices.ContainsFunc(b.active(), b.due)) {
+		return nil
+	}
+	zone, clock := b.zone(), b.Config.WeeklyTime
+	daily := schedule.Latest(now, clock, zone, schedule.EveryDay)
+	weekly := schedule.Latest(now, clock, zone, schedule.On(b.Config.WeeklyDay))
+	monthly := schedule.Latest(now, clock, zone, schedule.FirstOfMonth)
+	isWeekly := schedule.Due(b.plan.Weekly, weekly)
+	changed := false
+	if isWeekly {
+		if err := b.add(ctx, aboutWeekly, news, waiting{About: aboutWeekly}); err != nil {
+			return err
+		}
+		b.plan.Weekly, changed = weekly, true
+	}
+	if schedule.Due(b.plan.Monthly, monthly) {
+		if err := b.add(ctx, aboutMonthly, news, waiting{About: aboutMonthly}); err != nil {
+			return err
+		}
+		b.plan.Monthly, changed = monthly, true
+	}
+	if schedule.Due(b.plan.Daily, daily) {
+		if err := b.planDaily(ctx, isWeekly); err != nil {
+			return err
+		}
+		b.plan.Daily, changed = daily, true
+	}
+	if changed {
+		b.savePlan(ctx)
+	}
+	return nil
+}
+
+func (b *Bot) planDaily(ctx context.Context, isWeekly bool) error {
+	reds, yellows, err := b.daily(ctx)
+	if err != nil || len(reds)+len(yellows) == 0 {
+		return err
+	}
+	// The weekly message names the first three and counts the others.
+	if isWeekly && len(reds) <= weeklyMost {
+		return nil
+	}
+	if len(reds) > 0 {
+		return b.add(ctx, aboutDaily, urgent, waiting{About: aboutDaily})
+	}
+	b.plan.Quiet = slices.DeleteFunc(b.plan.Quiet, func(at time.Time) bool { return b.Now().Sub(at) >= week-time.Hour })
+	if len(b.plan.Quiet) >= quietMost {
+		return nil // the weekly message tells it
+	}
+	return b.add(ctx, aboutDaily, news, waiting{About: aboutDaily})
+}
+
+// daily returns the urgent findings that the owner knows but has not solved,
+// and the new ones that are less urgent.
+func (b *Bot) daily(ctx context.Context) (reds, yellows []store.StoredFinding, err error) {
+	all, err := b.open(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	reds = slices.DeleteFunc(only(all, model.Red), func(f store.StoredFinding) bool {
+		// One that was not told yet has its own message in the queue.
+		return f.Status != "open" || f.NotifiedSeverity != model.Red || b.Now().Sub(f.FirstSeen) < freshRed
+	})
+	yellows, err = b.pending(ctx, model.Yellow)
+	return reds, yellows, err
+}
+
+// queueNews puts into the queue what must be told at once: urgent findings,
+// and those that the owner wanted to be reminded of.
+func (b *Bot) queueNews(ctx context.Context, most int) error {
+	woken, err := b.Store.WakeSnoozed(ctx, b.Now())
+	if err != nil {
+		return err
+	}
+	for _, fingerprint := range woken {
+		if err := b.addFinding(ctx, fingerprint, reply); err != nil {
+			return err
+		}
+	}
+	reds, err := b.pending(ctx, model.Red)
+	if err != nil {
+		return err
+	}
+	for _, f := range reds[:min(most, len(reds))] {
+		if err := b.addFinding(ctx, f.Fingerprint, urgent); err != nil {
+			return err
+		}
+	}
+	if len(reds) > most {
+		return b.add(ctx, aboutNews, urgent, waiting{About: aboutNews})
+	}
+	return nil
+}

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Refuses a foreign "servradar" account before anything is unpacked.
+set -e
+
+#CHECK_USER#
+
+case $1 in
+install | upgrade) check_user ;;
+esac

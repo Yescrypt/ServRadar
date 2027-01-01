@@ -46,7 +46,9 @@ type Telegram interface {
 
 // Server is what the bot can ask about this server.
 type Server interface {
-	Scan(ctx context.Context) (*scan.Result, error)
+	// Scan runs some checks. known is true when what was read on the server last
+	// time is good enough, see scan.Known.
+	Scan(ctx context.Context, some config.Checks, known bool) (*scan.Result, error)
 	Recheck(ctx context.Context, f model.Finding) (*scan.Checked, error)
 	Ports(ctx context.Context) (open []checks.OpenPort, complete bool, err error)
 }
@@ -65,9 +67,12 @@ type Bot struct {
 
 	mu       sync.Mutex // held while something is told or a press is handled
 	state    state
+	plan     plan
+	started  time.Time
+	diedAt   time.Time // the last trace of an earlier run that ended without a goodbye
 	work     sync.WaitGroup
 	busy     bool      // a scan or recheck runs
-	nextTry  time.Time // after a message could not be delivered
+	nextTry  time.Time // after old messages could not be changed
 	failures int       // of getUpdates, one after another
 	strange  map[int64]time.Time
 	conflict time.Time // the last one
@@ -77,24 +82,35 @@ type Bot struct {
 // Run works until ctx ends. It returns an error only when the database fails.
 func (b *Bot) Run(ctx context.Context) error {
 	b.strange = map[int64]time.Time{}
-	if err := b.loadState(ctx); err != nil {
+	if err := errors.Join(b.loadState(ctx), b.loadPlan(ctx)); err != nil {
 		return err
 	}
+	b.started, b.diedAt = b.Now(), b.state.alive
 	defer b.work.Wait()
+	defer b.goodbye(ctx)
 	if !b.connect(ctx) {
 		return nil
 	}
-	b.locked(func() { b.resume(ctx) })
+	b.locked(func() {
+		b.online(ctx) // before any check: one that ends the program must not hold up old news
+		b.greet(ctx)
+		b.resume(ctx)
+	})
 	for ctx.Err() == nil {
 		updates, err := b.Telegram.Updates(ctx, b.offset())
 		if err != nil {
 			if !b.survive(ctx, err) {
 				return nil
 			}
-			b.locked(func() { b.deliver(ctx) }) // sending may work all the same
+			b.locked(func() { b.turn(ctx) }) // sending may work all the same
 			continue
 		}
 		b.failures = 0
+		b.locked(func() {
+			if !b.plan.OfflineSince.IsZero() {
+				b.online(ctx)
+			}
+		})
 		for _, update := range updates {
 			// Before it is handled: a press that breaks the bot must not break
 			// it again after every restart.
@@ -103,9 +119,16 @@ func (b *Bot) Run(ctx context.Context) error {
 			}
 			b.locked(func() { b.handle(ctx, update) })
 		}
-		b.locked(func() { b.deliver(ctx) })
+		b.locked(func() { b.turn(ctx) })
 	}
 	return nil
+}
+
+// turn is done at least once a minute, and every few minutes without Telegram.
+func (b *Bot) turn(ctx context.Context) {
+	b.markAlive(ctx)
+	b.deliver(ctx)
+	b.startDue(ctx)
 }
 
 func (b *Bot) locked(do func()) {
@@ -129,6 +152,7 @@ func (b *Bot) connect(ctx context.Context) bool {
 		if !b.survive(ctx, err) {
 			return false
 		}
+		b.locked(func() { b.turn(ctx) }) // the checks go on without Telegram
 	}
 }
 
@@ -149,6 +173,7 @@ func (b *Bot) survive(ctx context.Context, err error) bool {
 		b.locked(func() { b.tellConflict(ctx) })
 		return b.Wait(ctx, conflictPause) == nil
 	}
+	b.locked(func() { b.offline(ctx) })
 	pause := min(retryPause<<min(b.failures, 10), longestPause)
 	b.failures++
 	var refusal *telegram.Error
@@ -167,9 +192,10 @@ func (b *Bot) tellConflict(ctx context.Context) {
 	if b.state.owner == 0 || now.Sub(last) > 10*time.Minute || now.Sub(b.told409) < 24*time.Hour {
 		return
 	}
-	if b.send(ctx, b.t("bot.conflict", nil), nil) == nil {
+	if b.notify(ctx, "conflict", b.t("bot.conflict", nil)) == nil {
 		b.told409 = now
 	}
+	b.flush(ctx)
 }
 
 // start runs a check beside the talk with the owner, one at a time. It returns
@@ -205,13 +231,8 @@ func (b *Bot) lang() string {
 	return b.state.lang
 }
 
-// send tells the owner something, in several messages when it is long. The
-// buttons belong to the last one.
-func (b *Bot) send(ctx context.Context, text string, rows [][]telegram.Button) error {
-	_, err := b.sendID(ctx, text, rows)
-	return err
-}
-
+// sendID sends at once, in several messages when the text is long. The buttons
+// belong to the last one. Everybody but the queue uses send.
 func (b *Bot) sendID(ctx context.Context, text string, rows [][]telegram.Button) (id int64, err error) {
 	parts := telegram.Split(text)
 	for i, part := range parts {
