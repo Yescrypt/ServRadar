@@ -85,7 +85,7 @@ getent passwd servradar >/dev/null || die "the user was deleted"
 step "purge deletes everything, twice is fine"
 install_deb
 purge
-purge
+dpkg --purge servradar # apt does not know it any more
 [ ! -e /etc/servradar ] && [ ! -e /var/lib/servradar ] || die "folders are left"
 ! getent passwd servradar >/dev/null || die "the user is left"
 ! getent group servradar >/dev/null || die "the group is left"
