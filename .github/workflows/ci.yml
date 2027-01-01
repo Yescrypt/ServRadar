@@ -52,6 +52,32 @@ jobs:
       - name: go test
         run: go test -race ./...
 
+  # The blocking of addresses, with the real nft of both Ubuntu versions.
+  rules:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        os:
+          - ubuntu-22.04
+          - ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: real rules
+        env:
+          SERVERQALQON_NEED_NFT: "1"
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q nftables iproute2
+          nft --version
+          # The test makes a network of its own; 24.04 forbids that to ordinary users.
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0 || true
+          go test -count=1 -run TestRealRules -v ./internal/blocker
+
   vuln:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

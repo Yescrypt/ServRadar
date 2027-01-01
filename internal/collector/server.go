@@ -12,14 +12,12 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/user"
 	"runtime/debug"
-	"strconv"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/unixsocket"
 )
 
 const (
@@ -59,11 +57,11 @@ func Run(ctx context.Context, configPath string) error {
 	// The unit may use 300 MB. Without a hint, Go would let garbage grow above
 	// that after a big project, and the kernel would kill us.
 	debug.SetMemoryLimit(200 << 20)
-	uid, err := serverLookupUID(serverBotUser)
+	uid, err := unixsocket.LookupUID(serverBotUser)
 	if err != nil {
 		return err
 	}
-	listener, err := listenFromSystemd()
+	listener, err := unixsocket.Listen()
 	if err != nil {
 		return err
 	}
@@ -106,18 +104,6 @@ func serverOperations(configPath string) map[string]serverOperation {
 	}
 }
 
-func serverLookupUID(name string) (uint32, error) {
-	account, err := user.Lookup(name)
-	if err != nil {
-		return 0, fmt.Errorf("find the bot's user: %w", err)
-	}
-	uid, err := strconv.ParseUint(account.Uid, 10, 32)
-	if err != nil {
-		return 0, fmt.Errorf("read the UID of user %s: %w", name, err)
-	}
-	return uint32(uid), nil
-}
-
 func (s *server) serve(ctx context.Context, listener *net.UnixListener) error {
 	var connections sync.WaitGroup
 	defer connections.Wait()
@@ -145,7 +131,7 @@ func (s *server) serve(ctx context.Context, listener *net.UnixListener) error {
 // may block, because no other connection is accepted meanwhile.
 func (s *server) admit(ctx context.Context, conn *net.UnixConn, connections *sync.WaitGroup) {
 	// Before taking a slot, so that strangers cannot use the slots up.
-	uid, err := serverPeerUID(conn)
+	uid, err := unixsocket.PeerUID(conn)
 	if err != nil || !s.mayConnect(uid) {
 		slog.Warn("connection refused", "uid", uid, "error", err)
 		conn.Close()
@@ -163,23 +149,6 @@ func (s *server) admit(ctx context.Context, conn *net.UnixConn, connections *syn
 		defer conn.Close()
 		s.handle(ctx, conn)
 	})
-}
-
-// serverPeerUID asks the kernel who connected; the client cannot fake it.
-func serverPeerUID(conn *net.UnixConn) (uint32, error) {
-	raw, err := conn.SyscallConn()
-	if err != nil {
-		return 0, err
-	}
-	var peer *syscall.Ucred
-	var peerErr error
-	err = raw.Control(func(fd uintptr) {
-		peer, peerErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-	})
-	if err := errors.Join(err, peerErr); err != nil {
-		return 0, err
-	}
-	return peer.Uid, nil
 }
 
 func (s *server) mayConnect(uid uint32) bool {

@@ -378,15 +378,6 @@ func TestServerStopsWithOpenConnections(t *testing.T) {
 	stop() // reports an error when serve does not return
 }
 
-func TestServerLookupUID(t *testing.T) {
-	if uid, err := serverLookupUID("root"); err != nil || uid != 0 {
-		t.Errorf("root: %d, %v", uid, err)
-	}
-	if _, err := serverLookupUID("no-such-user-here"); err == nil {
-		t.Error("a missing user gave no error")
-	}
-}
-
 func TestServerHangingOperation(t *testing.T) {
 	release := make(chan struct{})
 	hung := make(chan string, 1)

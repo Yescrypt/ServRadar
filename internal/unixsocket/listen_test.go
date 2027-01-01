@@ -1,4 +1,4 @@
-package collector
+package unixsocket
 
 import (
 	"context"
@@ -29,7 +29,7 @@ func TestListenWithoutSystemd(t *testing.T) {
 	t.Setenv("LISTEN_PID", "1")
 	t.Setenv("LISTEN_FDS", "1")
 	t.Setenv("LISTEN_FDNAMES", "x")
-	if _, err := listenFromSystemd(); err == nil {
+	if _, err := Listen(); err == nil {
 		t.Fatal("took a socket that belongs to another process")
 	}
 	for _, name := range []string{"LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"} {
@@ -111,25 +111,37 @@ func TestListenAsSystemdDoes(t *testing.T) {
 }
 
 func listenChild(t *testing.T) {
-	listener, err := listenFromSystemd()
+	listener, err := Listen()
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := listener.Addr().String()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	server := serverForTest(map[string]serverOperation{OpPorts: serverReturns(1)})
-	go func() { done <- server.serve(ctx, listener) }()
-	serverExpect(t, serverAsk(t, path, serverPortsRequest), `{"v":1,"ok":true,"data":1,"warnings":[]}`)
+	client, err := net.Dial("unix", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	conn, err := listener.AcceptUnix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if uid, err := PeerUID(conn); err != nil || int(uid) != os.Getuid() {
+		t.Errorf("peer: %d, %v", uid, err)
+	}
 
 	// Nothing but the three standard descriptors may reach a child process.
 	output, err := exec.Command("/bin/ls", "-l", "/proc/self/fd").CombinedOutput()
 	if err != nil || strings.Contains(string(output), "socket:") {
 		t.Errorf("a child process inherits a socket: %v\n%s", err, output)
 	}
-	cancel()
-	if err := <-done; err != nil {
-		t.Error(err)
-	}
 	t.Log("child served")
+}
+
+func TestLookupUID(t *testing.T) {
+	if uid, err := LookupUID("root"); err != nil || uid != 0 {
+		t.Errorf("root: %d, %v", uid, err)
+	}
+	if _, err := LookupUID("no-such-user-here"); err == nil {
+		t.Error("a missing user gave no error")
+	}
 }
