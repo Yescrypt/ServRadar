@@ -89,3 +89,15 @@ func TestWaitingKernel(t *testing.T) {
 		}
 	}
 }
+
+// The file says that a restart is needed, but not how urgent it is.
+func TestRebootWithoutTheKernel(t *testing.T) {
+	const packages = "linux-image-6.8.0-155-generic\t6.8.0-155.155\tlinux-signed\t6.8.0-155.155\tinstalled\n"
+	m := fakeMachine(t, "ID=ubuntu\nVERSION_ID=24.04\n", map[string]string{"dpkg-query": packages})
+	writeFile(t, m.root, "proc/sys/kernel/osrelease", "6.8.0-99-generic\n", 0)
+	writeFile(t, m.root, "run/reboot-required", "", 0)
+	result, err := m.reboot(context.Background(), fakeOSV{})
+	if err != nil || len(result.Findings) != 1 || !result.Findings[0].Unsure || len(result.Notes) != 1 {
+		t.Errorf("%+v %v", result, err)
+	}
+}

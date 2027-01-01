@@ -580,6 +580,16 @@ func TestFeedsUpdated(t *testing.T) {
 	}
 }
 
+func TestEPSSIsOld(t *testing.T) {
+	for age, want := range map[time.Duration]bool{time.Hour: false, 10 * 24 * time.Hour: true} {
+		data := &fakeData{epssAt: testNow.Add(-age), vulns: map[string][]feeds.Vulnerability{"p@1.0.0": {vuln("1", minor, "1.0.1")}}}
+		report := check(t, data, open(project(npm("1.0.0"))))
+		if noted := slices.ContainsFunc(report.Notes, func(n Note) bool { return n.Code == "epss_old" && n.Params["days"] == "10" }); noted != want {
+			t.Errorf("%v old: notes %v", age, report.Notes)
+		}
+	}
+}
+
 func TestEPSSNeverAnswered(t *testing.T) {
 	for _, at := range []time.Time{{}, testNow} {
 		data := &fakeData{epssAt: at, vulns: map[string][]feeds.Vulnerability{"p@1.0.0": {vuln("1", minor, "1.0.1")}}}

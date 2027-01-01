@@ -160,12 +160,12 @@ func TestUrgentEveryDay(t *testing.T) {
 	}
 	w.pass(23*time.Hour, 10*time.Minute) // Saturday 09:10
 	got := w.after(1)
-	if len(got) != 1 || !strings.Contains(got[0], "still open: <b>1</b>") || !strings.Contains(got[0], "qs") || !strings.Contains(got[0], "🟡 2. ") {
+	if len(got) != 1 || !strings.Contains(got[0], "still open: 1<") || !strings.Contains(got[0], "qs") || !strings.Contains(got[0], "🟡 2. ") {
 		t.Fatal("the next morning:", got)
 	}
 	w.pass(2*24*time.Hour, 30*time.Minute) // Monday: only the weekly one
 	got = w.after(2)
-	if len(got) != 2 || having(got, "still open") != 1 || having(got, "Jobs for this week: <b>2</b>") != 1 || having(got[:1], "qs") != 0 {
+	if len(got) != 2 || having(got, "still open") != 1 || having(got, "Jobs for this week: 2<") != 1 || having(got[:1], "qs") != 0 {
 		t.Fatal(got)
 	}
 	w.server.findings = nil
@@ -174,7 +174,7 @@ func TestUrgentEveryDay(t *testing.T) {
 		t.Error("solved, but told:", got)
 	}
 	w.pass(6*24*time.Hour, time.Hour)
-	if got := w.after(4); len(got) != 1 || !strings.Contains(got[0], "score: <b>100</b>") || !strings.Contains(got[0], "solved last week: 2") {
+	if got := w.after(4); len(got) != 1 || !strings.Contains(got[0], "Score: <b>100</b>") || !strings.Contains(got[0], "solved last week: 2") {
 		t.Error("the next week:", got)
 	}
 }

@@ -203,7 +203,13 @@ func (c *eolRun) projects() {
 	if !c.in.Server.ProjectsRead {
 		c.note("projects_unknown")
 	}
+	if len(c.in.Server.Unchecked) > 0 {
+		c.note("projects_incomplete")
+	}
 	for _, project := range c.in.Server.Projects {
+		if project.Source == model.SourceNone {
+			c.note("versions_unknown", "project", project.Name, "stack", assess.StackNames[project.Stack])
+		}
 		for _, p := range project.Packages {
 			for _, framework := range eolFrameworks {
 				if p.Dev || p.Ecosystem != framework.ecosystem || !strings.EqualFold(p.Name, framework.name) {

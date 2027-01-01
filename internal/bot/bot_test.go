@@ -68,7 +68,7 @@ func TestFirstStart(t *testing.T) {
 	w.tap(w.telegram.last(), "Obuna bo'ldim")
 	w.count(9)
 	w.contains(w.message(7), "Server tekshirilmoqda")
-	w.contains(w.message(8), "🔴 <b>server-1</b>, ball: <b>", "3 ta loyiha", "<b>3 ta ish</b>", "🔴 1. ", "🔴 2. ", "🟡 3. ")
+	w.contains(w.message(8), "🔴 <b>server-1</b>\n", "Ball: <b>", "3 ta loyiha", "<b>3 ta ish</b>", "🔴 1. ", "🔴 2. ", "🟡 3. ")
 	w.contains(w.message(9), "<code>next</code> paketida xavfli zaiflik", "Begona odam", "hozir ishlatilyapti", "1.0.1")
 	if w.telegram.menu[0].Command != "holat" {
 		t.Error("menu", w.telegram.menu)
@@ -105,7 +105,7 @@ func TestNoChannelsAndRestartInTheScan(t *testing.T) {
 	}
 	w.locked(func() { w.resume(t.Context()) })
 	w.work.Wait()
-	w.contains(w.telegram.last(), "score: <b>100</b>", "Nothing urgent")
+	w.contains(w.telegram.last(), "Score: <b>100</b>", "Nothing urgent")
 }
 
 func TestStrangersGetNothing(t *testing.T) {
@@ -348,7 +348,7 @@ func TestScanLimitAndCommands(t *testing.T) {
 	w.server.ports = []checks.OpenPort{{Proto: "tcp", Port: 5432, Process: "postgres", Scope: checks.ScopePublic},
 		{Proto: "tcp", Port: 80, Container: "<web>", Scope: checks.ScopeLocal}, {Proto: "udp", Port: 53, Scope: checks.ScopeInternal}}
 	w.write(owner, "/ports")
-	w.contains(w.telegram.last(), "5432/tcp - postgres", "&lt;web&gt;", "to'liq bo'lmasligi")
+	w.contains(w.telegram.last(), "<b>5432</b>/tcp - postgres", "&lt;web&gt;", "to'liq bo'lmasligi")
 	w.server.err = collectclient.ErrNotReachable
 	w.write(owner, "/port")
 	w.contains(w.telegram.last(), "collector.socket")
@@ -720,5 +720,23 @@ func TestManyHidden(t *testing.T) {
 	}
 	if ignored := slices.DeleteFunc(all, func(f store.StoredFinding) bool { return f.Status != "ignored" }); len(ignored) != pageSize+2 {
 		t.Errorf("%d are still hidden", len(ignored))
+	}
+}
+
+// A command in the texts can be copied with a tap, and a name cannot break the tags.
+func TestCommandsInCards(t *testing.T) {
+	w := newWorld(t)
+	for _, test := range []struct {
+		finding model.Finding
+		want    string
+	}{
+		{model.Finding{Kind: "auto_update", Severity: model.Yellow, Subject: "off", Reasons: []string{"auto_update_off"}}, "<code>sudo dpkg-reconfigure -plow unattended-upgrades</code>"},
+		{model.Finding{Kind: "restart", Severity: model.Yellow, Subject: "services", Names: []string{"sudo evil.com<b>"}, Reasons: []string{"restart_needed"}}, "&lt;b&gt;"},
+	} {
+		card := w.card(test.finding, "")
+		w.telegram.check(card, nil)
+		if !strings.Contains(card, test.want) {
+			t.Errorf("no %q in %q", test.want, card)
+		}
 	}
 }

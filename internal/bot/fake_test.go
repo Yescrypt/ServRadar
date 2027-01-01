@@ -54,7 +54,7 @@ type fakeTelegram struct {
 }
 
 var (
-	tag    = regexp.MustCompile(`</?[a-z]+>`)
+	tag    = regexp.MustCompile(`</?[a-z]+(?: expandable)?>`)
 	entity = regexp.MustCompile(`&(lt|gt|amp|quot|#[0-9]+);`)
 )
 
@@ -62,8 +62,8 @@ func (f *fakeTelegram) check(text string, rows [][]telegram.Button) {
 	f.t.Helper()
 	open := []string{}
 	for _, one := range tag.FindAllString(text, -1) {
-		name := strings.Trim(one, "</>")
-		if !slices.Contains([]string{"b", "code", "pre"}, name) {
+		name, _, _ := strings.Cut(strings.Trim(one, "</>"), " ")
+		if !slices.Contains([]string{"b", "i", "code", "pre", "blockquote"}, name) {
 			f.t.Errorf("tag %s in %q", one, text)
 		}
 		if !strings.HasPrefix(one, "</") {

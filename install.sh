@@ -81,7 +81,7 @@ ART
 		;;
 	*) printf '\n  %s=== ServerQalqon ===\n' "$CYAN" ;;
 	esac
-	printf '%s\n  %s%s%s\n' "$RESET" "$BOLD" 'Serveringiz qalqoni / A shield for your server' "$RESET"
+	printf '%s\n  %s%s%s\n' "$RESET" "$BOLD" 'Eskirmasin, begona bexabar kirmasin. / Never outdated, never unwatched.' "$RESET"
 	printf '  %sby Omadbek Xusanboyev (oultris) | MIT | https://github.com/%s%s\n\n' "$DIM" "$REPO" "$RESET"
 }
 

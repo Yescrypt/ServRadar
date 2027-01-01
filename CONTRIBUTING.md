@@ -14,7 +14,7 @@ If a change breaks one of these, it is not accepted.
 4. No central server. Every person runs their own bot, on their own server, with their own token.
 5. No AI. We use ready databases, rules and templates.
 6. Telegram commands are never run. The bot only shows a command as text. A button can ask the blocker for five fixed things, never for a command.
-7. No open port and no telemetry.
+7. No open port, and nothing is sent to us.
 8. A red alert is never lost silently. If it cannot be sent, it stays in the queue. If a translation is missing, the English text is sent.
 9. If we cannot check something, we say so. We never show "safe" for something we did not check.
 10. Nothing from a project folder is run. Do not call `npm`, `composer`, `pip`, `php` or `node`. Only read files.

@@ -271,10 +271,10 @@ func (w *projectWalk) enter(turn *projectTurn, step *projectStep) {
 		turn.found = folder
 	}
 	var skip []string
-	if w.space.has(dir, folder, projectVendors...) {
+	if w.space.ownerHas(dir, folder, projectVendors...) {
 		skip = append(skip, "vendor")
 	}
-	if w.space.has(dir, folder, "pyvenv.cfg", "conda-meta/history") {
+	if w.space.ownerHas(dir, folder, "pyvenv.cfg", "conda-meta/history") {
 		skip = append(skip, projectEnvFolders...)
 	}
 	if step.depth >= projectMaxDepth {

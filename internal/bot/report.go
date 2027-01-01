@@ -187,8 +187,9 @@ func (b *Bot) writeReport(ctx context.Context) (*letter, error) {
 		count[f.Severity]++
 	}
 	jobs := list[:count[model.Red]+count[model.Yellow]]
+	score := assess.Score(count[model.Red], count[model.Yellow])
 	params := map[string]string{"server": b.Config.ServerName, "projects": number(last.Projects), "jobs": number(len(jobs)),
-		"score": number(assess.Score(count[model.Red], count[model.Yellow])), "grey": number(count[model.Grey]), "icon": icon(list)}
+		"score": number(score), "bar": bar(score), "grey": number(count[model.Grey]), "icon": icon(list)}
 
 	title, verdict := "bot.report_title", "bot.report_jobs"
 	if b.Config.Checks.NothingOn() {
@@ -331,7 +332,7 @@ func (b *Bot) unknown(last summary) string {
 	if hidden := len(lines) - notesMost; hidden > 0 {
 		lines = append(lines[:notesMost], b.t("bot.more_in_terminal", map[string]string{"count": number(hidden)}))
 	}
-	return b.t("bot.unknown_title", nil) + "\n" + strings.Join(lines, "\n")
+	return b.t("bot.unknown_title", nil) + "\n<blockquote expandable>" + strings.Join(lines, "\n") + "</blockquote>"
 }
 
 // hidden shows the findings that the owner does not want to see. message is

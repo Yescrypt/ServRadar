@@ -40,7 +40,7 @@ func (t terminal) blocking(rest []string, stdout, stderr io.Writer) int {
 		t.say(stderr, "cli.need_root_clear", nil)
 		return exitError
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt, syscall.SIGHUP)
 	defer stop()
 	if err := clearBlocks(ctx); err != nil {
 		slog.Error("the blocks could not be removed", "error", err)
@@ -54,6 +54,9 @@ func (t terminal) blocking(rest []string, stdout, stderr io.Writer) int {
 // clearBlocks does not ask the blocker: it must also help when that is broken,
 // or kept busy by a bot that was broken into.
 func clearBlocks(ctx context.Context) error {
+	// A lost SSH session or Ctrl+C must not leave the blocker stopped half way.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
 	units := []string{"serverqalqon-blocker.socket", "serverqalqon-blocker.service"}
 	isOn := setup.Systemctl(ctx, "is-enabled", "--quiet", units[0]) == nil
 	// A blocker that still runs would write its blocks back.

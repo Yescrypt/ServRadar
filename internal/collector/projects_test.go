@@ -942,3 +942,34 @@ func TestProjectsWarningsWithForeignProcesses(t *testing.T) {
 		t.Errorf("the warning about shop is hidden: %q", warnings)
 	}
 }
+
+// In /tmp anybody may put a file. It must not hide the folders of the others.
+func TestMarkerOfAStranger(t *testing.T) {
+	info, err := os.Stat("/tmp")
+	owner, ok := projectOwner(info, err)
+	if !ok || owner != 0 || os.Getuid() == 0 {
+		t.Skip("needs a /tmp of root and a user that is not root")
+	}
+	file, err := os.CreateTemp("/tmp", "pyvenv.cfg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+	defer os.Remove(file.Name())
+	check := func(folder string) bool {
+		dir, err := os.OpenRoot(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dir.Close()
+		return (&projectSpace{}).ownerHas(dir, folder, filepath.Base(file.Name()))
+	}
+	if check("/tmp") {
+		t.Error("the file of a stranger counts")
+	}
+	own := t.TempDir()
+	procTestFile(t, filepath.Join(own, filepath.Base(file.Name())), "")
+	if !check(own) {
+		t.Error("the file of the owner does not count")
+	}
+}

@@ -11,7 +11,7 @@ This plan may change. Later versions depend on feedback from users.
 - Shows the country, provider and whois data of an address, and can block it when the owner has switched that on.
 - Explains each problem in Telegram, in Uzbek or English.
 - You fix the problem, press "done", and ServerQalqon checks again.
-- Changes nothing else on your server. No telemetry, no open port, no Telegram commands run.
+- Changes nothing else on your server. No open port, no Telegram commands run.
 
 ## Planned
 

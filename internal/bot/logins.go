@@ -110,7 +110,7 @@ func (b *Bot) newWarnings(ctx context.Context, warnings []string) error {
 		if age := b.Now().Sub(warned[key]); age >= 0 && age < every {
 			continue
 		}
-		text := "🔑 <b>" + html.EscapeString(b.Config.ServerName) + "</b>\n\n" + b.t(key, nil)
+		text := b.t(key, nil) + "\n\n🖥 " + html.EscapeString(b.Config.ServerName)
 		if err := b.add(ctx, key, news, waiting{About: aboutText, Text: text}); err != nil {
 			return err
 		}
@@ -312,8 +312,12 @@ func (b *Bot) addLogin(ctx context.Context, key string, priority int, l model.Lo
 
 func (b *Bot) loginParams(l model.Login, count int) map[string]string {
 	unread := b.t("bot.login_unread", nil)
+	method := cmp.Or(l.Method, unread)
+	if method == "password" || method == "publickey" {
+		method = b.t("bot.login_"+method, nil)
+	}
 	return map[string]string{"server": b.Config.ServerName, "user": cmp.Or(l.User, unread), "ip": b.address(l.IP),
-		"method": cmp.Or(l.Method, unread), "time": b.clock(l.At), "count": number(count)}
+		"method": method, "time": b.clock(l.At), "count": number(count)}
 }
 
 // address is how an address is shown to the owner.
@@ -559,6 +563,9 @@ func (b *Bot) ipText(ip string, info feeds.IPInfo, infoErr error, logins model.L
 			}
 		}
 		lines = append(lines, "", b.t("bot.ip_here", map[string]string{"logins": known(count), "failed": known(failed)}))
+		if known(count) == "?" || known(failed) == "?" {
+			lines = append(lines, b.t("bot.ip_here_unknown", nil))
+		}
 	}
 	if !errors.Is(infoErr, feeds.ErrNotPublic) {
 		lines = append(lines, "", b.t("bot.ip_note", nil))

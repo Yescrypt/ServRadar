@@ -4,13 +4,13 @@
 -->
 <img src="assets/banner.png" alt="ServerQalqon: a shield for your Linux server, in Telegram" width="100%">
 
-<h1 align="center">ServerQalqon: a shield for your Linux server</h1>
+<h1 align="center">ServerQalqon: never outdated, never unwatched</h1>
 
 <p align="center"><b>English</b> · <a href="README.uz.md">O&#39;zbekcha</a></p>
 
 <p align="center">
-  <b>Your server is getting old, and nobody tells you.</b><br>
-  ServerQalqon finds what is outdated, left open or broken into,<br>and explains it in Telegram in plain words, in Uzbek or English.
+  <b>Old versions, open ports, strangers inside: you hear about it first.</b><br>
+  ServerQalqon watches your Linux server and explains every problem in Telegram,<br>in plain words, with a ready command.
 </p>
 
 <p align="center">
@@ -25,12 +25,11 @@
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Telegram" src="https://img.shields.io/badge/Telegram%20bot-26A5E4?style=flat-square&logo=telegram&logoColor=white">
   <img alt="systemd" src="https://img.shields.io/badge/systemd-30D475?style=flat-square&logo=systemd&logoColor=white">
-  <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-111A2E?style=flat-square">
 </p>
 
 <p align="center">
+  <a href="#installation">Installation</a> ·
   <a href="#features">Features</a> ·
-  <a href="#quick-start">Quick start</a> ·
   <a href="#commands">Commands</a> ·
   <a href="#blocking">Blocking</a> ·
   <a href="#security">Security</a> ·
@@ -39,58 +38,100 @@
 
 ---
 
-**ServerQalqon** is a small Go program for your own server and your own Telegram bot. It looks at your projects, the system, open ports, SSH and logins. Each problem comes with what it is, why it matters and the exact command that fixes it. You fix it, press **Done**, and it checks again.
+**ServerQalqon (SQ)** watches your Linux server and writes to your own Telegram bot when something is outdated, open or broken into. Each message says what it is, why it matters and which command fixes it. You fix it, press **Done**, and it checks again.
+
+## Installation
+
+You need Ubuntu 22.04+ or Debian 12+ with systemd, on amd64 or arm64. It takes about five minutes.
+
+**Step 1. Make a bot.** In Telegram, write `/newbot` to [@BotFather](https://t.me/BotFather) and copy the token it gives you.
+
+**Step 2. Install the program.** Run this on the server:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh | sh
+```
+
+> [!IMPORTANT]
+> This line works from the first release on, and **there is no release yet**. Today, install it from the source instead. You need git, jq and Go (the version in `go.mod`):
+>
+> ```sh
+> git clone https://github.com/Yescrypt/ServerQalqon.git
+> cd ServerQalqon
+> packaging/build-deb.sh 0.0.0 amd64 dist     # or arm64
+> sudo apt install ./dist/serverqalqon_0.0.0_amd64.deb
+> sudo serverqalqon setup
+> ```
+
+**Step 3. Paste the token.** You see only stars, then it asks for a short name of the server:
+
+```text
+Bot token
+SQ> **********************************************
+```
+
+**Step 4. Link your Telegram.** Press `/start` in your bot and send it the code from the screen. From now on it answers only you.
+
+**Done.** The first report comes in a few minutes, and everything starts by itself after a reboot. To see that it runs:
+
+```sh
+systemctl status serverqalqon-bot
+```
 
 <p align="center">
   <img src="assets/demo.gif" alt="Installing ServerQalqon and its first messages in Telegram" width="100%">
 </p>
 <p align="center"><sub>The pictures are drawn from the texts of the program, with example data.</sub></p>
 
-> [!NOTE]
-> ServerQalqon is in its last tests and **has no release yet**, so the one-line installer does not work today. Until then, [build it from source](#build-from-source).
+To install by hand, to update or to remove it, see [More about the installation](#more-about-the-installation).
 
 ## Features
 
-- **Projects.** Packages with known holes and versions without support in Node.js, PHP (Composer) and Python, also inside running Docker containers.
-- **The system.** Waiting security updates, automatic updates that are off, programs and the kernel that need a restart.
-- **Open ports.** Databases, panels and AI servers that everybody can reach, also those that Docker opens behind the back of UFW. A new port is told at once.
-- **SSH and secret files.** Logins with a password, and `/.env` or `/.git` that your sites give to everybody.
-- **Who got in.** A message at once about a login from a new place, in red after many wrong tries, and about a reverse or bind shell that is connected to an address outside.
-- **Who is that?** One press shows country, city, provider, network and whois data of an address.
-- **Blocking**, if you want it: an hour, a day or a week, with one button. Off until you switch it on at the server.
-- **Exact commands.** The safe version, the risk of breaking something, and a command to copy. ServerQalqon never runs it for you.
-- **Honest.** What could not be checked is called unknown, never fine.
+### 🔄 No version is left behind
+- Finds outdated packages with known holes in Node.js, PHP (Composer) and Python projects, also inside running Docker containers.
+- Finds waiting security updates of Ubuntu and Debian, and tells when automatic security updates are off or have stopped working.
+- Tells when support ends: for the system, PHP, Node.js, databases and frameworks.
+- Notices what was updated but still runs the old code: services, and a kernel that waits for a restart.
+- Names the safe version, the risk of breaking something, and a command to copy. You run it, press **Done**, and it checks again.
+
+### 🛡 Warns about attacks
+- 🔴 A login after many wrong tries: a password may have been guessed.
+- 🔴 A reverse or bind shell that is connected to an address outside.
+- 🔴 A vulnerability in your packages that attackers use right now.
+
+### 👥 Who is on your server
+- A message about every SSH login from a new place, with user, address, method and time.
+- `/who` shows who got in during the last 3 days, and who tried and failed.
+- One button shows country, city, provider, network and whois data of an address.
+
+### ⛔ Blocking from Telegram
+- Block an address for an hour, a day or a week with one button, and unblock it the same way.
+- Your own addresses are on a list that can never be blocked.
+- Off until you switch it on at the server.
+
+### 🔌 Control of ports
+- Shows which ports are open to everybody, to the inner network or only to the server, and which program opened them.
+- Tells when a new port opens, also when Docker opens it behind the back of UFW.
+- Warns about databases, panels, AI services and the Docker API that everybody can reach.
+
+### 🔑 SSH and secret files
+- Logins with a password, for root too, and accounts without one.
+- `/.env`, `/.git` and backups that your Nginx sites give to everybody.
+
+### 💬 Clear messages
+- Uzbek or English. 🔴 today, 🟡 this week, ⚪ no hurry.
+- A score from 0 to 100, news every day, a report every week and every month.
+- Buttons to get the commands, to be reminded tomorrow, or to hide what does not matter to you.
+- What could not be checked is called unknown, never fine.
 
 <p>
   <img src="assets/screenshots/login.png" alt="Login after many wrong tries" width="49%">
   <img src="assets/screenshots/address.png" alt="What is known about an address" width="49%">
+  <img src="assets/screenshots/package.png" alt="A dangerous package" width="49%">
+  <img src="assets/screenshots/ports.png" alt="Open ports" width="49%">
   <img src="assets/screenshots/report.png" alt="The report" width="49%">
   <img src="assets/screenshots/block.png" alt="Blocking an address" width="49%">
 </p>
-
-<a id="quick-start"></a>
-
-## Quick start
-
-You need Ubuntu 22.04+ or Debian 12+ with systemd, on amd64 or arm64.
-
-1. In Telegram, write `/newbot` to [@BotFather](https://t.me/BotFather) and keep the token.
-2. Run the installer on the server. It shows what it will install and asks first.
-
-   ```sh
-   curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh | sh
-   ```
-
-3. Paste the token when it asks. You see only stars:
-
-   ```text
-   Bot token
-   SQ> **********************************************
-   ```
-
-4. Send the code from the screen to your bot. The first report comes in a few minutes.
-
-To read the script first, to install by hand or to build it yourself, see [Installation in detail](#installation-in-detail).
 
 ## Commands
 
@@ -155,7 +196,7 @@ it, never block it. `/blocks` shows both lists, `/ip 203.0.113.5` opens any addr
 
 - It changes nothing: no updates, no edits of your settings or services. Blocking is the one exception, and it is off at first.
 - No cloud and no central server: your own bot, on your own server.
-- No telemetry and no open port.
+- No open port: nobody can connect to ServerQalqon from outside.
 - Commands sent in Telegram are never run.
 
 ## What leaves your server
@@ -194,27 +235,21 @@ Found a hole? See [SECURITY.md](SECURITY.md).
 
 **What if somebody steals my Telegram?** They see your findings and, if blocking is on, can block addresses that you have not pinned. They cannot run anything. Switch on two-step verification in Telegram.
 
-## Installation in detail
+## More about the installation
 
-### One line
+### What the script does
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh | sh
-```
-
-Better: read it first, then run it.
+It shows what it will install and asks before it changes anything. It checks the
+signature and the hash of the package, installs it with apt and starts
+`serverqalqon setup`. It asks for `sudo` only for that. The public key is in the
+script itself, so the signature protects you from a changed release file, but
+not from somebody who has taken over this repository. To read it first:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh
 less install.sh
 sh install.sh
 ```
-
-The script shows what it will install and asks before it changes anything. It
-checks the signature and the hash of the package, installs it with apt and starts
-`serverqalqon setup`. It asks for `sudo` only for that. The public key is in the
-script itself, so the signature protects you from a changed release file, but
-not from somebody who has taken over this repository.
 
 ### By hand
 
@@ -250,20 +285,6 @@ sudo apt purge serverqalqon    # deletes settings, token, database and the user
 
 The token still works in Telegram after a purge: revoke it in @BotFather with
 `/revoke`.
-
-<a id="build-from-source"></a>
-
-### Build from source
-
-You need git, jq, dpkg-deb and Go (the version in `go.mod`).
-
-```sh
-git clone https://github.com/Yescrypt/ServerQalqon.git
-cd ServerQalqon
-packaging/build-deb.sh 0.0.0 amd64 dist   # or arm64
-sudo apt install ./dist/serverqalqon_0.0.0_amd64.deb
-sudo serverqalqon setup
-```
 
 ## Contributing
 

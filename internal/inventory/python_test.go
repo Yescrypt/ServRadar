@@ -85,6 +85,11 @@ source = { registry = "https://pypi.org/simple" }
 		{"only tools at all", map[string]string{"venv/pyvenv.cfg": "", "venv/" + site + "pip.dist-info/METADATA": metadata("pip", "24.0")},
 			model.SourceInstalled, "pip@24.0", []string{"python: the environment in the project has no packages except its own tools"}},
 		{"locks without packages", map[string]string{"poetry.lock": "package = []\n\n[metadata]\nlock-version = \"2.0\"\n"}, model.SourceLock, "", nil},
+		{"the lock is empty, the pins are not", map[string]string{"uv.lock": "version = 1\n[[package]]\nname = \"ws\"\nversion = \"0.1\"\nsource = { virtual = \".\" }\n",
+			"requirements.txt": "django==4.2\n"}, model.SourceLock, "django@4.2", nil},
+		{"eggs", map[string]string{"venv/pyvenv.cfg": "", "venv/" + site + "a.dist-info/METADATA": metadata("a", "1"),
+			"venv/" + site + "Old-1.0-py3.8.egg/EGG-INFO/PKG-INFO": metadata("Old", "1.0"), "venv/" + site + "Zipped-1.0-py3.8.egg": "PK"},
+			model.SourceInstalled, "a@1 old@1.0", []string{"python: 1 installed packages have unreadable metadata"}},
 		{"requirements", map[string]string{"requirements.txt": requirements},
 			model.SourceLock, "django@4.2 idna@3.7 uvicorn@0.30.1 zope-interface@6.0", []string{
 				"python: other files named in requirements.txt are not read",
@@ -177,4 +182,11 @@ func FuzzPythonMetadata(f *testing.F) {
 	f.Fuzz(func(t *testing.T, content []byte) {
 		readMetadata(testFolder(t, map[string]string{"METADATA": string(content)}), "METADATA")
 	})
+}
+
+func TestNormalizeLongName(t *testing.T) {
+	long := strings.Repeat("a_", maxNameLength)
+	if got := normalizeName(long); got != long {
+		t.Error("a name that is refused anyway was rewritten")
+	}
 }

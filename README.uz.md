@@ -2,15 +2,15 @@
   ServerQalqon: https://github.com/Yescrypt/ServerQalqon
   Copyright (c) 2026/2027 Omadbek Xusanboyev (oultris). MIT License.
 -->
-<img src="assets/banner.png" alt="ServerQalqon: Linux serveringiz qalqoni, Telegram'da" width="100%">
+<img src="assets/uz/banner.png" alt="ServerQalqon: Linux serveringiz qalqoni, Telegram'da" width="100%">
 
-<h1 align="center">ServerQalqon: Linux serveringiz qalqoni</h1>
+<h1 align="center">ServerQalqon: serveringiz eskirmasin, begona bexabar kirmasin</h1>
 
 <p align="center"><a href="README.md">English</a> · <b>O&#39;zbekcha</b></p>
 
 <p align="center">
-  <b>Serveringiz eskiryapti, lekin buni hech kim aytmayapti.</b><br>
-  ServerQalqon eskirgan, ochiq qolgan va buzib kirilgan narsalarni topadi<br>va Telegram'da oddiy tilda, o'zbekcha yoki inglizcha tushuntiradi.
+  <b>Eski versiya, ochiq port, begona odam: hammasini birinchi siz bilasiz.</b><br>
+  ServerQalqon Linux serveringizni kuzatadi va har muammoni Telegram'da<br>oddiy tilda, tayyor buyrug'i bilan tushuntiradi.
 </p>
 
 <p align="center">
@@ -25,12 +25,11 @@
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Telegram" src="https://img.shields.io/badge/Telegram%20bot-26A5E4?style=flat-square&logo=telegram&logoColor=white">
   <img alt="systemd" src="https://img.shields.io/badge/systemd-30D475?style=flat-square&logo=systemd&logoColor=white">
-  <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-111A2E?style=flat-square">
 </p>
 
 <p align="center">
+  <a href="#installation">O'rnatish</a> ·
   <a href="#features">Imkoniyatlar</a> ·
-  <a href="#quick-start">Boshlash</a> ·
   <a href="#commands">Buyruqlar</a> ·
   <a href="#blocking">Bloklash</a> ·
   <a href="#security">Xavfsizlik</a> ·
@@ -39,62 +38,104 @@
 
 ---
 
-**ServerQalqon** o'z serveringiz va o'z Telegram botingiz uchun yozilgan kichik Go dasturi. U loyihalaringizni, tizimni, ochiq portlarni, SSH sozlamasini va kirishlarni tekshiradi. Har muammo nima ekani, nega muhimligi va uni tuzatadigan aniq buyruq bilan keladi. Siz tuzatasiz, **Qildim** tugmasini bosasiz, u qayta tekshiradi.
+**ServerQalqon (SQ)** Linux serveringizni kuzatadi. Nimadir eskirsa, ochiq qolsa yoki kimdir buzib kirsa, o'zingizning Telegram botingizga yozadi. Har xabarda muammo nima ekani, nega muhimligi va uni tuzatadigan buyruq bor. Siz tuzatasiz, **Qildim** tugmasini bosasiz, u qayta tekshiradi.
+
+<a id="installation"></a>
+
+## O'rnatish
+
+Ubuntu 22.04+ yoki Debian 12+ (systemd bilan), amd64 yoki arm64 kerak. Besh daqiqacha vaqt ketadi.
+
+**1-qadam. Bot oching.** Telegram'da [@BotFather](https://t.me/BotFather) ga `/newbot` yozing va bergan tokenini nusxalab oling.
+
+**2-qadam. Dasturni o'rnating.** Serverda shuni bajaring:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh | sh
+```
+
+> [!IMPORTANT]
+> Bu qator birinchi relizdan boshlab ishlaydi, **reliz esa hali chiqmagan**. Hozircha manba koddan o'rnating. git, jq va Go (versiyasi `go.mod` da) kerak:
+>
+> ```sh
+> git clone https://github.com/Yescrypt/ServerQalqon.git
+> cd ServerQalqon
+> packaging/build-deb.sh 0.0.0 amd64 dist     # yoki arm64
+> sudo apt install ./dist/serverqalqon_0.0.0_amd64.deb
+> sudo serverqalqon setup
+> ```
+
+**3-qadam. Tokenni qo'ying.** Ekranda faqat yulduzchalar ko'rinadi, keyin serverga qisqa nom so'raladi:
+
+```text
+Token kiritish
+SQ> **********************************************
+```
+
+**4-qadam. Telegram'ingizni ulang.** Botingizda `/start` bosing va ekrandagi kodni yuboring. Shundan keyin bot faqat sizga javob beradi.
+
+**Tayyor.** Birinchi hisobot bir necha daqiqada keladi, server qayta yuklansa, hammasi o'zi ishga tushadi. Ishlayotganini ko'rish:
+
+```sh
+systemctl status serverqalqon-bot
+```
 
 <p align="center">
-  <img src="assets/demo.gif" alt="ServerQalqon o'rnatilishi va Telegram'dagi birinchi xabarlar" width="100%">
+  <img src="assets/uz/demo.gif" alt="ServerQalqon o'rnatilishi va Telegram'dagi birinchi xabarlar" width="100%">
 </p>
 <p align="center"><sub>Rasmlar dasturning o'z matnlaridan, namuna ma'lumot bilan chizilgan.</sub></p>
 
-> [!NOTE]
-> ServerQalqon oxirgi sinovlarda, **reliz hali chiqmagan**, shuning uchun bir qatorli o'rnatish hozircha ishlamaydi. Ungacha [manba koddan yig'ing](README.md#build-from-source) (inglizcha).
+Yangilash va o'chirish [pastda](#update), qo'lda o'rnatish [inglizcha README](README.md#by-hand) da.
 
 <a id="features"></a>
 
 ## Imkoniyatlar
 
-- **Loyihalar.** Node.js, PHP (Composer) va Python'dagi zaif paketlar va qo'llab-quvvatlanmaydigan versiyalar, ishlab turgan Docker konteynerlari ichida ham.
-- **Tizim.** Kutayotgan xavfsizlik yangilanishlari, o'chiq avtomatik yangilash, restart kutayotgan dasturlar va yadro.
-- **Ochiq portlar.** Hammaga ochiq baza, panel va AI serverlari, Docker UFW'ni chetlab ochganlari ham. Yangi port darhol aytiladi.
-- **SSH va maxfiy fayllar.** Parol bilan kirish, sayt hammaga berib yuborayotgan `/.env` va `/.git`.
-- **Kim kirdi.** Yangi joydan kirilsa, darhol xabar. Ko'p xato urinishdan keyin kirilsa, qizil xabar. Tashqariga ulangan reverse yoki bind shell ham aytiladi.
-- **Bu kim?** Bitta tugma manzilning davlati, shahri, provayderi, tarmog'i va whois ma'lumotini ko'rsatadi.
-- **Bloklash**, xohlasangiz: 1 soat, 1 kun yoki 7 kunga, bitta tugma bilan. Serverda yoqmaguningizcha o'chiq.
-- **Aniq buyruqlar.** Xavfsiz versiya, biror narsa buzilish xavfi va nusxalanadigan buyruq. ServerQalqon uni o'zi bajarmaydi.
-- **Rostgo'y.** Tekshirib bo'lmagan narsa "noma'lum" deyiladi, "yaxshi" emas.
+### 🔄 Eski versiyada qolib ketmaysiz
+- Node.js, PHP (Composer) va Python loyihalaridagi eskirgan, zaifligi ma'lum paketlarni topadi, ishlab turgan Docker konteynerlari ichida ham.
+- Ubuntu va Debian'ning kutayotgan xavfsizlik yangilanishlarini topadi. Avtomatik yangilanish o'chiq bo'lsa yoki ishlamay qolsa, aytadi.
+- Tizim, PHP, Node.js, bazalar va framework'larni qo'llab-quvvatlash qachon tugashini aytadi.
+- Yangilangan, lekin hali eski kodda ishlayotgan servislarni va restart kutayotgan yadroni payqaydi.
+- Xavfsiz versiyani, biror narsa buzilish xavfini va nusxalanadigan tayyor buyruqni beradi. Siz bajarib, **Qildim** ni bosasiz, u qayta tekshiradi.
+
+### 🛡 Hujumdan ogohlantiradi
+- 🔴 Ko'p xato urinishdan keyin kirilsa: kimdir parolni topgan bo'lishi mumkin.
+- 🔴 Reverse yoki bind shell tashqi manzilga ulangan bo'lsa.
+- 🔴 Paketingizdagi zaiflikdan hujumchilar hozir foydalanayotgan bo'lsa.
+
+### 👥 Serverga kim kirgan
+- SSH orqali yangi joydan har kirishda xabar: user, manzil, usul va vaqt.
+- `/kim` oxirgi 3 kunda kim kirganini va kim urinib, kira olmaganini ko'rsatadi.
+- Bitta tugma manzilning davlati, shahri, provayderi, tarmog'i va whois ma'lumotini ochadi.
+
+### ⛔ Telegram'dan bloklash
+- Manzilni bitta tugma bilan 1 soat, 1 kun yoki 7 kunga bloklaysiz, blokdan ham shunday chiqarasiz.
+- O'z manzillaringiz alohida ro'yxatda turadi, ularni hech kim bloklay olmaydi.
+- Serverda o'zingiz yoqmaguningizcha o'chiq.
+
+### 🔌 Portlar nazorati
+- Qaysi port hammaga, ichki tarmoqqa yoki faqat serverning o'ziga ochiqligini va uni qaysi dastur ochganini ko'rsatadi.
+- Yangi port ochilsa aytadi, Docker UFW'ni chetlab ochgan bo'lsa ham.
+- Hammaga ochiq baza, panel, AI xizmati va Docker API haqida ogohlantiradi.
+
+### 🔑 SSH va maxfiy fayllar
+- Parol bilan kirish (root uchun ham) va parolsiz akkauntlar.
+- Nginx saytlaringiz hammaga berib yuborayotgan `/.env`, `/.git` va zaxira nusxalar.
+
+### 💬 Tushunarli xabarlar
+- O'zbekcha yoki inglizcha. 🔴 bugun, 🟡 shu hafta, ⚪ shoshilmasa bo'ladi.
+- 0 dan 100 gacha ball, har kuni yangiliklar, har hafta va har oy hisobot.
+- Tugmalar: buyruqlarni olish, ertaga eslatish, sizga aloqasi yo'g'ini yashirish.
+- Tekshirib bo'lmagan narsa "noma'lum" deyiladi, "yaxshi" emas.
 
 <p>
-  <img src="assets/screenshots/login.png" alt="Ko'p xato urinishdan keyin kirish" width="49%">
-  <img src="assets/screenshots/address.png" alt="Manzil haqida" width="49%">
-  <img src="assets/screenshots/report.png" alt="Hisobot" width="49%">
-  <img src="assets/screenshots/block.png" alt="Manzilni bloklash" width="49%">
+  <img src="assets/uz/screenshots/login.png" alt="Ko'p xato urinishdan keyin kirish" width="49%">
+  <img src="assets/uz/screenshots/address.png" alt="Manzil haqida" width="49%">
+  <img src="assets/uz/screenshots/package.png" alt="Xavfli paket" width="49%">
+  <img src="assets/uz/screenshots/ports.png" alt="Ochiq portlar" width="49%">
+  <img src="assets/uz/screenshots/report.png" alt="Hisobot" width="49%">
+  <img src="assets/uz/screenshots/block.png" alt="Manzilni bloklash" width="49%">
 </p>
-
-<a id="quick-start"></a>
-
-## Boshlash
-
-Ubuntu 22.04+ yoki Debian 12+ (systemd bilan), amd64 yoki arm64 kerak.
-
-1. Telegram'da [@BotFather](https://t.me/BotFather) ga `/newbot` yozing va bergan tokenini saqlab turing.
-2. Serverda o'rnatuvchini ishga tushiring. U nima o'rnatilishini ko'rsatadi va avval rozilik so'raydi.
-
-   ```sh
-   curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh | sh
-   ```
-
-   Avval o'qib chiqmoqchi bo'lsangiz: `curl -fsSLO` bilan yuklab oling, `less install.sh`, keyin `sh install.sh`.
-
-3. Token so'ralganda uni qo'ying. Ekranda faqat yulduzchalar ko'rinadi:
-
-   ```text
-   Token kiritish
-   SQ> **********************************************
-   ```
-
-4. Ekrandagi kodni Telegram'da botingizga yuboring. Birinchi hisobot bir necha daqiqada keladi.
-
-Skript paketning imzosi va hash'ini tekshiradi. Ochiq kalit skriptning o'zida turadi: imzo reliz faylini almashtirishdan himoya qiladi, lekin repozitoriyning o'zi egallansa, yordam bermaydi. Qo'lda o'rnatish [inglizcha README](README.md#by-hand) da.
 
 <a id="commands"></a>
 
@@ -149,7 +190,7 @@ U siz ishlaydigan manzillarni so'raydi, ularni keyin bloklab bo'lmaydi. Shundan 
 
 - Hech narsani o'zgartirmaydi: yangilamaydi, sozlama va servislarga tegmaydi. Yagona istisno bloklash, u boshida o'chiq.
 - Bulut ham, markaziy server ham yo'q: bot sizniki, serveringizda ishlaydi.
-- Telemetriya yo'q, ochiq port yo'q.
+- Ochiq port yo'q: ServerQalqon'ga tashqaridan hech kim ulana olmaydi.
 - Telegram'dan yuborilgan buyruq serverda bajarilmaydi.
 
 ## Serverdan nima chiqadi
@@ -182,6 +223,8 @@ Ikki jarayon bor. Internetga chiqadigani root emas. Root bo'lib ishlaydigani int
 **Bitta botdan bir necha kishi foydalana oladimi?** Bitta bot bitta egasi va bitta server uchun. Begonalarga javob bermaydi.
 
 **Telegram'imni o'g'irlashsa-chi?** Topilmalaringizni ko'radi, bloklash yoqilgan bo'lsa, siz himoyalamagan manzillarni bloklay oladi. Serverda hech narsa ishga tushira olmaydi. Telegram'da ikki bosqichli tekshiruvni yoqing.
+
+<a id="update"></a>
 
 ## Yangilash va o'chirish
 

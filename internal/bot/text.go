@@ -32,6 +32,9 @@ var (
 
 func markLinks(text string) string { return linkLike.ReplaceAllString(text, "\x01$0\x02") }
 
+// commandLike finds the commands in a text of the terminal, so that a tap copies them.
+var commandLike = regexp.MustCompile(`(?:sudo|systemctl|apt list|nc -vz)(?: (?:[^\s.,()<>\x01\x02]|[.,][^\s<>\x01\x02])+)+`)
+
 // line returns a text of the terminal without the space in front of it. Such a
 // text has no tags, so the values may get their own.
 func (b *Bot) line(key string, params map[string]string) string {
@@ -39,7 +42,8 @@ func (b *Bot) line(key string, params map[string]string) string {
 	for name, value := range params {
 		marked[name] = markLinks(value)
 	}
-	return strings.TrimPrefix(strings.TrimSpace(codeTags.Replace(b.t(key, marked))), "- ")
+	text := commandLike.ReplaceAllString(b.t(key, marked), "\x01$0\x02")
+	return strings.TrimPrefix(strings.TrimSpace(codeTags.Replace(text)), "- ")
 }
 
 // params are the values that the texts about a finding may use. Neither a
@@ -93,7 +97,7 @@ func (b *Bot) head(f model.Finding) string { return icons[f.Severity] + " " + b.
 // card is the message about one finding. It answers: what was found, what can
 // happen, what to do, and whether something may break.
 func (b *Bot) card(f model.Finding, notice string) string {
-	parts := []string{b.head(f)}
+	parts := []string{icons[f.Severity] + " <b>" + b.t("bot.urgency_"+string(f.Severity), nil) + "</b>\n" + b.title(f)}
 	if notice != "" {
 		parts = append(parts, notice)
 	}
@@ -200,11 +204,15 @@ func (b *Bot) serverText(f model.Finding) []string {
 }
 
 func (b *Bot) fact(key, text string) string {
-	separator := " "
-	if strings.Contains(text, "\n") {
-		separator = "\n"
+	if key == "bot.solution" || key == "bot.details" || strings.Contains(text, "\n") {
+		return "<b>" + b.t(key, nil) + "</b>\n<blockquote>" + text + "</blockquote>"
 	}
-	return "<b>" + b.t(key, nil) + "</b>" + separator + text
+	return "<b>" + b.t(key, nil) + "</b> " + text
+}
+
+// bar draws the score. It is full only when nothing is open.
+func bar(score int) string {
+	return strings.Repeat("▰", score/10) + strings.Repeat("▱", 10-score/10)
 }
 
 // commandsText shows commands to copy. They are never run by this program.

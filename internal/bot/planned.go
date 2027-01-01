@@ -53,13 +53,13 @@ func (b *Bot) writeDaily(ctx context.Context) (*letter, error) {
 	if err != nil || len(reds)+len(yellows) == 0 {
 		return nil, err
 	}
-	parts := []string{}
+	parts := []string{b.t("bot.daily_title", map[string]string{"server": b.Config.ServerName, "icon": icon(slices.Concat(reds, yellows))})}
 	shown := slices.Clone(reds[:shownOf(reds)])
 	if len(reds) > 0 {
-		parts = append(parts, b.t("bot.daily_reds", map[string]string{"server": b.Config.ServerName, "count": number(len(reds))}), b.jobs(reds, 0))
+		parts = append(parts, b.t("bot.daily_reds", map[string]string{"count": number(len(reds))}), b.jobs(reds, 0))
 	}
 	if len(yellows) > 0 {
-		parts = append(parts, b.t("bot.daily_new", map[string]string{"server": b.Config.ServerName, "count": number(len(yellows))}), b.jobs(yellows, len(shown)))
+		parts = append(parts, b.t("bot.daily_new", map[string]string{"count": number(len(yellows))}), b.jobs(yellows, len(shown)))
 		shown = append(shown, yellows[:shownOf(yellows)]...)
 	}
 	return &letter{strings.Join(parts, "\n\n"), b.listButtons(ctx, shown, 0, len(shown)), func(int64) error {
@@ -91,7 +91,7 @@ func (b *Bot) writeWeekly(ctx context.Context) (*letter, error) {
 	score := assess.Score(len(only(list, model.Red)), len(only(list, model.Yellow)))
 	last, _ := b.summary()
 	unknown := b.unknown(last)
-	params := map[string]string{"server": b.Config.ServerName, "score": number(score), "time": b.clock(last.At), "icon": icon(jobs)}
+	params := map[string]string{"server": b.Config.ServerName, "score": number(score), "bar": bar(score), "time": b.clock(last.At), "icon": icon(jobs)}
 	parts := []string{}
 	switch {
 	case b.Config.Checks.NothingOn():

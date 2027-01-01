@@ -29,6 +29,7 @@ var (
 // projectMarkers are the files that make a folder a project.
 var projectMarkers = []string{
 	"package.json", "composer.json", "pyproject.toml", "requirements.txt", "manage.py",
+	"composer.lock", "poetry.lock", "uv.lock", "Pipfile", "Pipfile.lock",
 	"venv/pyvenv.cfg", ".venv/pyvenv.cfg", "env/pyvenv.cfg",
 }
 
@@ -227,6 +228,19 @@ func (s *projectSpace) has(dir *os.Root, folder string, names ...string) bool {
 		}
 	}
 	return false
+}
+
+// ownerHas is has for files that hide other folders from the search. In a folder
+// that everybody may write to, only its owner and root may do that.
+func (s *projectSpace) ownerHas(dir *os.Root, folder string, names ...string) bool {
+	owner, known := projectOwner(dir.Stat("."))
+	return slices.ContainsFunc(names, func(name string) bool {
+		if !s.has(dir, folder, name) {
+			return false
+		}
+		uid, ok := projectOwner(dir.Lstat(name))
+		return known && ok && (uid == 0 || uid == owner)
+	})
 }
 
 // onlyMarksModules finds folders whose package.json describes no project.

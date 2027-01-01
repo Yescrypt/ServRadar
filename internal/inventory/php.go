@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Yescrypt/serverqalqon/internal/model"
@@ -105,6 +106,9 @@ func hasUnlisted(ctx context.Context, dir *os.Root, listed map[string]bool) bool
 		names, err := listFolder(dir, "vendor/"+owner, left)
 		if errors.Is(err, errTooMany) {
 			return true
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+			return true // such as a link that leads outside
 		}
 		left -= len(names)
 		for _, name := range names {

@@ -336,11 +336,12 @@ func TestEOLCut(t *testing.T) {
 func TestEOLBlind(t *testing.T) {
 	in := eolInput(t)
 	in.Server.ProjectsRead, in.Server.NetworkRead = false, false
+	in.Server.Projects = []model.Project{{ID: "x", Name: "shop", Stack: "php", Source: model.SourceNone}}
 	codes := []string{}
 	for _, n := range eolResult(t, in).Notes {
 		codes = append(codes, n.Code)
 	}
-	if !slices.Contains(codes, "projects_unknown") || !slices.Contains(codes, "network_unknown") {
+	if !slices.Contains(codes, "projects_unknown") || !slices.Contains(codes, "network_unknown") || !slices.Contains(codes, "versions_unknown") {
 		t.Errorf("silent about what was not read: %q", codes)
 	}
 }

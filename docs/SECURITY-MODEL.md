@@ -277,6 +277,8 @@ These cases are silent:
 - Only the first 20 outdated files of a unit are listed.
 - Projects more than 5 folders below a start folder, or outside `/var/www`, `/srv`, `/opt`,
   `/home`, `/root` and `projects.paths`, unless a running process works in them.
+- A folder of `projects.exclude` that lies inside a project: the name and version of a
+  package there are read when `node_modules` has a link to it.
 - Projects behind a symlink that lies inside a start folder, unless a process works in them.
 - A Python environment outside the project folder, when its program has loaded no compiled
   package from it. The versions then come from the lock file.

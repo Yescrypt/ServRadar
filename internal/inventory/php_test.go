@@ -138,3 +138,13 @@ func FuzzPHPLock(f *testing.F) {
 		_ = parseComposerLock(t.Context(), content, newPackageSet(ecosystemPackagist))
 	})
 }
+
+func TestVendorLinkOutside(t *testing.T) {
+	dir := testFolder(t, map[string]string{"vendor/composer/installed.json": `[]`})
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir.Name(), "vendor/acme")); err != nil {
+		t.Fatal(err)
+	}
+	if found := readPHP(t.Context(), dir); len(found.Warnings) != 1 {
+		t.Errorf("%+v", found)
+	}
+}

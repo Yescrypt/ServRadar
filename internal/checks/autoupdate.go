@@ -158,6 +158,10 @@ func (m machine) reboot(ctx context.Context, data SystemFeeds) (Result, error) {
 	f := finding(KindReboot, model.Yellow, SubjectReboot, ReasonReboot)
 	f.Names = m.rebootPackages()
 	if kernel == nil {
+		if err != nil || m.kernelIsGone(system) { // it may be as urgent as before
+			f.Unsure = true
+			return Result{Findings: []model.Finding{f}, Notes: []assess.Note{{Code: "kernel_unknown"}}}, nil
+		}
 		return Result{Findings: []model.Finding{f}}, nil
 	}
 	if len(f.Names) == 0 {

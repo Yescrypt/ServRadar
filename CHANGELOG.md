@@ -10,4 +10,5 @@ The first release. What it can do:
   connected to an address outside.
 - Shows who an address belongs to, and can block it. Blocking is off until the owner switches
   it on at the server.
+- Every message says what happened, why it matters and what to do, with commands to copy.
 - Talks in Uzbek and English. Installs with one line, and updates the same way.

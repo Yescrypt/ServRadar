@@ -30,6 +30,9 @@ var (
 // normalizeName applies PEP 503, so that "Zope.Interface" and "zope_interface"
 // are one package and match OSV.
 func normalizeName(name string) string {
+	if len(name) > maxNameLength {
+		return name // it is refused later; replacing in 50 MB would need too much memory
+	}
 	return strings.ToLower(nameRuns.ReplaceAllString(name, "-"))
 }
 
@@ -41,7 +44,7 @@ func readPython(ctx context.Context, dir *os.Root) *Found {
 			venvs = append(venvs, name)
 		}
 	}
-	markers := []string{"pyproject.toml", "requirements.txt", "manage.py", "poetry.lock", "uv.lock", "Pipfile.lock"}
+	markers := []string{"pyproject.toml", "requirements.txt", "manage.py", "poetry.lock", "uv.lock", "Pipfile", "Pipfile.lock"}
 	if len(venvs) == 0 && !slices.ContainsFunc(markers, func(name string) bool { return exists(dir, name) }) {
 		return nil
 	}
@@ -65,6 +68,7 @@ func readPython(ctx context.Context, dir *os.Root) *Found {
 	if env.found {
 		warnings = append(warnings, "python: the environment in the project has no packages except its own tools")
 	}
+	var empty *Found
 	for _, name := range []string{"poetry.lock", "uv.lock"} {
 		content, changed, err := readFile(dir, name)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -76,6 +80,10 @@ func readPython(ctx context.Context, dir *os.Root) *Found {
 		}
 		if ctx.Err() != nil {
 			return set.found("python", model.SourceLock, changed, append(warnings, stoppedPython)...)
+		}
+		if err == nil && len(set.packages) == 0 && set.skipped == 0 {
+			empty = set.found("python", model.SourceLock, changed, warnings...)
+			continue // the packages may be pinned in another file
 		}
 		if err == nil {
 			return set.found("python", model.SourceLock, changed, warnings...)
@@ -93,6 +101,8 @@ func readPython(ctx context.Context, dir *os.Root) *Found {
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		warnings = append(warnings, "python: requirements.txt could not be read")
+	} else if empty != nil && !env.found {
+		return empty // a new project that needs nothing yet
 	}
 	if env.found && len(installed.Packages) > 0 {
 		installed.Warnings = warnings
@@ -209,6 +219,8 @@ func (r *envReader) readSite(ctx context.Context, env *os.Root, site string, cha
 			file = site + "/" + name + "/METADATA"
 		case strings.HasSuffix(name, ".egg-info"):
 			file = site + "/" + name + "/PKG-INFO"
+		case strings.HasSuffix(name, ".egg"): // "setup.py install"; a zipped one cannot be read and counts as broken
+			file = site + "/" + name + "/EGG-INFO/PKG-INFO"
 		default:
 			continue
 		}
