@@ -84,6 +84,7 @@ type assessor struct {
 	targets map[model.Package]feeds.PackageResult // recommended versions that were asked before
 	oldest  time.Time                             // of the answers of OSV that were used
 	skipped map[string]int                        // packages that were not checked, by reason
+	gaps    map[string][]string                   // the projects with these packages, by reason
 	asked   bool                                  // OSV knows something about at least one package
 	report  *Report
 }
@@ -92,7 +93,7 @@ type assessor struct {
 // database or a cancelled ctx: other trouble is told in the notes.
 func Run(ctx context.Context, data Databases, server Server, now time.Time) (*Report, error) {
 	a := &assessor{data: data, now: now, server: server, epss: map[string]feeds.Probability{},
-		targets: map[model.Package]feeds.PackageResult{}, oldest: now, skipped: map[string]int{},
+		targets: map[model.Package]feeds.PackageResult{}, oldest: now, skipped: map[string]int{}, gaps: map[string][]string{},
 		report: &Report{At: now, Projects: len(server.Projects), Findings: []model.Finding{}, Notes: []Note{},
 			projectsRead: server.ProjectsRead, noDocker: server.NoDocker, unchecked: server.Unchecked, seen: map[string]seenProject{}}}
 	if !server.ProjectsRead {
@@ -232,6 +233,9 @@ func (a *assessor) project(ctx context.Context, project model.Project, most int)
 	a.report.seen[project.ID] = seen
 	for reason, count := range skipped {
 		a.skipped[reason] += count
+		if !slices.Contains(a.gaps[reason], project.Name) {
+			a.gaps[reason] = append(a.gaps[reason], project.Name)
+		}
 	}
 	return findings, answered && targetsAnswered, nil
 }
@@ -316,9 +320,18 @@ func (a *assessor) note(code string, params ...string) {
 	a.report.Notes = append(a.report.Notes, note)
 }
 
+// noteFeeds puts its notes before those of single projects. Telegram shows only
+// the first ones, and any user of the server can add broken projects.
 func (a *assessor) noteFeeds() {
+	ofProjects := a.report.Notes
+	a.report.Notes = []Note{}
+	defer func() { a.report.Notes = append(a.report.Notes, ofProjects...) }()
 	for _, reason := range slices.Sorted(maps.Keys(a.skipped)) {
-		a.note("packages_"+reason, "count", strconv.Itoa(a.skipped[reason]))
+		names := a.gaps[reason]
+		if len(names) > 3 {
+			names = append(slices.Clone(names[:3]), "…")
+		}
+		a.note("packages_"+reason, "count", strconv.Itoa(a.skipped[reason]), "projects", strings.Join(names, ", "))
 	}
 	if age := a.now.Sub(a.oldest); age > oldAfter {
 		a.note("osv_old", "days", days(age))

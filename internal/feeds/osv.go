@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -292,6 +293,8 @@ func (f *Feeds) osvAsk(ctx context.Context, batch []*osvQuery, refused *int) {
 		for i, q := range batch {
 			f.osvCollect(ctx, q, pages[i])
 		}
+	case ctx.Err() == nil && !errors.Is(err, errHostRest): // said once, not for every project
+		slog.Warn("the vulnerability database gave no answer", "error", err)
 	}
 }
 

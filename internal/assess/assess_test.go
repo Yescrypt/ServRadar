@@ -526,6 +526,22 @@ func TestTargetIsPlainText(t *testing.T) {
 	}
 }
 
+// A user of the server must not push the note about the database out of the
+// Telegram message with broken projects.
+func TestDatabaseNotesComeFirst(t *testing.T) {
+	projects := []model.Project{}
+	for _, name := range []string{"a", "b", "c", "d"} {
+		p := project(model.Package{Ecosystem: "npm", Name: "q", Version: "1.0.0"})
+		p.ID, p.Name = name, name
+		projects = append(projects, p, model.Project{ID: "broken-" + name, Name: "broken-" + name, Stack: "node"})
+	}
+	report := check(t, &fakeData{reasons: map[string]string{"q@1.0.0": feeds.ReasonUnavailable}}, open(projects...))
+	first := report.Notes[0]
+	if first.Code != "packages_unavailable" || first.Params["count"] != "4" || first.Params["projects"] != "a, b, c, …" || len(report.Notes) != 5 {
+		t.Errorf("%+v", report.Notes)
+	}
+}
+
 func TestOldAnswerAboutTarget(t *testing.T) {
 	data := &fakeData{vulns: map[string][]feeds.Vulnerability{"p@1.0.0": {vuln("1", nil, "1.0.1")}}, age: 72 * time.Hour}
 	if f := one(t, data, open(project(npm("1.0.0")))); !slices.Equal(f.Fixes[0].Notes, []string{NoteUnchecked}) {
