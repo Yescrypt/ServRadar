@@ -19,6 +19,11 @@ Keep it on your own computer, never in the repository or in CI.
 
        git clone --branch vX.Y.Z https://github.com/Yescrypt/ServRadar.git ~/servradar-release
        cd ~/servradar-release
+       git rev-parse 'vX.Y.Z^{commit}'
+
+   That must be the commit you have tagged in step 2 (run the same command in
+   your own repository). If not, somebody has moved the tag: STOP.
+
        packaging/build-deb.sh X.Y.Z amd64 dist
        packaging/build-deb.sh X.Y.Z arm64 dist
 
@@ -26,15 +31,16 @@ Keep it on your own computer, never in the repository or in CI.
 
        gh release download vX.Y.Z -D ci
        (cd ci && sha256sum -c SHA256SUMS)
-       (cd dist && sha256sum -c ../ci/SHA256SUMS)
+       (cd dist && LC_ALL=C sha256sum -- servradar_* >SHA256SUMS)
+       diff dist/SHA256SUMS ci/SHA256SUMS
 
    **If anything differs, STOP. Do not sign.** Find the reason first (other Go,
    dpkg or xz version, or a changed file in CI). Building in an `ubuntu:24.04`
    container gives the same tools as CI.
-6. Sign the file you have just compared:
-   `openssl pkeyutl -sign -rawin -inkey servradar-release.key -in ci/SHA256SUMS -out SHA256SUMS.sig`
+6. Sign **your own** list, not the one of CI:
+   `openssl pkeyutl -sign -rawin -inkey servradar-release.key -in dist/SHA256SUMS -out SHA256SUMS.sig`
 7. Check the signature:
-   `openssl pkeyutl -verify -pubin -inkey servradar-release.pub -rawin -in ci/SHA256SUMS -sigfile SHA256SUMS.sig`
+   `openssl pkeyutl -verify -pubin -inkey servradar-release.pub -rawin -in dist/SHA256SUMS -sigfile SHA256SUMS.sig`
 8. Upload it: `gh release upload vX.Y.Z SHA256SUMS.sig`
 9. Write the changelog into the release notes and remove the "not signed" line.
    If the release closes a security hole, put `[security]` in the title:

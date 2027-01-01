@@ -29,6 +29,7 @@ const (
 	retryPause    = 10 * time.Second // doubled after every failure
 	longestPause  = 5 * time.Minute
 	conflictPause = time.Minute
+	tokenPause    = time.Hour
 	scanTime      = 3 * time.Hour // more than all checks together may take
 	recheckTime   = 15 * time.Minute
 )
@@ -65,29 +66,35 @@ type Bot struct {
 	Now      func() time.Time
 	Wait     func(ctx context.Context, pause time.Duration) error
 
-	mu       sync.Mutex // held while something is told or a press is handled
-	state    state
-	plan     plan
-	started  time.Time
-	diedAt   time.Time // the last trace of an earlier run that ended without a goodbye
-	work     sync.WaitGroup
-	busy     bool      // a scan or recheck runs
-	nextTry  time.Time // after old messages could not be changed
-	failures int       // of getUpdates, one after another
-	strange  map[int64]time.Time
-	conflict time.Time // the last one
-	told409  time.Time // when the owner was told about it
+	mu        sync.Mutex // held while something is told or a press is handled
+	state     state
+	plan      plan
+	started   time.Time
+	diedAt    time.Time // the last trace of an earlier run that ended without a goodbye
+	work      sync.WaitGroup
+	busy      bool           // a scan or recheck runs
+	portsBusy bool           // the check of the ports runs, it waits for nothing else
+	sent      map[int64]bool // messages that are sent but could not be deleted from the queue
+	toldFull  time.Time      // when the owner was told that nothing can be saved
+	nextTry   time.Time      // after old messages could not be changed
+	failures  int            // of getUpdates, one after another
+	strange   map[int64]time.Time
+	conflict  time.Time // the last one
+	told409   time.Time // when the owner was told about it
 }
 
 // Run works until ctx ends. It returns an error only when the database fails.
-func (b *Bot) Run(ctx context.Context) error {
+func (b *Bot) Run(stopped context.Context) error {
+	ctx, cancel := context.WithCancel(stopped)
 	b.strange = map[int64]time.Time{}
 	if err := errors.Join(b.loadState(ctx), b.loadPlan(ctx)); err != nil {
+		cancel()
 		return err
 	}
 	b.started, b.diedAt = b.Now(), b.state.alive
 	defer b.work.Wait()
-	defer b.goodbye(ctx)
+	defer cancel() // after an error no check may hold up the restart
+	defer b.goodbye(stopped)
 	if !b.connect(ctx) {
 		return nil
 	}
@@ -163,11 +170,10 @@ func (b *Bot) survive(ctx context.Context, err error) bool {
 	case ctx.Err() != nil:
 		return false
 	case errors.Is(err, telegram.ErrToken):
-		// Ending would make systemd start us again and again. "servradar setup
-		// --new-token" restarts the bot.
+		// Ending would make systemd start us again and again. The checks go on, and
+		// "servradar setup --new-token" restarts the bot.
 		slog.Error("Telegram does not accept the token any more, run: sudo servradar setup --new-token")
-		<-ctx.Done()
-		return false
+		return b.Wait(ctx, tokenPause) == nil
 	case errors.Is(err, telegram.ErrConflict):
 		slog.Error("another program uses the token of this bot, it was installed twice or the token was stolen")
 		b.locked(func() { b.tellConflict(ctx) })
@@ -178,7 +184,7 @@ func (b *Bot) survive(ctx context.Context, err error) bool {
 	b.failures++
 	var refusal *telegram.Error
 	if errors.As(err, &refusal) {
-		pause = max(pause, refusal.RetryAfter)
+		pause = max(pause, min(refusal.RetryAfter, time.Hour))
 	}
 	slog.Warn("Telegram does not answer", "error", err, "wait", pause.String())
 	return b.Wait(ctx, pause) == nil
@@ -198,19 +204,20 @@ func (b *Bot) tellConflict(ctx context.Context) {
 	b.flush(ctx)
 }
 
-// start runs a check beside the talk with the owner, one at a time. It returns
-// false when another one runs. b.mu must be held, done is called with it.
-func (b *Bot) start(ctx context.Context, limit time.Duration, check func(ctx context.Context) (done func())) bool {
-	if b.busy {
+// start runs a check beside the talk with the owner. It returns false when
+// another one runs that has the same flag. b.mu must be held, done is called
+// with it.
+func (b *Bot) start(ctx context.Context, busy *bool, limit time.Duration, check func(ctx context.Context) (done func())) bool {
+	if *busy {
 		return false
 	}
-	b.busy = true
+	*busy = true
 	b.work.Go(func() {
 		limited, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 		done := check(limited)
 		b.locked(func() {
-			b.busy = false
+			*busy = false
 			if ctx.Err() == nil { // else it is told after the restart
 				done()
 			}

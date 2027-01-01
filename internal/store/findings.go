@@ -29,6 +29,9 @@ const (
 // A user of the server can invent projects, so both numbers have a limit.
 const keepResolved = 90 * 24 * time.Hour
 
+// longestSnooze: a later end was made while the clock was wrong.
+const longestSnooze = 31 * 24 * time.Hour
+
 // maxUnseen is for the solved findings, and for the others that the last scan
 // did not see. A variable so that a test can make it small.
 var maxUnseen = 10_000
@@ -157,7 +160,8 @@ func forgetOld(ctx context.Context, tx *sql.Tx, now time.Time) error {
 // fails, an urgent finding would stay quiet for ever. It returns what it opened.
 func wakeSnoozed(ctx context.Context, tx *sql.Tx, now time.Time) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `UPDATE findings SET status = ?, snoozed_until = NULL, notified_severity = NULL
-		WHERE status = ? AND snoozed_until <= ? RETURNING fingerprint`, statusOpen, statusSnoozed, now.Unix())
+		WHERE status = ? AND (snoozed_until <= ? OR snoozed_until > ?) RETURNING fingerprint`,
+		statusOpen, statusSnoozed, now.Unix(), now.Add(longestSnooze).Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -296,11 +300,21 @@ func (s *Store) Findings(ctx context.Context) ([]StoredFinding, error) {
 	slices.SortFunc(list, func(a, b StoredFinding) int {
 		return cmp.Or(
 			cmp.Compare(b.Severity.Rank(), a.Severity.Rank()),
+			ownRank(a.Finding)-ownRank(b.Finding),
 			cmp.Compare(attackRank(b.Finding), attackRank(a.Finding)),
 			a.FirstSeen.Compare(b.FirstSeen),
 			cmp.Compare(a.Fingerprint, b.Fingerprint))
 	})
 	return list, nil
+}
+
+// ownRank puts the urgent findings of the server itself first: every user can
+// invent projects, but not those.
+func ownRank(f model.Finding) int {
+	if f.Severity == model.Red && f.ProjectID != "" {
+		return 1
+	}
+	return 0
 }
 
 func attackRank(f model.Finding) int {

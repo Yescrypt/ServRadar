@@ -150,7 +150,7 @@ func (b *Bot) actOn(ctx context.Context, action string, f model.Finding, message
 }
 
 func (b *Bot) recheck(ctx context.Context, message int64, f model.Finding) error {
-	started := b.start(ctx, recheckTime, func(limited context.Context) func() {
+	started := b.start(ctx, &b.busy, recheckTime, func(limited context.Context) func() {
 		var checked *scan.Checked
 		err := guard(func() (err error) {
 			checked, err = b.Server.Recheck(limited, f)

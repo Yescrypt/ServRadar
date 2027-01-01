@@ -25,6 +25,7 @@ type part struct {
 
 const (
 	partPackages = "packages"
+	partPorts    = "ports"
 	partAttacks  = "attacks" // the known packages against the new list of attacked vulnerabilities
 )
 
@@ -32,7 +33,7 @@ const (
 var parts = []part{
 	{partPackages, 12 * time.Hour, config.Checks{Packages: true, OS: true}},
 	{"daily", 24 * time.Hour, config.Checks{EOL: true, SSH: true, SecretFiles: true, NewVersion: true}},
-	{"ports", 5 * time.Minute, config.Checks{Ports: true}},
+	{partPorts, 5 * time.Minute, config.Checks{Ports: true}},
 	{partAttacks, 6 * time.Hour, config.Checks{Packages: true, OS: true}},
 }
 
@@ -44,6 +45,7 @@ const (
 	week        = 7 * 24 * time.Hour
 	weeklyMost  = 3
 	aliveEvery  = time.Minute
+	floodPause  = time.Hour
 	offlineLong = time.Hour
 )
 
@@ -57,6 +59,7 @@ type plan struct {
 	NewVersion             string    // of ServRadar, "" when this one is the newest
 	OfflineSince           time.Time // Telegram cannot be reached
 	RestartTold            time.Time
+	FloodAt                time.Time // the last message with many urgent findings
 }
 
 type partState struct {
@@ -88,7 +91,7 @@ func (b *Bot) savePlan(ctx context.Context) {
 		err = b.Store.SaveSettings(ctx, map[string]string{"plan": string(raw)})
 	}
 	if err != nil {
-		slog.Error("save the plan", "error", err)
+		b.saveFailed(ctx, err)
 	}
 }
 
@@ -105,21 +108,30 @@ func (b *Bot) due(p part) bool {
 
 // startDue starts one part. The next one has its turn when this one is ready.
 func (b *Bot) startDue(ctx context.Context) {
-	if b.busy || b.state.step != stepDone || b.state.due == dueScan {
+	if b.state.step != stepDone || b.state.due == dueScan {
 		return
 	}
 	for _, p := range b.active() {
 		if b.due(p) {
 			b.runParts(ctx, []part{p}, func(bool) { b.deliver(ctx) })
-			return
 		}
 	}
+}
+
+// flag: invented projects can make the packages take two hours, and the ports
+// must not wait for that.
+func (b *Bot) flag(list []part) *bool {
+	if len(list) == 1 && list[0].name == partPorts {
+		return &b.portsBusy
+	}
+	return &b.busy
 }
 
 // runParts runs parts one after the other beside the talk with the owner. It
 // returns false when something runs already.
 func (b *Bot) runParts(ctx context.Context, list []part, then func(failed bool)) bool {
-	if b.busy {
+	flag := b.flag(list)
+	if *flag {
 		return false
 	}
 	for _, p := range list {
@@ -130,7 +142,7 @@ func (b *Bot) runParts(ctx context.Context, list []part, then func(failed bool))
 		b.plan.Parts[p.name] = state
 	}
 	b.savePlan(ctx)
-	return b.start(ctx, scanTime, func(limited context.Context) func() {
+	return b.start(ctx, flag, scanTime, func(limited context.Context) func() {
 		results := make([]*scan.Result, len(list))
 		for i, p := range list {
 			err := guard(func() (err error) {
@@ -184,7 +196,7 @@ func (b *Bot) planMessages(ctx context.Context) error {
 		}
 	}
 	// After a long break the weekly message shall not tell about old checks.
-	if now.Sub(b.started) < catchUp && (b.busy || slices.ContainsFunc(b.active(), b.due)) {
+	if now.Sub(b.started) < catchUp && (b.busy || b.portsBusy || slices.ContainsFunc(b.active(), b.due)) {
 		return nil
 	}
 	zone, clock := b.zone(), b.Config.WeeklyTime
@@ -266,6 +278,16 @@ func (b *Bot) queueNews(ctx context.Context, most int) error {
 	reds, err := b.pending(ctx, model.Red)
 	if err != nil {
 		return err
+	}
+	if len(reds) > most {
+		// Somebody can invent projects with thousands of findings. They must not fill
+		// the chat, and those of the server itself come first, see Store.Findings.
+		if age := b.Now().Sub(b.plan.FloodAt); age >= 0 && age < floodPause {
+			reds = slices.DeleteFunc(reds, func(f store.StoredFinding) bool { return f.ProjectID != "" })
+		} else {
+			b.plan.FloodAt = b.Now()
+			b.savePlan(ctx)
+		}
 	}
 	for _, f := range reds[:min(most, len(reds))] {
 		if err := b.addFinding(ctx, f.Fingerprint, urgent); err != nil {

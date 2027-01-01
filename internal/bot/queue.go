@@ -92,7 +92,7 @@ func (b *Bot) flush(ctx context.Context) {
 			goOn, err = b.sendNext(ctx, m)
 		}
 		if err != nil && ctx.Err() == nil {
-			slog.Error("the queue of messages", "error", err)
+			b.saveFailed(ctx, err)
 		}
 		if err != nil || !goOn {
 			return
@@ -110,6 +110,9 @@ func (b *Bot) sendNext(ctx context.Context, m store.Message) (goOn bool, err err
 	}
 	if w.About == aboutText && m.Priority == reply && b.Now().Sub(m.CreatedAt) > replyAge {
 		return true, b.Store.DeleteMessage(ctx, m.ID)
+	}
+	if b.sent[m.ID] {
+		return true, b.forget(ctx, m.ID)
 	}
 	l, err := b.write(ctx, w)
 	if err != nil {
@@ -130,7 +133,19 @@ func (b *Bot) sendNext(ctx context.Context, m store.Message) (goOn bool, err err
 	if l.sent != nil {
 		err = l.sent(id)
 	}
-	return true, errors.Join(err, b.Store.DeleteMessage(ctx, m.ID))
+	return true, errors.Join(err, b.forget(ctx, m.ID))
+}
+
+// forget deletes a message that was sent. When the disk is full that fails, and
+// then the same message must not be sent every minute.
+func (b *Bot) forget(ctx context.Context, id int64) error {
+	err := b.Store.DeleteMessage(ctx, id)
+	if err != nil {
+		b.sent = map[int64]bool{id: true} // the queue stops here, so it is only one
+		return err
+	}
+	delete(b.sent, id)
+	return nil
 }
 
 // delay plans the next try. An urgent message is tried for ever.

@@ -30,7 +30,7 @@ func (b *Bot) summary() (summary, bool) {
 			continue
 		}
 		state := b.plan.Parts[p.name]
-		if age := b.Now().Sub(state.Done); state.Done.IsZero() || age > 2*p.every+time.Hour {
+		if age := b.Now().Sub(state.Done); state.Done.IsZero() || age > 2*p.every+time.Hour || age < -time.Minute { // the clock was wrong
 			s.Late = true
 		}
 		if state.Done.IsZero() {

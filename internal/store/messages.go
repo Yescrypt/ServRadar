@@ -79,14 +79,15 @@ func (s *Store) WakeSnoozed(ctx context.Context, now time.Time) ([]string, error
 }
 
 // ForgetTold is for a new owner, who has seen nothing yet. The messages of the
-// old one cannot be changed any more, and what still waits was meant for them.
+// old one cannot be changed any more, what they have hidden is shown again, and what still waits was meant for them.
 func (s *Store) ForgetTold(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() // does nothing after Commit
-	if _, err := tx.ExecContext(ctx, "UPDATE findings SET notified_severity = NULL, message_id = NULL"); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE findings SET notified_severity = NULL, message_id = NULL,
+		status = CASE status WHEN ? THEN status ELSE ? END, snoozed_until = NULL`, statusResolved, statusOpen); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM outbox"); err != nil {

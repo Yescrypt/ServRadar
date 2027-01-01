@@ -27,15 +27,16 @@ const (
 
 // state is what the bot remembers in the settings table.
 type state struct {
-	owner    int64
-	lang     string
-	step     string
-	bot      int64 // its ID: another bot counts its updates anew
-	offset   int64
-	offsetAt time.Time
-	lastScan time.Time // that the owner asked for
-	due      string    // dueScan while the owner waits for a scan, else ""
-	alive    time.Time // zero after a goodbye
+	owner     int64
+	lang      string
+	step      string
+	bot       int64 // its ID: another bot counts its updates anew
+	offset    int64
+	offsetAt  time.Time
+	lastScan  time.Time // that the owner asked for
+	due       string    // dueScan while the owner waits for a scan, else ""
+	scanTries int       // how often that scan was started
+	alive     time.Time // zero after a goodbye
 	// The message that told about the stop, 0 when there was none.
 	stoppedMessage int64
 	stoppedAt      time.Time
@@ -43,7 +44,7 @@ type state struct {
 
 func (b *Bot) loadState(ctx context.Context) error {
 	values := map[string]string{}
-	for _, key := range []string{"owner_id", "lang", "step", "bot_id", "update_offset", "update_offset_at", "last_scan", "report_due",
+	for _, key := range []string{"owner_id", "lang", "step", "bot_id", "update_offset", "update_offset_at", "last_scan", "report_due", "scan_tries",
 		"alive", "stopped_message", "stopped_at"} {
 		value, err := b.Store.Setting(ctx, key)
 		if err != nil {
@@ -59,6 +60,7 @@ func (b *Bot) loadState(ctx context.Context) error {
 	b.state = state{owner: owner, lang: values["lang"], step: values["step"],
 		bot: id, offset: offset, offsetAt: time.Unix(offsetAt, 0),
 		lastScan: time.Unix(last, 0), due: values["report_due"]}
+	b.state.scanTries, _ = strconv.Atoi(values["scan_tries"])
 	if alive, _ := strconv.ParseInt(values["alive"], 10, 64); alive != 0 {
 		b.state.alive = time.Unix(alive, 0)
 	}
@@ -125,6 +127,7 @@ func (b *Bot) saveState(ctx context.Context) error {
 	return b.Store.SaveSettings(ctx, map[string]string{
 		"owner_id": strconv.FormatInt(b.state.owner, 10), "lang": b.state.lang, "step": b.state.step,
 		"last_scan": strconv.FormatInt(b.state.lastScan.Unix(), 10), "report_due": b.state.due,
+		"scan_tries": strconv.Itoa(b.state.scanTries),
 	})
 }
 

@@ -34,7 +34,22 @@ func (b *Bot) markAlive(ctx context.Context) {
 	}
 	b.state.alive = b.Now()
 	if err := b.Store.SaveSettings(ctx, map[string]string{"alive": strconv.FormatInt(b.state.alive.Unix(), 10)}); err != nil {
-		slog.Error("save the time", "error", err)
+		b.saveFailed(ctx, err)
+	}
+}
+
+// saveFailed tells directly that nothing can be saved, for example because the
+// disk is full: then also no finding can be saved, and its alert would be silent.
+func (b *Bot) saveFailed(ctx context.Context, failure error) {
+	if ctx.Err() != nil {
+		return
+	}
+	slog.Error("the database cannot be used", "error", failure)
+	if age := b.Now().Sub(b.toldFull); b.state.owner == 0 || b.state.step != stepDone || age >= 0 && age < 24*time.Hour {
+		return
+	}
+	if _, err := b.sendID(ctx, b.t("bot.cannot_save", map[string]string{"server": b.Config.ServerName}), nil); err == nil {
+		b.toldFull = b.Now()
 	}
 }
 
@@ -115,7 +130,7 @@ func (b *Bot) goodbye(stopped context.Context) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	// First: also without the message this was no crash.
-	values := map[string]string{"alive": "0"}
+	values := map[string]string{"alive": "0", "scan_tries": "0"}
 	if err := b.Store.SaveSettings(ctx, values); err != nil {
 		slog.Error("save the state", "error", err)
 	}

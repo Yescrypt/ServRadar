@@ -496,3 +496,43 @@ func TestSyncUnsureKeepsSeverity(t *testing.T) {
 		t.Errorf("%+v", f)
 	}
 }
+
+// Every user can invent projects, so the server itself comes first.
+func TestOwnFindingsFirst(t *testing.T) {
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Unix(1_800_000_000, 0)
+	all := []model.Finding{
+		{Fingerprint: "invented", Severity: model.Red, ProjectID: "p", Reasons: []string{"malicious"}},
+		{Fingerprint: "database", Severity: model.Red},
+		{Fingerprint: "yellow", Severity: model.Yellow},
+	}
+	if err := s.SyncFindings(t.Context(), now, all, nil); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Findings(t.Context())
+	if err != nil || list[0].Fingerprint != "database" || list[1].Fingerprint != "invented" {
+		t.Error(list, err)
+	}
+
+	// A new owner sees also what the old one has hidden.
+	if err := s.IgnoreFinding(t.Context(), "database"); err != nil {
+		t.Fatal(err)
+	}
+	// This was made while the clock was years ahead.
+	if err := s.SnoozeFinding(t.Context(), "invented", now.AddDate(5, 0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if woken, err := s.WakeSnoozed(t.Context(), now); err != nil || len(woken) != 1 {
+		t.Error("snoozed for years:", woken, err)
+	}
+	if err := s.ForgetTold(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.PendingFindings(t.Context()); err != nil || len(list) != 3 {
+		t.Error(list, err)
+	}
+}

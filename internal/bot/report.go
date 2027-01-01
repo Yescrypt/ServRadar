@@ -28,6 +28,7 @@ func (b *Bot) startScan(ctx context.Context) {
 		return
 	}
 	b.state.lastScan, b.state.due = b.Now(), dueScan
+	b.state.scanTries++ // a scan that ends the whole program must not do so for ever
 	if err := b.saveState(ctx); err != nil {
 		slog.Error("save the state", "error", err)
 	}
@@ -50,10 +51,10 @@ func (b *Bot) scanned(ctx context.Context, failed bool) {
 		}
 	}
 	if err != nil {
+		// Go on all the same: while the owner waits for a report, no news are told.
 		slog.Error("save the report", "error", err)
-		return // it is made again after a restart
 	}
-	b.state.due = ""
+	b.state.due, b.state.scanTries = "", 0
 	if b.state.step == stepScan {
 		b.state.step = stepDone // ends the first start
 	}

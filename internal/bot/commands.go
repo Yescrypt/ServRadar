@@ -74,6 +74,7 @@ func (b *Bot) scanNow(ctx context.Context) {
 		_ = b.send(ctx, b.t("bot.scan_wait", map[string]string{"minutes": number(minutes)}), nil)
 	default:
 		_ = b.send(ctx, b.t("bot.scanning", nil), nil)
+		b.state.scanTries = 0
 		b.startScan(ctx)
 	}
 }

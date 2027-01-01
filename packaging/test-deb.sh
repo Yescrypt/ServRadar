@@ -59,7 +59,8 @@ for file in /usr/lib/systemd/system/servradar-bot.service /usr/lib/systemd/syste
 	is "root:root 644" "$file"
 done
 for unit in servradar-bot.service servradar-collector.socket servradar-collector.service; do
-	! systemctl is-enabled --quiet "$unit" || die "$unit is enabled before setup"
+	# The collector is "static": only the socket starts it.
+	[ "$(systemctl is-enabled "$unit")" != enabled ] || die "$unit is enabled before setup"
 	! systemctl is-active --quiet "$unit" || die "$unit is running before setup"
 done
 

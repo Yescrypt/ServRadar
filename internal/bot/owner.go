@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	maxTries    = 5
-	codeLength  = 8
-	maxStranger = 1000 // IDs to remember, so that nobody can fill the memory
+	maxTries      = 5
+	codeLength    = 8
+	scanTriesMost = 2
+	maxStranger   = 1000 // IDs to remember, so that nobody can fill the memory
 )
 
 // handle works on one update. Nobody but the owner gets an answer.
@@ -165,6 +166,13 @@ func (b *Bot) resume(ctx context.Context) {
 			b.Store.CorruptCopy = ""
 		}
 		b.flush(ctx)
+	}
+	if b.state.due == dueScan && b.state.scanTries >= scanTriesMost {
+		// It has ended the program each time. One by one the parts can do that
+		// only once in an hour, and what they find is told.
+		slog.Error("the scan does not come to its end, the checks go on one by one")
+		b.scanned(ctx, true)
+		return
 	}
 	switch b.state.step {
 	case stepLanguage:

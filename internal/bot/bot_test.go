@@ -477,7 +477,7 @@ func TestErrorsOfTelegram(t *testing.T) {
 		err := script[calls]
 		calls++
 		if errors.Is(err, telegram.ErrToken) {
-			time.AfterFunc(50*time.Millisecond, cancel) // systemd stops us much later
+			cancel() // systemd stops us
 		}
 		if err != nil {
 			return nil, err
@@ -644,6 +644,13 @@ func TestEveryRedIsNamed(t *testing.T) {
 		w.server.findings = append(w.server.findings, pack(fmt.Sprintf("pkg%03d", i), model.Red, "high"))
 	}
 	w.write(owner, "/scan")
+	for range 10 {
+		w.locked(func() { w.deliver(t.Context()) })
+	}
+	if n := len(w.telegram.messages); n > 10 {
+		t.Error("a flood of", n, "messages")
+	}
+	w.now = w.now.Add(floodPause)
 	for range 10 {
 		w.locked(func() { w.deliver(t.Context()) })
 	}

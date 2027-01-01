@@ -416,3 +416,75 @@ func TestRecheckForgetsKnown(t *testing.T) {
 		t.Error("the old list is still there")
 	}
 }
+
+// A scan that the owner waits for ends the whole program each time.
+func TestScanKillsTheProgram(t *testing.T) {
+	t.Parallel()
+	w := linked(t, "en")
+	w.state.step, w.state.due = stepScan, dueScan
+	for range scanTriesMost {
+		w.busy = false
+		w.state.scanTries++
+		if err := w.saveState(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		w.restarted()
+	}
+	w.server.findings = []model.Finding{pack("next", model.Red, "kev")}
+	w.locked(func() { w.resume(t.Context()) })
+	w.work.Wait()
+	if w.server.scans != 0 || w.state.step != stepDone {
+		t.Error("it is tried again:", w.server.scans, w.state.step)
+	}
+	w.plan.Parts["ports"] = partState{}
+	w.pass(2*time.Minute, time.Minute)
+	got := w.after(0)
+	if having(got, "The check failed") != 1 || having(got, "What can happen") != 1 {
+		t.Error(got)
+	}
+}
+
+// The packages can take two hours. The ports do not wait for them.
+func TestPortsBesidePackages(t *testing.T) {
+	t.Parallel()
+	w := linked(t, "en")
+	hold := make(chan bool)
+	ports := make(chan bool, 9)
+	w.server.scan = func(c config.Checks) {
+		if c.Packages {
+			<-hold
+		} else {
+			ports <- true
+		}
+	}
+	w.plan.Parts[partPackages], w.plan.Parts[partPorts] = partState{}, partState{}
+	w.locked(func() { w.turn(t.Context()) })
+	select {
+	case <-ports:
+	case <-time.After(5 * time.Second):
+		t.Error("the ports wait")
+	}
+	close(hold)
+	w.work.Wait()
+}
+
+// The disk is full: the owner is told directly, once in a day.
+func TestNothingCanBeSaved(t *testing.T) {
+	t.Parallel()
+	w := linked(t, "en")
+	if err := w.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(3*time.Hour, 10*time.Minute)
+	w.count(1)
+	w.contains(w.message(1), "cannot save", "df -h")
+	w.pass(22*time.Hour, time.Hour)
+	w.count(2)
+
+	// The report of a scan cannot be saved, and the schedule goes on all the same.
+	w.state.due = dueScan
+	w.locked(func() { w.scanned(t.Context(), false) })
+	if w.state.due != "" {
+		t.Error("everything waits for a report that never comes")
+	}
+}
