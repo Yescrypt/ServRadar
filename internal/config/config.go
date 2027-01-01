@@ -28,6 +28,7 @@ type Config struct {
 	WeeklyTime string    `toml:"weekly_time"`
 	Projects   Projects  `toml:"projects"`
 	Checks     Checks    `toml:"checks"`
+	Lookup     Lookup    `toml:"lookup"`
 	Channels   []Channel `toml:"channels"`
 }
 
@@ -46,6 +47,11 @@ type Checks struct {
 	SecretFiles bool `toml:"secret_files"`
 	NewVersion  bool `toml:"new_version"` // of ServerQalqon itself
 	Logins      bool `toml:"logins"`      // tells events, no findings
+}
+
+// Lookup is what may be asked about an address beside RIPEstat.
+type Lookup struct {
+	Shodan bool `toml:"shodan"` // off at first: it is free only when no money is made with it
 }
 
 // NothingOn: a look for a new ServerQalqon or for logins finds nothing to solve.

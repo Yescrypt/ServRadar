@@ -21,3 +21,6 @@ Real answers, fetched on 2026-12-31, made smaller by hand:
 - `ripe-*.json`: complete answers of stat.ripe.net on 2027-01-01 about 193.0.6.139, an address of the
   RIPE NCC itself. `ripe-geo.json` is about its IPv6 address, because that one has a city, and
   `ripe-geo-unknown.json` about 1.1.1.1, whose country is "?".
+- `shodan-*.json`: answers of internetdb.shodan.io on 2027-01-02 about addresses that were guessing SSH
+  passwords, and about a Tor exit. The address and the names are replaced, only 3 vulnerabilities are
+  kept. `shodan-unknown.json` comes with the status 404.

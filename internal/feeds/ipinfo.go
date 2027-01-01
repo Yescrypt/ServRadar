@@ -33,6 +33,7 @@ type IPInfo struct {
 	Range    string
 	Owner    string
 	Abuse    string // where to complain
+	Device   Device // of another source, see shodan.go
 }
 
 // ErrNotPublic: an address of the own network is nobody else's business.

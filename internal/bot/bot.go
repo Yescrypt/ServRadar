@@ -59,6 +59,8 @@ type Server interface {
 	Ports(ctx context.Context) (open []checks.OpenPort, complete bool, err error)
 	Logins(ctx context.Context) (model.Logins, []string, error)
 	PasswordsOff(ctx context.Context) bool
+	Traces() (all []checks.Trace, blind []string, err error)
+	Packaged(ctx context.Context, path string) bool
 	IPInfo(ctx context.Context, ip netip.Addr) (feeds.IPInfo, error)
 	Blocker(ctx context.Context, r blocker.Request) (blocker.Lists, error)
 }
@@ -85,7 +87,10 @@ type Bot struct {
 	portsBusy          bool // the check of the ports runs, it waits for nothing else
 	loginsBusy, ipBusy bool
 	attackBusy         bool
-	passwordsOff       time.Time // when sshd said the last time that it takes no passwords
+	tracesBusy         bool
+	tracesNext         time.Time
+	tracesSeen         map[string]bool // files that were new at the last look
+	passwordsOff       time.Time       // when sshd said the last time that it takes no passwords
 	loginsNext         time.Time
 	loginsFailed       int // one after another
 	blockerBusy        bool
@@ -160,6 +165,7 @@ func (b *Bot) turn(ctx context.Context) {
 	b.deliver(ctx)
 	b.startDue(ctx)
 	b.startLogins(ctx)
+	b.startTraces(ctx)
 	b.checkBlocker(ctx)
 }
 

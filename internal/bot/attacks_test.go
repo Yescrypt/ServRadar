@@ -144,3 +144,19 @@ func TestLoginNotes(t *testing.T) {
 		t.Errorf("guessed from many addresses: %q", told)
 	}
 }
+
+func TestDeviceIsShown(t *testing.T) {
+	w := linked(t, "en")
+	for _, kind := range []string{"", "router", "camera", "nas", "iot", "windows", "server"} {
+		for _, via := range []string{"", "tor", "vpn", "scanner"} {
+			lines := w.deviceLines(feeds.Device{Asked: true, Seen: true, Kind: kind, Via: via, Ports: "22, 80", Holes: 3})
+			w.telegram.check(strings.Join(lines, "\n"), nil)
+		}
+	}
+	if lines := w.placeLines(feeds.IPInfo{}, nil); len(lines) != 1 {
+		t.Errorf("switched off: %q", lines)
+	}
+	w.server.ipInfo.Device = feeds.Device{Asked: true}
+	w.write(owner, "/ip 192.0.2.1")
+	w.contains(w.telegram.last(), "Shodan has not seen it", "does not answer")
+}

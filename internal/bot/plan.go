@@ -69,6 +69,7 @@ type plan struct {
 	Shells                 map[string]time.Time `json:",omitempty"` // of somebody outside, when they were told
 	Attacks                map[string]time.Time `json:",omitempty"` // who guessed passwords, when it was told
 	AttackDays             []attackDay          `json:",omitempty"` // the last one is the newest
+	Traces                 []string             // that are known, see checks.Trace; nil: never read, so an empty one must stay
 	Warned                 map[string]time.Time `json:",omitempty"` // that the logins are not all known
 }
 

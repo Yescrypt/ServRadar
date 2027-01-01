@@ -2,6 +2,8 @@ package bot
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"runtime/debug"
@@ -100,6 +102,12 @@ func hideOwn(logins *model.Logins, own []net.Addr) {
 	}
 }
 
+// Traces reads who can log in and what starts by itself.
+func (l *Local) Traces() ([]checks.Trace, []string, error) { return checks.ReadTraces() }
+
+// Packaged tells whether a file came with a package.
+func (l *Local) Packaged(ctx context.Context, path string) bool { return checks.Packaged(ctx, path) }
+
 // PasswordsOff is true only when sshd surely lets nobody in with a password.
 func (l *Local) PasswordsOff(ctx context.Context) bool {
 	c, _, err := collectclient.SSHConfig(ctx, l.Socket)
@@ -108,7 +116,15 @@ func (l *Local) PasswordsOff(ctx context.Context) bool {
 
 // IPInfo asks the internet about an address.
 func (l *Local) IPInfo(ctx context.Context, ip netip.Addr) (feeds.IPInfo, error) {
-	return l.Data.IPInfo(ctx, ip)
+	info, err := l.Data.IPInfo(ctx, ip)
+	if l.Config.Lookup.Shodan && !errors.Is(err, feeds.ErrNotPublic) {
+		device, deviceErr := l.Data.Device(ctx, ip)
+		if deviceErr != nil { // the place alone is useful, too
+			slog.Warn("the kind of a device is not known", "error", deviceErr)
+		}
+		info.Device = device
+	}
+	return info, err
 }
 
 // Blocker asks the helper that can block addresses.

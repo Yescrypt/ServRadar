@@ -160,6 +160,9 @@ type fakeServer struct {
 	logins        model.Logins
 	loginWarnings []string
 	passwordsOff  bool
+	traces        []checks.Trace
+	tracesBlind   []string
+	tracesErr     error
 	ipInfo        feeds.IPInfo
 	ipErr         error
 	askedIPs      []string
@@ -200,6 +203,14 @@ func (s *fakeServer) Recheck(ctx context.Context, f model.Finding) (*scan.Checke
 
 func (s *fakeServer) Logins(context.Context) (model.Logins, []string, error) {
 	return s.logins, s.loginWarnings, s.err
+}
+
+func (s *fakeServer) Traces() ([]checks.Trace, []string, error) {
+	return s.traces, s.tracesBlind, s.tracesErr
+}
+
+func (s *fakeServer) Packaged(_ context.Context, path string) bool {
+	return strings.Contains(path, "packaged")
 }
 
 func (s *fakeServer) PasswordsOff(context.Context) bool { return s.passwordsOff }

@@ -515,7 +515,7 @@ func (b *Bot) who(ctx context.Context) {
 	for _, key := range warningTexts(warnings) {
 		lines = append(lines, "", b.t(key, nil))
 	}
-	lines = append(lines, "", b.t("bot.who_note", nil))
+	lines = append(lines, "", b.admins(), b.t("bot.who_note", nil))
 	_ = b.send(ctx, strings.Join(lines, "\n"), b.ipButtons(ctx, logins, whoFailed))
 }
 
@@ -599,11 +599,34 @@ func (b *Bot) placeLines(info feeds.IPInfo, infoErr error) []string {
 			lines = append(lines, codeTags.Replace(b.t("bot.ip_"+fact.key, map[string]string{"value": markLinks(fact.value)})))
 		}
 	}
+	device := b.deviceLines(info.Device)
+	info.Device = feeds.Device{}
 	switch {
 	case errors.Is(infoErr, feeds.ErrNotPublic):
 		lines = append(lines, b.t("bot.ip_inside", nil))
 	case infoErr != nil || info == feeds.IPInfo{}:
 		lines = append(lines, b.t("bot.ip_failed", nil))
+	}
+	return append(lines, device...)
+}
+
+// deviceLines tell what Shodan has seen at an address.
+func (b *Bot) deviceLines(d feeds.Device) []string {
+	if !d.Asked {
+		return nil
+	}
+	if !d.Seen {
+		return []string{b.t("bot.device_unknown", nil)}
+	}
+	lines := []string{b.t("bot.device_"+cmp.Or(d.Kind, "unclear"), nil)}
+	if d.Via != "" {
+		lines = append(lines, b.t("bot.device_via_"+d.Via, nil))
+	}
+	if d.Ports != "" {
+		lines = append(lines, b.t("bot.device_ports", map[string]string{"ports": d.Ports}))
+	}
+	if d.Holes > 0 {
+		lines = append(lines, b.t("bot.device_holes", map[string]string{"count": number(d.Holes)}))
 	}
 	return lines
 }

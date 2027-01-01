@@ -1,0 +1,1 @@
+{"cpes":["cpe:/a:f5:nginx"],"hostnames":["host.example.com"],"ip":"192.0.2.1","ports":[80,443,9001,9002],"tags":["self-signed","tor"],"vulns":[]}

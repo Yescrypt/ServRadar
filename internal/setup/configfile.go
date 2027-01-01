@@ -43,6 +43,12 @@ server_name = "server-1"
 # secret_files = true
 # logins = true      # SSH logins and shells that are connected outside
 # new_version = true # tell about a new ServerQalqon; it never updates itself
+
+# What kind of device an attacker has (router, camera, server, VPN), from
+# internetdb.shodan.io. It gets the address of the attacker. It is free only for
+# non-commercial use.
+# [lookup]
+# shodan = false
 `
 
 // The value of a one-line string; what follows it (a comment) is kept.

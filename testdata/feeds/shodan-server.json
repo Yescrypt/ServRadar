@@ -1,0 +1,1 @@
+{"cpes":["cpe:/o:linux:linux_kernel","cpe:/a:f5:nginx:1.24.0","cpe:/o:canonical:ubuntu_linux"],"hostnames":[],"ip":"192.0.2.1","ports":[80,443,9200],"tags":["cloud","eol-product"],"vulns":["CVE-2025-23419","CVE-2023-44487"]}
