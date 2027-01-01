@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -138,6 +139,7 @@ func (f *fakeTelegram) last() sent {
 
 // fakeServer finds what the test wants, and saves it as the real one does.
 type fakeServer struct {
+	mu       sync.Mutex
 	b        *Bot
 	findings []model.Finding
 	notes    []assess.Note
@@ -153,10 +155,12 @@ type fakeServer struct {
 }
 
 func (s *fakeServer) Scan(ctx context.Context, some config.Checks, _ bool) (*scan.Result, error) {
+	s.mu.Lock() // the ports run beside the others
 	s.parts = append(s.parts, some)
 	if some.Packages {
 		s.scans++
 	}
+	s.mu.Unlock()
 	if s.scan != nil {
 		s.scan(some)
 	}
