@@ -21,6 +21,7 @@ const (
 	ReasonExposedPanel  = "exposed_panel"
 	ReasonExposedAI     = "exposed_ai"
 	ReasonNewPort       = "new_port"
+	ReasonOpenedBy      = "opened_by" // beside new_port, when the program is known
 
 	ReasonPublished = "published_by_docker" // the rules of UFW do not apply to it
 	ReasonByNumber  = "guessed_by_port"     // the program was not recognized
@@ -226,15 +227,34 @@ func newPorts(ctx context.Context, open []OpenPort, memory func(context.Context,
 	findings := []model.Finding{}
 	for _, key := range fresh {
 		p := byKey[key]
-		if p.Service != "" || p.Proto == "tcp" && slices.Contains([]int{22, 80, 443}, p.Port) {
+		if p.Service != "" || usualPort(p) {
 			continue // the first is told anyway, the others are for everybody
 		}
 		// The program is not in the subject: its owner is not found every time.
 		f := portFinding(p, model.Yellow, "port", ReasonNewPort)
-		f.Current = key.Process
+		if f.Current = key.Process; p.Container == "" && p.Process != "" {
+			f.Reasons = append(f.Reasons, ReasonOpenedBy)
+		}
 		findings = append(findings, f)
 	}
 	return findings, nil
+}
+
+var webServers = []string{"nginx", "apache2", "httpd", "caddy", "haproxy", "traefik", "lighttpd", "litespeed", "lshttpd", "openlitespeed", "envoy", "varnishd"}
+
+// usualPort: everybody has SSH and a site. The number alone says nothing: where
+// SSH was moved to another port, something else can wait on 22. A name can be
+// faked, so this only keeps the usual quiet and proves nothing.
+func usualPort(p OpenPort) bool {
+	switch {
+	case p.Proto != "tcp":
+		return false
+	case p.Port == 22: // systemd listens for sshd on newer Ubuntu
+		return p.Container == "" && (p.Process == "sshd" || p.Process == "systemd")
+	case p.Port == 80 || p.Port == 443:
+		return p.Container != "" || slices.Contains(webServers, p.Process)
+	}
+	return false
 }
 
 // ListPorts joins the ports of the host with those that Docker publishes.

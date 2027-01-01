@@ -84,7 +84,7 @@ func (b *Bot) deliver(ctx context.Context) {
 	// During the first start the report comes first. Later only the planned
 	// messages wait for a scan that the owner has asked for.
 	if b.state.step == stepDone {
-		err := b.queueNews(ctx, separateMax)
+		err := errors.Join(b.queueNews(ctx, separateMax), b.queuePorts(ctx))
 		if b.state.due != dueScan {
 			err = errors.Join(err, b.planMessages(ctx))
 		}

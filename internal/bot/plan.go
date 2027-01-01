@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"time"
 
 	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
 	"github.com/Yescrypt/serverqalqon/internal/config"
 	"github.com/Yescrypt/serverqalqon/internal/model"
 	"github.com/Yescrypt/serverqalqon/internal/scan"
@@ -38,15 +40,17 @@ var parts = []part{
 }
 
 const (
-	retryPart   = time.Hour     // after a failure, or after it has ended the whole program
-	catchUp     = 2 * time.Hour // how long a planned message waits for the checks after a start
-	freshRed    = 12 * time.Hour
-	quietMost   = 3 // daily messages in a week that are not about urgent things
-	week        = 7 * 24 * time.Hour
-	weeklyMost  = 3
-	aliveEvery  = time.Minute
-	floodPause  = time.Hour
-	offlineLong = time.Hour
+	retryPart    = time.Hour     // after a failure, or after it has ended the whole program
+	catchUp      = 2 * time.Hour // how long a planned message waits for the checks after a start
+	freshRed     = 12 * time.Hour
+	quietMost    = 3 // daily messages in a week that are not about urgent things
+	week         = 7 * 24 * time.Hour
+	weeklyMost   = 3
+	aliveEvery   = time.Minute
+	floodPause   = time.Hour
+	offlineLong  = time.Hour
+	day          = 24 * time.Hour
+	newPortsMost = 5 // new ports in a day that are told at once
 )
 
 // plan is what the schedule remembers over a restart.
@@ -59,7 +63,13 @@ type plan struct {
 	NewVersion             string    // of ServerQalqon, "" when this one is the newest
 	OfflineSince           time.Time // Telegram cannot be reached
 	RestartTold            time.Time
-	FloodAt                time.Time // the last message with many urgent findings
+	FloodAt                time.Time           // the last message with many urgent findings
+	Ports                  map[string]portTold `json:",omitempty"` // by fingerprint, of the last day
+}
+
+type portTold struct {
+	At     time.Time
+	ByUser bool
 }
 
 type partState struct {
@@ -263,6 +273,45 @@ func (b *Bot) daily(ctx context.Context) (reds, yellows []store.StoredFinding, e
 	})
 	yellows, err = b.pending(ctx, model.Yellow)
 	return reds, yellows, err
+}
+
+// queuePorts tells of a new open port at once, though it is not red: it can be
+// the work of somebody who got in. Any user can open ports, so there is a limit,
+// and his do not use up that of the services. The daily message has the others.
+func (b *Bot) queuePorts(ctx context.Context) error {
+	yellows, err := b.pending(ctx, model.Yellow)
+	if err != nil {
+		return err
+	}
+	maps.DeleteFunc(b.plan.Ports, func(_ string, told portTold) bool {
+		age := b.Now().Sub(told.At)
+		return age < 0 || age >= day
+	})
+	for _, f := range yellows {
+		if !slices.Contains(f.Reasons, checks.ReasonNewPort) {
+			continue
+		}
+		if _, known := b.plan.Ports[f.Fingerprint]; !known {
+			count := 0
+			for _, told := range b.plan.Ports {
+				if told.ByUser == f.ByUser() {
+					count++
+				}
+			}
+			if count >= newPortsMost {
+				continue
+			}
+			if b.plan.Ports == nil {
+				b.plan.Ports = map[string]portTold{}
+			}
+			b.plan.Ports[f.Fingerprint] = portTold{b.Now(), f.ByUser()}
+			b.savePlan(ctx)
+		}
+		if err := b.addFinding(ctx, f.Fingerprint, news); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // queueNews puts into the queue what must be told at once: urgent findings,

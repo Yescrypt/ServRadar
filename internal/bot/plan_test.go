@@ -468,6 +468,34 @@ func TestPortsBesidePackages(t *testing.T) {
 	w.work.Wait()
 }
 
+// A new port is told at once, and a user who opens many cannot fill the chat or
+// hide the one of a service.
+func TestNewPortAtOnce(t *testing.T) {
+	t.Parallel()
+	w := linked(t, "en")
+	port := func(number int, owner string) model.Finding {
+		name := fmt.Sprintf("port %d/tcp", number)
+		return model.Finding{Fingerprint: name, Kind: "port", Severity: model.Yellow, Subject: name, Port: number, Owner: owner,
+			Current: "<nc>", Reasons: []string{checks.ReasonNewPort, checks.ReasonOpenedBy}}
+	}
+	w.server.findings = []model.Finding{pack("slow", model.Yellow)}
+	for i := range 9 {
+		w.server.findings = append(w.server.findings, port(5000+i, "1000"))
+	}
+	w.server.findings = append(w.server.findings, port(4444, ""))
+	before := len(w.telegram.messages)
+	w.pass(10*time.Minute, time.Minute)
+	got := w.after(before)
+	if having(got, "Open port: port 50") != newPortsMost || having(got, "4444/tcp") != 1 || having(got, "opened it: &lt;nc&gt;") != newPortsMost+1 || having(got, "slow") != 0 {
+		t.Errorf("%d messages: %q", len(got), got)
+	}
+	w.restarted()
+	w.pass(10*time.Minute, time.Minute)
+	if again := w.after(before + len(got)); having(again, "Open port") != 0 {
+		t.Errorf("told again: %q", again)
+	}
+}
+
 // The disk is full: the owner is told directly, once in a day.
 func TestNothingCanBeSaved(t *testing.T) {
 	t.Parallel()

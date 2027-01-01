@@ -32,15 +32,17 @@ func describe(findings []model.Finding) string {
 	return strings.Join(all, "|")
 }
 
+func host(proto, address string, port int, process string) assess.Server {
+	return assess.Server{NetworkRead: true, Ports: []model.Port{{Proto: proto, Address: address, Port: port, Process: process}}}
+}
+
+func docker(image, address string, hostPort, port int) assess.Server {
+	return assess.Server{NetworkRead: true, Containers: []model.Container{{Name: "c", Image: image, State: "running",
+		Ports: []model.PublishedPort{{Proto: "tcp", HostAddress: address, HostPort: hostPort, ContainerPort: port}}}},
+		Ports: []model.Port{{Proto: "tcp", Address: address, Port: hostPort, Process: "docker-proxy"}}}
+}
+
 func TestPortRules(t *testing.T) {
-	host := func(proto, address string, port int, process string) assess.Server {
-		return assess.Server{NetworkRead: true, Ports: []model.Port{{Proto: proto, Address: address, Port: port, Process: process}}}
-	}
-	docker := func(image, address string, hostPort, port int) assess.Server {
-		return assess.Server{NetworkRead: true, Containers: []model.Container{{Name: "c", Image: image, State: "running",
-			Ports: []model.PublishedPort{{Proto: "tcp", HostAddress: address, HostPort: hostPort, ContainerPort: port}}}},
-			Ports: []model.Port{{Proto: "tcp", Address: address, Port: hostPort, Process: "docker-proxy"}}}
-	}
 	const pg = "red postgresql 5432/tcp exposed_db"
 	tests := []struct {
 		name   string
@@ -109,7 +111,7 @@ func TestNewPorts(t *testing.T) {
 	if want := []string{"nginx", "openvpn", "redis-server", "node"}; !slices.Equal(names, want) {
 		t.Errorf("remembered %v, want %v", names, want)
 	}
-	if got, want := describe(report.Findings), "red redis 6379/tcp exposed_db|yellow port 1194/udp new_port|yellow port 8080/tcp new_port"; got != want {
+	if got, want := describe(report.Findings), "red redis 6379/tcp exposed_db|yellow port 1194/udp new_port opened_by|yellow port 8080/tcp new_port opened_by"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 
@@ -123,6 +125,30 @@ func TestNewPorts(t *testing.T) {
 	failed := func(context.Context, []store.KnownPort) ([]store.KnownPort, error) { return nil, errors.New("x") }
 	if report = checkPorts(t, server, failed); len(report.Notes) != 1 || report.Covers(model.Finding{Kind: KindPort}) {
 		t.Errorf("database failed: %+v", report)
+	}
+}
+
+// SSH is on 2222, and somebody else waits on the ports that look usual.
+func TestUsualPorts(t *testing.T) {
+	everything := func(_ context.Context, open []store.KnownPort) ([]store.KnownPort, error) { return open, nil }
+	for _, c := range []struct {
+		name   string
+		server assess.Server
+		want   string
+	}{
+		{"sshd", host("tcp", "0.0.0.0", 22, "sshd"), ""},
+		{"ssh.socket", host("tcp6", "::", 22, "systemd"), ""},
+		{"caddy", host("tcp", "0.0.0.0", 443, "caddy"), ""},
+		{"web container", docker("my/site", "0.0.0.0", 80, 8080), ""},
+		{"moved sshd", host("tcp", "0.0.0.0", 2222, "sshd"), "yellow port 2222/tcp new_port opened_by"},
+		{"nc on 22", host("tcp", "0.0.0.0", 22, "nc"), "yellow port 22/tcp new_port opened_by"},
+		{"python on 443", host("tcp", "0.0.0.0", 443, "python3"), "yellow port 443/tcp new_port opened_by"},
+		{"unknown on 80", host("tcp", "0.0.0.0", 80, ""), "yellow port 80/tcp new_port"},
+		{"container on 22", docker("my/tool", "0.0.0.0", 22, 22), "yellow port 22/tcp new_port published_by_docker"},
+	} {
+		if got := describe(checkPorts(t, c.server, everything).Findings); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
