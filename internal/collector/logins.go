@@ -137,8 +137,9 @@ func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([
 	}
 	if addresses := acceptedAddresses(logins.Accepted); !allPasswords && len(addresses) > 0 {
 		// The noise of others must not hide that somebody guessed a password, so
-		// those who got in are counted once more, alone.
-		theirs, complete := failures(passwordLines + ".*(" + strings.Join(addresses, "|") + ")[0-9a-f:]*( port |$)")
+		// those who got in are counted once more, alone. Only the end of a line is
+		// from sshd: a user name can look like an address too.
+		theirs, complete := failures(passwordLines + ".* from (" + strings.Join(addresses, "|") + ")[0-9a-f:]*( port [0-9]+ ssh2)?$")
 		if !complete {
 			warnings = append(warnings, WarnFailedUnknown)
 		}

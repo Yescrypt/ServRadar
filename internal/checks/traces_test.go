@@ -35,9 +35,9 @@ func TestTraces(t *testing.T) {
 	}
 	read := func() string {
 		t.Helper()
-		all, _, err := m.readTraces()
-		if err != nil {
-			t.Fatal(err)
+		all, blind, err := m.readTraces()
+		if err != nil || !slices.Contains(blind, TraceRoot) { // for the broken line
+			t.Fatal(blind, err)
 		}
 		keys := []string{}
 		for _, trace := range all {

@@ -41,6 +41,7 @@ const (
 type loginPlan struct {
 	Newest time.Time            // everything up to it was handled
 	Known  map[string]time.Time // when a user came from an address the last time
+	Quiet  map[string]time.Time // the same for logins with a key that were not told
 	Danger map[string]time.Time // when a red message was sent about them
 	Sent   []loginSent          // messages of the last day
 
@@ -53,6 +54,7 @@ type loginSent struct {
 	At   time.Time
 	User string
 	Red  bool
+	Roam bool // it said that the other new places of this day are not told
 }
 
 // startLogins asks beside everything else: a search of projects can take long.
@@ -161,6 +163,10 @@ func copyLogins(old *loginPlan) *loginPlan {
 	p := *old
 	p.Sent = slices.Clone(old.Sent)
 	p.Known, p.Danger, p.Waiting = maps.Clone(old.Known), maps.Clone(old.Danger), maps.Clone(old.Waiting)
+	p.Quiet = maps.Clone(old.Quiet)
+	if p.Quiet == nil {
+		p.Quiet = map[string]time.Time{}
+	}
 	if p.Known == nil {
 		p.Known = map[string]time.Time{}
 	}
@@ -200,7 +206,7 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 			p.WaitingRed = p.WaitingRed || red
 			return false
 		}
-		p.Sent = append(p.Sent, loginSent{now, l.User, red})
+		p.Sent = append(p.Sent, loginSent{At: now, User: l.User, Red: red})
 		return true
 	}
 	newest, before := p.Newest, len(p.Waiting)
@@ -218,6 +224,11 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 		// a line that may not be from sshd.
 		quiet := !guessable(l) && !l.Unverified && count <= failedDanger
 		p.Known[who] = l.At
+		// The owner does not know this place, so a password from there is still news.
+		untold := func() {
+			delete(p.Known, who)
+			p.Quiet[who] = l.At
+		}
 		told, warned := p.Danger[who]
 		var err error
 		switch {
@@ -233,8 +244,12 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 			}
 		case first, known && l.IP != "":
 		case near && quiet: // the same provider gave him another address
+			untold()
 		case roams && quiet:
-			if !slices.ContainsFunc(p.Sent, func(s loginSent) bool { return s.User == l.User && !s.Red }) && allowed(l, false) {
+			if slices.ContainsFunc(p.Sent, func(s loginSent) bool { return s.User == l.User && s.Roam }) {
+				untold()
+			} else if allowed(l, false) {
+				p.Sent[len(p.Sent)-1].Roam = true
 				err = b.addLogin(ctx, "bot.login_new", news, l, 0, b.t("bot.login_roams", nil))
 			}
 		case allowed(l, false):
@@ -269,12 +284,15 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 // from the cloud or a phone. Both only matter for a login with a key.
 func (p *loginPlan) placesOf(l model.Login) (near, roams bool) {
 	here, networks := wide(l.IP), map[string]bool{}
-	for who := range p.Known {
-		if user, network, _ := strings.Cut(who, " "); user == l.User {
-			networks[wide(strings.TrimSuffix(network, "/64"))] = true
+	for _, places := range []map[string]time.Time{p.Known, p.Quiet} {
+		for who := range places {
+			if user, network, _ := strings.Cut(who, " "); user == l.User {
+				networks[wide(strings.TrimSuffix(network, "/64"))] = true
+			}
 		}
 	}
-	return here != "" && networks[here], len(networks) >= roamsFrom
+	delete(networks, "")
+	return networks[here], here != "" && len(networks) >= roamsFrom
 }
 
 // wide is the large network around an address, or "" for none.
@@ -342,17 +360,19 @@ func (b *Bot) addWaiting(ctx context.Context, p *loginPlan, fresh bool) error {
 
 // forgetOld keeps the plan small.
 func forgetOld(p *loginPlan, now time.Time) {
-	names := []string{}
-	for name, at := range p.Known {
-		if now.Sub(at) > knownAge {
-			delete(p.Known, name)
-			continue
+	for _, places := range []map[string]time.Time{p.Known, p.Quiet} {
+		names := []string{}
+		for name, at := range places {
+			if now.Sub(at) > knownAge {
+				delete(places, name)
+				continue
+			}
+			names = append(names, name)
 		}
-		names = append(names, name)
-	}
-	slices.SortFunc(names, func(a, b string) int { return p.Known[b].Compare(p.Known[a]) })
-	for _, name := range names[min(len(names), knownMost):] {
-		delete(p.Known, name)
+		slices.SortFunc(names, func(a, b string) int { return places[b].Compare(places[a]) })
+		for _, name := range names[min(len(names), knownMost):] {
+			delete(places, name)
+		}
 	}
 	for name, at := range p.Danger {
 		if now.Sub(at) >= day {

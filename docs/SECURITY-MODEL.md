@@ -212,6 +212,8 @@ an address outside. `logins = false` under `[checks]` turns both off.
   (/16, IPv6 /32) before. A user who has come from 5 such networks gets one message a day, for the
   first new place, and `/who` shows the rest. So a stolen key of such a user can go unnoticed there.
   A login with a password from a new address is always told.
+- With `UseDNS yes` and keyboard-interactive, `sshd` writes a host name instead of the address for the
+  first wrong passwords of a connection, and those are not counted.
 - A login with a key is never called a guessed password. Wrong passwords before it are mentioned
   when the place is new.
 - When sshd surely takes no passwords (no `Match` block, no unread settings), guessing is not told.
@@ -231,7 +233,8 @@ it. What was there at the first look is known. `logins = false` turns this off, 
 - Not seen: SSH keys, `sudoers` files and the crontabs of users (only root may read them), changes
   inside a known file, users of LDAP, system users below 1000 without admin rights, and links.
 - A file that belongs to a package is not told. dpkg answers that, and root could lie to it.
-- The path of a new service or cron file is told, also when the file is named like a domain.
+- The path of a new service or cron file is told, also when the file is named like a domain. So is
+  the folder of a disk that is nearly full.
 - Somebody who is root can also change the database of the bot. This finds what scripts and
   careless people leave, not an attacker who knows ServerQalqon.
 

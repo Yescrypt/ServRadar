@@ -51,6 +51,10 @@ func (c secretCheck) certificates(now func() time.Time) Check {
 				continue
 			}
 			site := slices.IndexFunc(domain.sites, func(s secretSite) bool { return s.tls && !s.inside }) // port 443 first
+			if len(domain.sites) == 0 || site < 0 && config.problem != "" {
+				missed++ // the part with TLS may be one that we cannot see
+				continue
+			}
 			if site < 0 {
 				asked[domain.name] = true
 				continue

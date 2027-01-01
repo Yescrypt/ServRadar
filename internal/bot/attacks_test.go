@@ -193,7 +193,7 @@ func TestKeyFromManyPlaces(t *testing.T) {
 	if told := come("198.51.200.7", "publickey"); len(told) != 0 {
 		t.Errorf("the same provider: %q", told)
 	}
-	if told := come("198.51.200.8", "password"); len(told) != 1 {
+	if told := come("198.51.200.7", "password"); len(told) != 1 { // the key from there was not told
 		t.Errorf("with a password it is always news: %q", told)
 	}
 	w.now = w.now.Add(day)
@@ -203,6 +203,9 @@ func TestKeyFromManyPlaces(t *testing.T) {
 		}
 	}
 	w.now = w.now.Add(day)
+	if told := come("107.1.0.1", "password"); len(told) != 1 {
+		t.Errorf("a password: %q", told)
+	}
 	if told := come("104.1.0.1", "publickey"); having(told, "first new one") != 1 {
 		t.Errorf("the first of the day: %q", told)
 	}

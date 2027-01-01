@@ -38,7 +38,11 @@ func (b *Bot) startTraces(ctx context.Context) {
 		}
 		fresh, waiting := b.freshTraces(limited, all, known, seen)
 		return func() {
-			b.tracesFailed = 0
+			if len(blind) > 0 {
+				b.tracesUnknown(ctx)
+			} else {
+				b.tracesFailed = 0
+			}
 			if b.tracesSeen = waiting; len(fresh) > 0 {
 				if err := b.addTraces(ctx, fresh); err != nil {
 					slog.Error("save a message", "error", err)
@@ -52,7 +56,7 @@ func (b *Bot) startTraces(ctx context.Context) {
 				}
 			}
 			for _, key := range known { // what cannot be read now must not be new later
-				if kind, _, _ := strings.Cut(key, " "); slices.Contains(blind, kind) {
+				if kind, _, _ := strings.Cut(key, " "); slices.Contains(blind, kind) && !slices.Contains(keys, key) {
 					keys = append(keys, key)
 				}
 			}

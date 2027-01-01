@@ -25,6 +25,9 @@ const gigabyte = 1 << 30
 // The others are not real disks, are always full, or are not for data.
 var diskTypes = []string{"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs"}
 
+// fuseMagic is the statfs type of FUSE.
+const fuseMagic = 0x65735546
+
 // disk is how full one disk is.
 type disk struct {
 	mount            string
@@ -64,7 +67,8 @@ func readDisks(mountinfo []byte, ask func(string, *syscall.Statfs_t) error) (dis
 			continue
 		}
 		var s syscall.Statfs_t
-		if ask(mount, &s) != nil || s.Blocks == 0 || s.Bfree > s.Blocks {
+		// A user can mount his own file system over it, and that one says what he likes.
+		if ask(mount, &s) != nil || uint32(s.Type) == fuseMagic || s.Blocks == 0 || s.Bfree > s.Blocks {
 			hidden = append(hidden, mount)
 			continue
 		}

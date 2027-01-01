@@ -18,6 +18,7 @@ func TestReadDisks(t *testing.T) {
 63 35 0:50 / /tank/a rw - zfs tank/a rw
 64 35 0:51 / /tank/b rw - zfs tank/b rw
 65 35 8:2 / /gone rw - ext4 /dev/sdb1 rw
+66 35 8:3 / /covered rw - ext4 /dev/sdb2 rw
 broken
 `
 	got, hidden := readDisks([]byte(mounts), func(path string, s *syscall.Statfs_t) error {
@@ -25,6 +26,9 @@ broken
 			return errors.New("x")
 		}
 		*s = syscall.Statfs_t{Bsize: 4096, Blocks: 1000, Bfree: 100, Bavail: 50, Files: 100, Ffree: 25}
+		if path == "/covered" {
+			s.Type = fuseMagic
+		}
 		return nil
 	})
 	names := []string{}
@@ -34,7 +38,7 @@ broken
 	if len(names) != 3 || names[0] != "/" || names[1] != "/mnt/my data" || names[2] != "/tank/a" {
 		t.Fatalf("%q", names)
 	}
-	if len(hidden) != 1 || hidden[0] != "/gone" {
+	if len(hidden) != 2 || hidden[0] != "/gone" || hidden[1] != "/covered" {
 		t.Errorf("hidden: %q", hidden)
 	}
 	if d := got[0]; d.free != 50*4096 || int(d.full*10) != 947 || d.filesInUse != 75 {

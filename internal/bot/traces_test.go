@@ -100,3 +100,16 @@ func TestManyNewFiles(t *testing.T) {
 		t.Errorf("%q", told)
 	}
 }
+
+// A line of NIS makes the users unknown for good. What is known must not grow with every look.
+func TestPartlyUnknownTraces(t *testing.T) {
+	w := linked(t, "en")
+	w.server.tracesBlind = []string{checks.TraceUser}
+	w.server.traces = []checks.Trace{{Kind: checks.TraceUser, Name: "ann"}}
+	if told := append(append(w.told(), w.told()...), w.told()...); having(told, "I may miss a new one") != 1 {
+		t.Errorf("%q", told)
+	}
+	if len(w.plan.Traces) != 1 {
+		t.Errorf("%q", w.plan.Traces)
+	}
+}

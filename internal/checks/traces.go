@@ -133,15 +133,18 @@ func (m machine) readAccounts() (all []Trace, blind []string, err error) {
 	root := false
 	for line := range strings.Lines(string(passwd)) { // "ann:x:1000:1000:Ann:/home/ann:/bin/bash"
 		fields := strings.Split(strings.TrimSpace(line), ":")
-		if len(fields) != 7 || fields[0] == "" {
+		if len(fields) == 1 && fields[0] == "" {
 			continue
 		}
-		name := fields[0]
-		uid, err := strconv.ParseUint(fields[2], 10, 32)
+		uid, err := uint64(0), errors.New("not a user")
+		if len(fields) == 7 && fields[0] != "" {
+			uid, err = strconv.ParseUint(fields[2], 10, 32)
+		}
 		if err != nil {
 			blind = []string{TraceUser, TraceAdmin, TraceRoot}
 			continue
 		}
+		name := fields[0]
 		if name == "root" {
 			root = true
 			continue

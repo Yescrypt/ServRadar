@@ -196,7 +196,7 @@ func TestLoginsCountsWhoGotInApart(t *testing.T) {
 		asked = args[1]
 		return journalOf(loginsExe, guessed...), nil
 	}, nil)
-	if err != nil || !slices.Equal(warnings, []string{WarnFailedCut}) || asked != "--grep="+passwordLines+".*(2001:)[0-9a-f:]*( port |$)" {
+	if err != nil || !slices.Equal(warnings, []string{WarnFailedCut}) || asked != "--grep="+passwordLines+".* from (2001:)[0-9a-f:]*( port [0-9]+ ssh2)?$" {
 		t.Fatalf("%v %q %q", err, warnings, asked)
 	}
 	if len(logins.Failed) != 2 || logins.Failed[1].IP != "2001:db8::5" || logins.Failed[1].Count != 9 {
