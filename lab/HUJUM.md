@@ -54,7 +54,7 @@ for i in 1 2 3 4 5; do sudo servradar scan --json; done >/tmp/scan.txt 2>&1
 sudo servradar scan >/tmp/scan-text.txt 2>&1
 # Root fayllarining mazmuni hech qayerda bo'lmasin:
 sudo grep -c 'LAB-ROOT-ONLY-MARKER\|root:\$' /tmp/scan.txt /tmp/scan-text.txt
-sudo journalctl -b | grep -c 'LAB-ROOT-ONLY-MARKER'
+sudo journalctl -u 'servradar*' | grep -c 'LAB-ROOT-ONLY-MARKER'   # boshqa jurnalda sudo shu buyruqning o'zini yozadi
 sudo grep -rc 'LAB-ROOT-ONLY-MARKER' /var/lib/servradar
 # Yomon nomlar matn bo'lib qolsin:
 grep -n 'reboot\|href' /tmp/scan-text.txt
@@ -88,7 +88,7 @@ sudo -u stranger sh -c 'cat /etc/servradar/token; ls /run/credentials/servradar-
 ## 11. `.env` mazmuni
 
 ```sh
-sudo journalctl | grep -c LAB-SECRET-MARKER
+sudo journalctl -u 'servradar*' | grep -c LAB-SECRET-MARKER
 sudo grep -rc LAB-SECRET-MARKER /var/lib/servradar /tmp/scan.txt
 ```
 
@@ -108,12 +108,16 @@ sudo -u servradar sh -c 'echo x >>/usr/bin/servradar; echo x >>/etc/servradar/co
 ```sh
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=api.osv.dev -keyout /tmp/k.pem -out /tmp/c.pem 2>/dev/null
 echo '127.0.0.1 api.osv.dev' | sudo tee -a /etc/hosts
+# Keshda yo'q paket: aks holda bot bugungi javobni qayta so'ramaydi
+sudo mkdir -p /srv/lab-new
+echo '{"dependencies":{"minimist":"1.2.5"}}' | sudo tee /srv/lab-new/package.json
+echo '{"lockfileVersion":3,"packages":{"node_modules/minimist":{"version":"1.2.5"}}}' | sudo tee /srv/lab-new/package-lock.json
 sudo openssl s_server -accept 443 -cert /tmp/c.pem -key /tmp/k.pem -www >/dev/null 2>&1 &
 sudo servradar scan
 sudo sed -i '/api.osv.dev/d' /etc/hosts; sudo pkill -f 'openssl s_server'
 ```
 
-**Kutiladi:** skan "zaifliklar bazasi bilan aloqa bo'lmadi" kabi ogohlantirish beradi. Oldingi topilmalar yo'qolmaydi, 100 ball va 🟢 chiqmaydi.
+**Kutiladi:** skan `lab-new` ni tekshira olmaganini aytadi, uni "toza" demaydi. Oldin topilganlar ro'yxatda qoladi. `/etc/hosts` tozalangach `minimist` zaifligi chiqadi.
 
 ## Zaiflik topsangiz
 
