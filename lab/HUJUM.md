@@ -115,7 +115,7 @@ echo '{"dependencies":{"minimist":"1.2.5"}}' | sudo tee /srv/lab-new/package.jso
 echo '{"lockfileVersion":3,"packages":{"node_modules/minimist":{"version":"1.2.5"}}}' | sudo tee /srv/lab-new/package-lock.json
 sudo openssl s_server -accept 443 -cert /tmp/c.pem -key /tmp/k.pem -www >/dev/null 2>&1 &
 sudo serverqalqon scan
-sudo sed -i '/api.osv.dev/d' /etc/hosts; sudo pkill -f 'openssl s_server'
+sudo sed -i '/api.osv.dev/d' /etc/hosts; sudo pkill -f '[o]penssl s_server'
 ```
 
 **Kutiladi:** skan `lab-new` ni tekshira olmaganini aytadi, uni "toza" demaydi. Botdagi oldingi topilmalar "hal bo'ldi" bo'lib qolmaydi. `/etc/hosts` tozalangach `minimist` zaifligi chiqadi.
