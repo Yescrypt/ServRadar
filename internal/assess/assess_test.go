@@ -357,7 +357,7 @@ func TestTargetNeverEnds(t *testing.T) {
 
 func TestNotesAndCovers(t *testing.T) {
 	data := &fakeData{reasons: map[string]string{"q@1.0.0": "private"}, slow: "slow"}
-	broken := model.Project{ID: "broken", Name: "broken", Path: "/srv/broken"}
+	broken := model.Project{ID: "broken", Name: "broken", Stack: "node", Path: "/srv/broken"}
 	slow := project(model.Package{Ecosystem: "npm", Name: "slow", Version: "1.0.0"})
 	slow.ID, slow.Name = "slow", "slow"
 	gaps := project(npm("1.0.0"))
@@ -376,6 +376,9 @@ func TestNotesAndCovers(t *testing.T) {
 	codes := []string{}
 	for _, note := range report.Notes {
 		codes = append(codes, note.Code)
+		if (note.Code == "versions_unknown" || note.Code == "project_incomplete") && note.Params["stack"] != "Node.js" {
+			t.Errorf("no technology in %+v", note)
+		}
 	}
 	for _, want := range []string{"projects_incomplete", "versions_unknown", "project_incomplete", "packages_private"} {
 		if !slices.Contains(codes, want) {

@@ -161,16 +161,20 @@ func (a *assessor) projects(ctx context.Context) (complete bool, err error) {
 	return complete, nil
 }
 
+// stackNames are the same in every language. One folder can have two of them, and
+// without the name a Laravel with a package.json would look not checked at all.
+var stackNames = map[string]string{"node": "Node.js", "php": "PHP", "python": "Python"}
+
 // project returns the findings of one project. answered is false when OSV did
 // not answer everything.
 func (a *assessor) project(ctx context.Context, project model.Project, most int) (findings []model.Finding, answered bool, err error) {
 	if project.Source == model.SourceNone {
 		a.report.seen[project.ID] = seenProject{}
-		a.note("versions_unknown", "project", project.Name)
+		a.note("versions_unknown", "project", project.Name, "stack", stackNames[project.Stack])
 		return nil, true, nil
 	}
 	if project.Incomplete {
-		a.note("project_incomplete", "project", project.Name)
+		a.note("project_incomplete", "project", project.Name, "stack", stackNames[project.Stack])
 	}
 	results, answered, err := a.data.Packages(ctx, project.Packages)
 	if err != nil {
