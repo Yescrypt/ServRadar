@@ -167,11 +167,15 @@ def test_refusals():
     def instead(path, text, mode="0755"):
         return f"printf '{text}' >{WORK}/fake && chmod {mode} {WORK}/fake && mount --bind {WORK}/fake $(realpath {path})"
 
+    # /usr/bin with everything but sudo. A file without the x bit is not enough:
+    # "command -v" of the dash in Ubuntu 22.04 finds that too.
+    without_sudo = (f"mkdir -p {WORK}/bin {WORK}/real && mount --bind /usr/bin {WORK}/real && ln -sf {WORK}/real/* {WORK}/bin/ && "
+                    f"rm -f {WORK}/bin/sudo && mount --bind {WORK}/bin /usr/bin")
     refused("another system", "only on Ubuntu and Debian", [LANGUAGE], before=instead("/etc/os-release", "ID=fedora\\nVERSION_ID=42\\n"))
     refused("an old Ubuntu", "too old", [LANGUAGE], before=instead("/etc/os-release", "ID=ubuntu\\nVERSION_ID=\"20.04\"\\n"))
     refused("another CPU", "riscv64", [LANGUAGE], before=instead("/usr/bin/dpkg", "#!/bin/sh\\necho riscv64\\n"))
     refused("old OpenSSL", "OpenSSL is too old", [LANGUAGE], before=instead("/usr/bin/openssl", "#!/bin/sh\\necho OpenSSL 1.1.1w\\n"))
-    refused("no sudo", "sudo is not installed", [LANGUAGE], before=instead("/usr/bin/sudo", "", "0644"))
+    refused("no sudo", "sudo is not installed", [LANGUAGE], before=without_sudo)
 
     for answer in ("n", ""):
         status, shown = install([LANGUAGE, ("Continue? [y/N]", answer)])
