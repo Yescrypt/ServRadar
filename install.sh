@@ -1,0 +1,294 @@
+#!/bin/sh
+# ServRadar: https://github.com/Yescrypt/ServRadar
+# Copyright (c) 2026/2027 Omadbek Xusanboyev. Apache License 2.0.
+#
+# One-line installer for Ubuntu 22.04+ and Debian 12+:
+#
+#   curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServRadar/main/install.sh | sh
+#
+# It downloads one fixed release, checks the signature of SHA256SUMS and then the
+# hash of the package, and gives the package to apt. It has no options, and no
+# check can be skipped. Running it again updates: settings, token and data stay.
+#
+# This file works alone, so its texts are here and not in locales/.
+
+set -eu
+
+# Everything is inside functions and the last line starts it, so a download that
+# was cut in the middle does nothing.
+
+# The version is fixed here and never asked from the network: otherwise somebody
+# could offer an old release, with a correct signature, as the newest one.
+# Both values are changed by hand at a release, see docs/RELEASE.md.
+release() {
+	VERSION=''
+	PUBLIC_KEY=''
+}
+
+# t prints the text in the chosen language, or in both before the choice.
+t() {
+	case $UI in
+	uz) printf '%s' "$1" ;;
+	en) printf '%s' "$2" ;;
+	*) printf '%s / %s' "$1" "$2" ;;
+	esac
+}
+
+say() { printf '%s\n' "$(t "$1" "$2")"; }
+step() { printf '\n%s[%s/3]%s %s\n' "$CYAN" "$1" "$RESET" "$(t "$2" "$3")"; }
+ok() { printf '      %s✓%s %s\n' "$GREEN" "$RESET" "$(t "$1" "$2")"; }
+
+die() {
+	printf '\n%s%s%s %s\n\n' "$RED" "$(t "ServRadar o'rnatilmadi:" 'ServRadar was NOT installed:')" "$RESET" "$(t "$1" "$2")" >&2
+	exit 1
+}
+
+need() {
+	command -v "$1" >/dev/null 2>&1 || die "'$1' dasturi topilmadi." "'$1' is required but not installed."
+}
+
+colors() {
+	BOLD='' DIM='' RESET='' CYAN='' GREEN='' RED=''
+	if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+		BOLD=$(printf '\033[1m') DIM=$(printf '\033[2m') RESET=$(printf '\033[0m')
+		CYAN=$(printf '\033[1;96m') GREEN=$(printf '\033[1;92m') RED=$(printf '\033[1;91m')
+	fi
+}
+
+banner() {
+	printf '\n%s' "$CYAN"
+	cat <<'ART'
+ ____  _____ ______     ______      _    ____    _    ____
+/ ___|| ____|  _ \ \   / /  _ \    / \  |  _ \  / \  |  _ \
+\___ \|  _| | |_) \ \ / /| |_) |  / _ \ | | | |/ _ \ | |_) |
+ ___) | |___|  _ < \ V / |  _ <  / ___ \| |_| / ___ \|  _ <
+|____/|_____|_| \_\ \_/  |_| \_\/_/   \_\____/_/   \_\_| \_\
+ART
+	printf '%s\n  by Omadbek Xusanboyev (@yescrypt)\n  https://github.com/%s\n\n' "$RESET" "$REPO"
+}
+
+# With "curl | sh" the standard input is the script, so answers come from the terminal.
+ask() {
+	printf '%s ' "$1"
+	IFS= read -r ANSWER </dev/tty || ANSWER=''
+}
+
+choose_language() {
+	tries=0
+	while [ -z "$UI" ]; do
+		[ "$tries" -lt 5 ] || die "juda ko'p xato javob." 'too many wrong answers.'
+		tries=$((tries + 1))
+		printf "Tilni tanlang / Choose a language:\n  1) O'zbekcha\n  2) English\n"
+		ask '1 yoki/or 2:'
+		case $ANSWER in
+		1) UI=uz ;;
+		2) UI=en ;;
+		esac
+	done
+}
+
+os_value() { (
+	# shellcheck source=/dev/null
+	. /etc/os-release
+	eval "printf '%s' \"\${$1:-}\""
+); }
+
+check_system() {
+	[ -r /etc/os-release ] || die "bu Ubuntu yoki Debian emas." 'this is not Ubuntu or Debian.'
+	os=$(os_value ID)
+	major=$(os_value VERSION_ID)
+	major=${major%%.*}
+	case $os in
+	ubuntu) oldest=22 ;;
+	debian) oldest=12 ;;
+	*) die "ServRadar faqat Ubuntu va Debian'da ishlaydi, bu yerda: $os." "ServRadar works only on Ubuntu and Debian, this is: $os." ;;
+	esac
+	case $major in
+	'') ;; # Debian testing has no number and is newer than what we need
+	*[!0-9]*) die "tizim versiyasi tushunarsiz: $major." "cannot read the version of the system: $major." ;;
+	*) [ "$major" -ge "$oldest" ] || die "tizim juda eski. Ubuntu 22.04 yoki Debian 12 dan yangisi kerak." 'the system is too old. Ubuntu 22.04 or Debian 12 or newer is needed.' ;;
+	esac
+	[ -d /run/systemd/system ] || die "systemd topilmadi, ServRadar unsiz ishlamaydi." 'systemd is not running, ServRadar needs it.'
+
+	for program in curl openssl awk sha256sum mktemp dpkg apt-get systemctl; do need "$program"; done
+	ARCH=$(dpkg --print-architecture)
+	case $ARCH in
+	amd64 | arm64) ;;
+	*) die "bu protsessor qo'llanmaydi: $ARCH (amd64 yoki arm64 kerak)." "this CPU is not supported: $ARCH (amd64 or arm64 is needed)." ;;
+	esac
+	case $(openssl version) in
+	'OpenSSL '[012].*) die "OpenSSL juda eski, 3.0 yoki yangisi kerak." 'OpenSSL is too old, 3.0 or newer is needed.' ;;
+	'OpenSSL '*) ;;
+	*) die "OpenSSL topilmadi, uning o'rnida boshqa dastur bor." 'this is not OpenSSL but another program with its name.' ;;
+	esac
+
+	SUDO=''
+	if [ "$(id -u)" -ne 0 ]; then
+		command -v sudo >/dev/null 2>&1 || die "sudo topilmadi. root bo'lib kiring va qaytadan boshlang." 'sudo is not installed. Log in as root and start again.'
+		SUDO=sudo
+	fi
+}
+
+# setup enables the bot at its very end, so this is false after a broken setup.
+is_set_up() { systemctl is-enabled --quiet servradar-bot.service 2>/dev/null; }
+
+show_plan() {
+	printf '\n%s%s %s (%s, %s)%s\n\n' "$BOLD" "$(t "O'rnatiladi: ServRadar" 'To be installed: ServRadar')" "$VERSION" "$os" "$ARCH" "$RESET"
+	if [ "$UI" = uz ]; then
+		cat <<'PLAN'
+  /usr/bin/servradar          dastur
+  /usr/lib/systemd/system/    3 ta servis fayli (servradar-*)
+  /etc/servradar/             sozlama va bot tokeni (tokenni faqat root o'qiydi)
+  /var/lib/servradar/         baza
+  /run/servradar/             ikki qism orasidagi aloqa
+
+  Internetga chiqadigan qism root emas: unga "servradar" degan alohida,
+  parolsiz user ochiladi. Kichik ikkinchi qism root bo'lib ishlaydi, faqat
+  o'qiydi va internetga chiqmaydi.
+  Serveringizdagi boshqa dastur va sozlamalar o'zgarmaydi.
+
+PLAN
+	else
+		cat <<'PLAN'
+  /usr/bin/servradar          the program
+  /usr/lib/systemd/system/    3 service files (servradar-*)
+  /etc/servradar/             settings and the bot token (only root reads the token)
+  /var/lib/servradar/         database
+  /run/servradar/             how the two parts talk
+
+  The part that uses the internet is not root: it gets a user of its own,
+  "servradar", without a password. A small second part runs as root, only reads
+  and does not use the internet.
+  Other programs and settings of your server stay as they are.
+
+PLAN
+	fi
+	if is_set_up; then
+		say "ServRadar bu serverda bor. U yangilanadi, sozlama, token va baza saqlanadi." \
+			'ServRadar is already here. It will be updated, settings, token and database stay.'
+	fi
+	ask "$(t 'Davom etamizmi? [y/N]' 'Continue? [y/N]')"
+	case $ANSWER in
+	y | Y | yes | ha | Ha) ;;
+	*)
+		say "To'xtatildi. Hech narsa o'zgarmadi." 'Stopped. Nothing was changed.'
+		exit 0
+		;;
+	esac
+}
+
+download() {
+	curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 --retry 2 \
+		--max-filesize 104857600 -o "$WORK/$1" "https://github.com/$REPO/releases/download/v$VERSION/$1" ||
+		die "$1 yuklab olinmadi. Serverning internetini tekshiring." "could not download $1. Check the internet connection of the server."
+}
+
+download_and_check() {
+	step 1 'Yuklab olish va tekshirish' 'Downloading and checking'
+	PACKAGE=servradar_${VERSION}_$ARCH.deb
+	WORK=$(mktemp -d "${TMPDIR:-/tmp}/servradar-install.XXXXXXXXXX")
+	trap 'rm -rf "$WORK"' EXIT
+	trap 'exit 130' INT TERM HUP
+
+	download SHA256SUMS
+	download SHA256SUMS.sig
+	printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$PUBLIC_KEY" >"$WORK/pub.pem"
+	openssl pkeyutl -verify -pubin -inkey "$WORK/pub.pem" -rawin \
+		-in "$WORK/SHA256SUMS" -sigfile "$WORK/SHA256SUMS.sig" >/dev/null 2>&1 ||
+		die "SHA256SUMS imzosi noto'g'ri. Fayllar almashtirilgan bo'lishi mumkin." 'the signature of SHA256SUMS is wrong. Somebody may have changed the files.'
+	ok "imzo to'g'ri" 'the signature is correct'
+
+	HASH=$(awk -v name="$PACKAGE" '$2 == name { print $1 }' "$WORK/SHA256SUMS")
+	case $HASH in
+	'' | *[!0-9a-f]*) die "imzolangan ro'yxatda $PACKAGE yo'q." "the signed list does not have $PACKAGE." ;;
+	esac
+	download "$PACKAGE"
+	printf '%s  %s\n' "$HASH" "$WORK/$PACKAGE" | sha256sum -c --status ||
+		die "$PACKAGE fayli buzilgan yoki almashtirilgan." "$PACKAGE is damaged or was changed."
+	ok "$PACKAGE: hash to'g'ri" "$PACKAGE: the hash is correct"
+}
+
+# as_root runs its text as root, with the package, its name and its hash.
+# The user's folder can be changed by every program of that user, so root makes
+# its own copy, checks that copy and installs nothing else. The folder is open
+# for reading because apt reads the file as the user _apt.
+# needrestart is switched off, or it may restart other services of the server.
+# shellcheck disable=SC2016 # the inner shell expands the variables
+AS_ROOT='
+set -eu
+umask 022
+copy=$(mktemp -d /tmp/servradar-root.XXXXXXXXXX)
+trap "rm -rf \"$copy\"" EXIT
+trap "exit 130" INT TERM HUP
+chmod 0755 "$copy"
+cp -- "$1" "$copy/$2"
+printf "%s  %s\n" "$3" "$copy/$2" | sha256sum -c --status || exit 42
+DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y -o DPkg::Lock::Timeout=300 "$copy/$2" </dev/null
+'
+
+install_package() {
+	step 2 "O'rnatish" 'Installing'
+	if [ -n "$SUDO" ]; then
+		say "      Endi sudo parol so'rashi mumkin: paketni o'rnatish va servislarni yoqish uchun root kerak." \
+			'      sudo may ask for your password now: root is needed to install the package and start the services.'
+	fi
+	status=0
+	$SUDO sh -c "$AS_ROOT" sh "$WORK/$PACKAGE" "$PACKAGE" "$HASH" </dev/null || status=$?
+	case $status in
+	0) ;;
+	42) die "$PACKAGE tekshiruvdan keyin almashtirilgan. U o'rnatilmadi." "$PACKAGE was changed after the check. It was not installed." ;;
+	*) die "apt paketni o'rnatmadi, sababi yuqorida." 'apt did not install the package, the reason is above.' ;;
+	esac
+	ok "ServRadar $VERSION o'rnatildi" "ServRadar $VERSION is installed"
+}
+
+set_up() {
+	if is_set_up; then
+		step 3 'Sozlama saqlandi, servislar yangi versiyada' 'The settings were kept, the services run the new version'
+		return
+	fi
+	step 3 'Sozlash' 'Setting up'
+	$SUDO servradar setup --lang "$UI" </dev/tty || {
+		printf '\n%s%s%s sudo servradar setup\n\n' "$RED" "$(t "Dastur o'rnatildi, lekin sozlanmadi. Davom ettirish:" 'The program is installed but not set up. To go on:')" "$RESET" >&2
+		exit 1
+	}
+}
+
+finish() {
+	line="${DIM}────────────────────────────────────────────────────────────${RESET}"
+	printf '\n%s\n  %s✔ %s%s\n\n' "$line" "$GREEN" "$(t 'ServRadar tayyor.' 'ServRadar is ready.')" "$RESET"
+	row 'Holat:' 'Status:' 'systemctl status servradar-bot'
+	row 'Loglar:' 'Logs:' 'sudo journalctl -u servradar-bot'
+	row 'Yangi kod:' 'New code:' 'sudo servradar setup --new-code'
+	row 'Yangilash:' 'Update:' "$(t "shu o'rnatish buyrug'ini qayta ishga tushiring" 'run the same install command again')"
+	row "O'chirish:" 'Remove:' 'sudo apt purge servradar'
+	printf '\n  %s\n%s\n\n' "$(t "O'chirgandan keyin @BotFather'da /revoke qiling: token Telegram'da ishlayveradi." \
+		'After removing, use /revoke in @BotFather: the token still works in Telegram.')" "$line"
+}
+
+row() { printf '  %s%-11s%s %s\n' "$BOLD" "$(t "$1" "$2")" "$RESET" "$3"; }
+
+main() {
+	# After "su" the path of root has no sbin. And no program of ours may come
+	# from a folder of the user.
+	PATH=/usr/sbin:/usr/bin:/sbin:/bin
+	export PATH
+	umask 077
+	REPO=Yescrypt/ServRadar
+	UI=''
+	colors
+	release
+	banner
+	# A subshell: in some shells a failed redirection ends the whole script.
+	(: </dev/tty) 2>/dev/null || die "terminal topilmadi, savol berib bo'lmaydi." 'there is no terminal to ask questions in.'
+	choose_language
+	[ -n "$VERSION" ] && [ -n "$PUBLIC_KEY" ] || die "birinchi reliz hali chiqmagan." 'there is no release yet.'
+	check_system
+	show_plan
+	download_and_check
+	install_package
+	set_up
+	finish
+}
+
+main "$@"

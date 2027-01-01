@@ -36,6 +36,8 @@ jobs:
         run: go vet ./...
       - name: go mod verify
         run: go mod verify
+      - name: shellcheck
+        run: shellcheck install.sh
 
   test:
     runs-on: ubuntu-24.04
@@ -110,3 +112,5 @@ jobs:
           sha256sum "$RUNNER_TEMP"/dist/* # to compare with a build at home
       - name: install, remove and purge
         run: sudo env CI=true packaging/test-deb.sh "$RUNNER_TEMP/dist/servradar_0.0.0_amd64.deb"
+      - name: the one-line installation
+        run: sudo env CI=true python3 packaging/test-install.py "$RUNNER_TEMP/dist/servradar_0.0.0_amd64.deb"

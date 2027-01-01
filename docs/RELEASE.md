@@ -10,6 +10,10 @@ Keep it on your own computer, never in the repository or in CI.
 3. Store the key and one offline backup (an encrypted USB stick). A lost or leaked
    key means a new key in `install.sh` and telling every user.
 
+4. Commit `servradar-release.pub` to the repository, and put its middle line into
+   `PUBLIC_KEY` in `install.sh`. Both must be the same key, this prints `1`:
+   `grep -cF "$(sed -n 2p servradar-release.pub)" install.sh`
+
 ## Every release
 
 1. Choose the version `vMAJOR.MINOR.PATCH` (exactly this form) and write down what changed.
@@ -46,4 +50,6 @@ Keep it on your own computer, never in the repository or in CI.
    If the release closes a security hole, put `[security]` in the title:
    installed copies then tell their owner at once.
 10. Publish the draft.
-11. Put the new version into `install.sh` in a separate commit (from phase 8a on).
+11. Put the new version into `VERSION` in `install.sh` (without `v`), in a commit of
+    its own. Not earlier: the script would look for files that are not there yet.
+12. Run the one line from the README on a clean server, and on one with the old version.

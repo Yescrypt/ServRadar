@@ -26,13 +26,35 @@ See [the security model](docs/SECURITY-MODEL.md) for what runs with which rights
 
 ## Installation
 
-**There is no release yet.** The public key that the signature is checked with,
-and a one-line installation, come with the first release. Until then, build from
+**There is no release yet**, so neither way works today. Until then, build from
 source.
 
-From a release, download `servradar_VERSION_ARCH.deb`, `SHA256SUMS` and
-`SHA256SUMS.sig`, and take `servradar-release.pub` from this repository. Check
-the signature first, then the file:
+### One line
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServRadar/main/install.sh | sh
+```
+
+Better: read it first, then run it.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Yescrypt/ServRadar/main/install.sh
+less install.sh
+sh install.sh
+```
+
+The script shows what it will install and asks before it changes anything. It
+checks the signature and the hash of the package, installs it with apt and starts
+`servradar setup`. It asks for `sudo` only for that. The public key is in the
+script itself, so the signature protects you from a changed release file, but
+not from somebody who has taken over this repository.
+
+### By hand
+
+From a [release](https://github.com/Yescrypt/ServRadar/releases), download
+`servradar_VERSION_ARCH.deb`, `SHA256SUMS` and `SHA256SUMS.sig`, and take
+`servradar-release.pub` from this repository. Check the signature first, then the
+file:
 
 ```sh
 openssl pkeyutl -verify -pubin -inkey servradar-release.pub -rawin \
@@ -49,8 +71,8 @@ sudo servradar setup
 
 ## Update
 
-Download the new version, check it the same way and run
-`sudo apt install ./servradar_*.deb`. Settings and data are kept.
+Run the one line again, or download the new version, check it the same way and run
+`sudo apt install ./servradar_*.deb`. Settings, token and data are kept.
 
 ## Removal
 
