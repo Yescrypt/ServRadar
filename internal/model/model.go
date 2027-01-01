@@ -204,6 +204,17 @@ type RemoteShell struct {
 	Inbound bool   `json:"inbound"` // through a port that still listens
 }
 
+// Network is the /64 of an IPv6 address, because one customer has a whole one,
+// and the address itself otherwise.
+func Network(address string) string {
+	ip, err := netip.ParseAddr(address)
+	if err != nil || !ip.Is6() {
+		return address
+	}
+	network, _ := ip.Prefix(64)
+	return network.String()
+}
+
 var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
 
 // Outside tells whether an address belongs to the internet, and not to an
@@ -226,7 +237,7 @@ type Login struct {
 // FailedLogins counts the tries from one address in the last day. The names
 // are left out: people type their password there by mistake.
 type FailedLogins struct {
-	IP    string    `json:"ip"`
+	IP    string    `json:"ip"` // of IPv6 the last one, the others in its /64 count as well
 	Count int       `json:"count"`
 	Last  time.Time `json:"last"`
 }

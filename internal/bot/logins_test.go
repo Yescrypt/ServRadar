@@ -3,6 +3,7 @@ package bot
 import (
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -62,12 +63,15 @@ func TestLoginAfterManyTries(t *testing.T) {
 	w.login("root", "192.0.2.1")
 	w.told()
 	for i := range 30 {
-		w.login("root", fmt.Sprintf("198.51.100.%d", i))
+		w.login("guest", fmt.Sprintf("198.51.100.%d", i))
 	}
+	w.login("root", "192.0.2.77")
 	told := w.told()
-	if having(told, "from a new place\n") != loginsMost || having(told, "20 more logins") != 1 {
+	if having(told, "from a new place\n") != loginsMost+1 || having(told, "<code>192.0.2.77</code>") != 1 || having(told, "<code>guest</code>: 25") != 1 {
 		t.Errorf("many: %q", told)
 	}
+	w.write(owner, "/who")
+	w.contains(w.telegram.last(), "192.0.2.77", "192.0.2.1<")
 	w.server.logins.Failed = []model.FailedLogins{{IP: "192.0.2.1", Count: failedDanger + 1}}
 	w.login("root", "192.0.2.1")
 	if told := w.told(); len(told) != 1 || having(told, "🔴") != 1 || having(told, "failed 6 times") != 1 {
@@ -76,6 +80,57 @@ func TestLoginAfterManyTries(t *testing.T) {
 	w.login("root", "192.0.2.1")
 	if told := w.told(); len(told) != 0 {
 		t.Errorf("danger twice: %q", told)
+	}
+}
+
+// The red ones over the limit come together, and nothing is lost.
+func TestManyRedLogins(t *testing.T) {
+	w := linked(t, "en")
+	w.login("root", "192.0.2.1")
+	w.told()
+	for i := range 8 {
+		ip := fmt.Sprintf("2001:db8:0:%d::1", i)
+		w.server.logins.Failed = append(w.server.logins.Failed, model.FailedLogins{IP: ip + "2", Count: failedDanger + 1}) // the same /64
+		w.login("guest", ip)
+	}
+	told := w.told()
+	if having(told, "after many wrong tries\n") != loginsMost || having(told, "🔴 Some of them") != 1 || having(told, "<code>guest</code>: 3") != 1 {
+		t.Errorf("%q", told)
+	}
+}
+
+// Silence must not look like nobody came.
+func TestBlindLoginsAreTold(t *testing.T) {
+	w := linked(t, "en")
+	w.server.loginWarnings = []string{collector.WarnLoginsCut, collector.WarnLoginsDropped, collector.WarnFailedCut, collector.WarnFailedUnknown}
+	w.login("root", "192.0.2.1")
+	if told := w.told(); having(told, "may be missing") != 1 || having(told, "too many failed") != 0 {
+		t.Errorf("%q", told)
+	}
+	w.login("root", "192.0.2.2")
+	if told := w.told(); len(told) != 1 || having(told, "not known how often") != 1 {
+		t.Errorf("again: %q", told)
+	}
+	card := w.ipText("192.0.2.55", feeds.IPInfo{}, nil, w.server.logins, w.server.loginWarnings, nil)
+	if !strings.Contains(card, "in 3 days: ?") || !strings.Contains(card, "in a day: ?") {
+		t.Errorf("unknown is shown as none: %s", card)
+	}
+}
+
+func TestOwnAddressIsHidden(t *testing.T) {
+	_, own, _ := net.ParseCIDR("203.0.113.7/32")
+	logins := model.Logins{Accepted: []model.Login{{User: "root", IP: "203.0.113.7"}, {User: "root", IP: "192.0.2.1"}},
+		Failed: []model.FailedLogins{{IP: "203.0.113.7"}}, Shells: []model.RemoteShell{{IP: "203.0.113.7"}}}
+	hideOwn(&logins, []net.Addr{own})
+	if text := fmt.Sprint(logins); strings.Contains(text, "203.0.113.7") || !strings.Contains(text, "192.0.2.1") {
+		t.Error(text)
+	}
+	w := linked(t, "en")
+	w.server.logins = logins
+	w.write(owner, "/who")
+	w.contains(w.telegram.last(), "this server itself")
+	if rows := w.telegram.last().rows; len(rows) != 1 {
+		t.Errorf("a button for the own address: %+v", rows)
 	}
 }
 
@@ -88,7 +143,7 @@ func TestLoginsUnknownAreNotNobody(t *testing.T) {
 	}
 	w.server.loginWarnings = nil
 	w.login("root", "192.0.2.1")
-	if told := w.told(); having(told, "last 3 days") != 1 {
+	if told := w.told(); having(told, "in the last 3 days") != 1 {
 		t.Errorf("%q", told)
 	}
 }
@@ -118,7 +173,7 @@ func TestWhoAndAddress(t *testing.T) {
 		w.tap(list, "192.0.2.9")
 		w.work.Wait()
 		card := w.telegram.last()
-		w.contains(card, "🇳🇱 NL", "&lt;b&gt;x&lt;/b&gt; <code>evil.com</code>", "NET (", "<code>abuse@example.com</code>", "7 marta xato", "VPN")
+		w.contains(card, "🇳🇱 NL", "&lt;b&gt;x&lt;/b&gt; <code>evil.com</code>", "NET (", "<code>abuse@example.com</code>", "xato urinishlar: 7.", "VPN")
 		if strings.Contains(card.text, "Shahar") {
 			t.Errorf("an unknown city is shown: %s", card.text)
 		}
@@ -126,7 +181,7 @@ func TestWhoAndAddress(t *testing.T) {
 	w.server.ipInfo, w.server.ipErr = feeds.IPInfo{}, feeds.ErrNotPublic
 	w.tap(list, "192.0.2.1")
 	w.work.Wait()
-	w.contains(w.telegram.last(), "ichki tarmoq", "1 marta kirgan")
+	w.contains(w.telegram.last(), "ichki tarmoq", "kirishlar: 1,")
 	w.server.ipErr = errors.New("x")
 	w.tap(list, "192.0.2.1")
 	w.work.Wait()
@@ -154,7 +209,7 @@ func TestShellsAreTold(t *testing.T) {
 	}
 	w.server.logins.Shells = append(w.server.logins.Shells, model.RemoteShell{User: "www-data", Process: "bash", PID: 7, Unit: "nginx.service", IP: "203.0.113.99", Port: 2323, Inbound: true})
 	told := w.told()
-	if having(told, "<code>guest</code>") != shellsMost || having(told, "nginx.service") != 1 || having(told, "came in through port 2323") != 1 || having(told, "kill -9 7<") != 1 {
+	if having(told, "PID 10") != shellsMost || having(told, "even more shells") != 1 || having(told, "nginx.service") != 1 || having(told, "came in through port 2323") != 1 || having(told, "kill -9 7<") != 1 {
 		t.Errorf("%q", told)
 	}
 	w.restarted()
@@ -162,6 +217,6 @@ func TestShellsAreTold(t *testing.T) {
 		t.Errorf("told twice: %q", told)
 	}
 	w.write(owner, "/who")
-	w.contains(w.telegram.last(), "A shell is connected outside", "4 more", "could not be read")
+	w.contains(w.telegram.last(), "A shell is connected outside", "www-data", "6 more", "could not be read")
 	w.data(w.telegram.last(), "203.0.113.0")
 }

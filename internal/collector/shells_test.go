@@ -1,9 +1,12 @@
 package collector
 
 import (
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // 203.0.113.9:4444 is on the other side of 101, 10.0.0.9 of 102, and 103 came in
@@ -52,6 +55,21 @@ func TestFindShells(t *testing.T) {
 		if got.PID != want.pid || got.Process != want.process || got.IP != want.ip || got.Port != want.port || got.Inbound != want.inbound || got.Unit != "nginx.service" {
 			t.Errorf("got %+v, want %+v", got, want)
 		}
+	}
+}
+
+// A decoy that moves to an empty network must not hide the others.
+func TestShellTableOfAnotherNetwork(t *testing.T) {
+	root := procTestTree(t, shellsProcess(10, "/usr/bin/bash", "bash", "socket:[101]"), shellsProcess(11, "/usr/bin/bash", "bash", "socket:[101]"))
+	procTestFile(t, filepath.Join(root, "10/net/tcp"), "titles\n")
+	procTestFile(t, filepath.Join(root, "11/net/tcp"), shellsTable)
+	if err := os.Remove(filepath.Join(root, "10/ns/net")); err != nil {
+		t.Fatal(err)
+	}
+	procTestLink(t, "net:[2]", filepath.Join(root, "10/ns/net"))
+	both := []shellSocket{{model.RemoteShell{PID: 10}, []uint64{101}}, {model.RemoteShell{PID: 11}, []uint64{101}}}
+	if found, err := shellConnections(t.Context(), root, "net:[1]", both); err != nil || len(found) != 1 {
+		t.Errorf("%v %+v", err, found)
 	}
 }
 

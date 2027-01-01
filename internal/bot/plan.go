@@ -67,6 +67,7 @@ type plan struct {
 	Ports                  map[string]portTold  `json:",omitempty"` // by fingerprint, of the last day
 	Logins                 *loginPlan           `json:",omitempty"` // nil: never read
 	Shells                 map[string]time.Time `json:",omitempty"` // of somebody outside, when they were told
+	Warned                 map[string]time.Time `json:",omitempty"` // that the logins are not all known
 }
 
 type portTold struct {

@@ -2,7 +2,9 @@ package collector
 
 import (
 	"bufio"
+	"cmp"
 	"context"
+	"errors"
 	"io"
 	"net/netip"
 	"path/filepath"
@@ -15,7 +17,7 @@ import (
 
 const (
 	shellsTime    = 20 * time.Second
-	shellsPerUser = 20 // any user can start thousands, they must not hide another one's
+	shellsPerUser = 20 // in each unit: any user can start thousands, they must not hide another one's
 )
 
 var shellNames = []string{"sh", "bash", "rbash", "dash", "ash", "zsh", "ksh", "ksh93", "mksh", "fish", "csh", "tcsh"}
@@ -52,8 +54,8 @@ func findShells(ctx context.Context, procRoot string) (found []model.RemoteShell
 		}
 	}
 	perUser := map[string]int{}
-	for _, candidates := range networks {
-		connections, err := shellConnections(ctx, procRoot, candidates)
+	for network, candidates := range networks {
+		connections, err := shellConnections(ctx, procRoot, network, candidates)
 		if err != nil {
 			complete = false
 		}
@@ -63,7 +65,9 @@ func findShells(ctx context.Context, procRoot string) (found []model.RemoteShell
 				if !ok {
 					continue
 				}
-				if perUser[c.shell.User]++; perUser[c.shell.User] <= shellsPerUser {
+				// "root" alone would also be that of every container.
+				who := c.shell.User + "\n" + c.shell.Unit
+				if perUser[who]++; perUser[who] <= shellsPerUser {
 					c.shell.IP, c.shell.Port, c.shell.Inbound = connection.IP, connection.Port, connection.Inbound
 					found = append(found, c.shell)
 				}
@@ -116,7 +120,7 @@ func shellWithSocket(procRoot string, pid int) (network string, s shellSocket, e
 }
 
 // shellConnections returns the connections to the outside among the sockets.
-func shellConnections(ctx context.Context, procRoot string, candidates []shellSocket) (map[uint64]model.RemoteShell, error) {
+func shellConnections(ctx context.Context, procRoot, network string, candidates []shellSocket) (map[uint64]model.RemoteShell, error) {
 	wanted := map[uint64]bool{}
 	for _, c := range candidates {
 		for _, inode := range c.inodes {
@@ -127,16 +131,17 @@ func shellConnections(ctx context.Context, procRoot string, candidates []shellSo
 	connections, listening := map[uint64]connection{}, map[uint16]bool{}
 	var failed error
 	for _, table := range []string{"net/tcp", "net/tcp6"} {
-		err := shellReadTable(ctx, procRoot, candidates, table, func(fields []string) {
+		err := shellReadTable(ctx, procRoot, network, candidates, table, func(fields []string) error {
 			socket, err := parseProcNetLine(strings.Join(fields, " "))
 			if err != nil {
-				return
+				return err
 			}
 			if socket.state == portsTCPListen {
 				listening[socket.local.Port()] = true
 			} else if remote, err := portsParseAddress(fields[2]); err == nil && wanted[socket.inode] && model.Outside(remote.Addr()) {
 				connections[socket.inode] = connection{socket.local, remote}
 			}
+			return nil
 		})
 		if err != nil && (!procGone(err) || table == "net/tcp") { // no IPv6, no file
 			failed = err
@@ -155,7 +160,7 @@ func shellConnections(ctx context.Context, procRoot string, candidates []shellSo
 
 // shellReadTable reads the table through the first of the processes that still
 // lives: all of them are in the same network.
-func shellReadTable(ctx context.Context, procRoot string, candidates []shellSocket, table string, line func(fields []string)) error {
+func shellReadTable(ctx context.Context, procRoot, network string, candidates []shellSocket, table string, line func(fields []string) error) error {
 	var failed error
 	for _, c := range candidates {
 		process, err := procOpen(procRoot, c.shell.PID)
@@ -164,23 +169,37 @@ func shellReadTable(ctx context.Context, procRoot string, candidates []shellSock
 			continue
 		}
 		file, err := process.dir.Open(table)
+		// It may have moved to an empty network since, to hide the others.
+		now, nowErr := process.namespace("net")
 		process.close()
 		if err != nil {
 			failed = err
 			continue
 		}
 		defer file.Close()
-		lines := bufio.NewScanner(io.LimitReader(file, portsMaxTable))
+		if nowErr != nil || now != network {
+			failed = errors.New("the process has moved to another network")
+			continue
+		}
+		limited := &io.LimitedReader{R: file, N: portsMaxTable}
+		lines := bufio.NewScanner(limited)
+		var badLine error
 		lines.Scan() // column titles
 		for lines.Scan() {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if fields := strings.Fields(lines.Text()); len(fields) >= 10 {
-				line(fields)
+			if limited.N <= 0 {
+				return errPortsTooMany
+			}
+			fields := strings.Fields(lines.Text())
+			if len(fields) < 10 {
+				badLine = errors.New("short line")
+			} else if err := line(fields); err != nil {
+				badLine = err
 			}
 		}
-		return lines.Err()
+		return cmp.Or(lines.Err(), badLine)
 	}
 	return failed
 }

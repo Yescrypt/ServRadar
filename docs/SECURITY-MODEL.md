@@ -26,7 +26,7 @@ It does not get `CAP_DAC_OVERRIDE`, `CAP_SYS_ADMIN`, `CAP_NET_ADMIN` or any othe
 - The socket is `root:serverqalqon`, mode 0660. The collector also asks the kernel who
   connected: only the UID of `serverqalqon` and root are served. Another user who was added
   to the group is cut off.
-- There are five fixed requests and no parameters. The bot cannot name a path, a process
+- There are six fixed requests and no parameters. The bot cannot name a path, a process
   or a container. A request with any other field is refused.
 - One request runs at a time, four may wait. Time and size are limited. A request that
   hangs in the kernel ends the collector, and systemd starts it again at the next one.
@@ -117,7 +117,9 @@ the services that need a restart come from the collector.
   `config.toml`.
 - Nothing that comes from Telegram is run or used as a name. A button holds only a random ID.
 - Telegram gets the alias of the server, names of projects, containers and programs, folders of
-  projects inside commands, package names and versions, and port numbers. It never gets the
+  projects inside commands, package names and versions, and port numbers. It also gets
+  the names and addresses of those who logged in with SSH, the addresses of those who failed, and
+  of shells that are connected outside. It never gets the
   server's address, the domain of a site with an open secret file, passwords or file contents.
   If a project folder is named like a domain, that name is sent.
 - The commands to copy are built from checked names in quotes. With an unusual name there is no
@@ -152,8 +154,9 @@ the services that need a restart come from the collector.
 
 ## If the bot is broken into
 
-The attacker **gets**: the bot token, the database, the answers to the five requests
-(open ports, SSH settings, containers, outdated services, projects with their packages), and
+The attacker **gets**: the bot token, the database, the answers to the six requests
+(open ports, SSH settings, containers, outdated services, projects with their packages, who logged
+in with SSH and from where), and
 outgoing internet access.
 With the token they can read what you write to the bot, hide alerts, or send you a fake
 message with a harmful command. **Read a command before you run it as root.**
@@ -181,7 +184,8 @@ contain it. Measured in a VM with a shell in the same sandbox:
 
 This is why the collector is small, takes no parameters, never opens a file for writing,
 and starts only two other programs, with a full path and fixed arguments:
-`/usr/sbin/sshd -T` and `/usr/bin/journalctl`.
+`/usr/sbin/sshd -T` and `/usr/bin/journalctl`. When the journal is too long, addresses that were
+read from it and checked are added to the arguments of `journalctl`.
 
 ## Logins and shells
 
@@ -195,6 +199,11 @@ an address outside. `logins = false` under `[checks]` turns both off.
 - The country and the city of an address are a guess of a public database. With a VPN they
   are those of the VPN.
 - The command line of a shell is not read: it can contain a password.
+- Each user has a limit of 5 messages a day, and 5 red ones. What is over it comes in one message
+  with the number for each user, so a guest cannot hide a login of root.
+- When the journal cannot be read or has too much, the owner is told: silence would look like
+  nobody came.
+- An address of the server's own network cards is shown as "this server itself".
 
 ## What we do not protect against
 
@@ -219,8 +228,9 @@ These cases are silent:
 
 - Logins that do not use OpenSSH: the console, Dropbear, Docker, a hosting panel.
 - A shell that is led through a pipe, a terminal (`pty`), `socat` or a tunnel, one that is
-  connected to an inside address, one with a program file of another name, and one that
-  ended between two looks.
+  connected to an inside address, one with a program file of another name, one that
+  uses UDP or holds its connection only on another descriptor than 0, 1 and 2, and one that ended
+  between two looks.
 - Root in a container that has `/dev/log` of the host can write false lines of `sshd`.
 - An `sshd` that was started with its own `-f` or `-o` options.
 - `Include` files outside `/etc/ssh/sshd_config.d` that changed without a reload.

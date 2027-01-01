@@ -22,7 +22,7 @@ const (
 	journalTimeout   = 20 * time.Second
 	journalMaxOutput = 16 << 20
 
-	loginsMost = 300
+	loginsMost = 1000
 	failedMost = 10000 // lines
 	failedIPs  = 50
 )
@@ -32,6 +32,9 @@ const (
 	WarnLoginsUnknown = "logins: the journal could not be read"
 	WarnLoginsQuiet   = "logins: sshd does not write logins, see LogLevel"
 	WarnLoginsCut     = "logins: there are more than could be read"
+	WarnLoginsOther   = "logins: a program that is not known wrote logins as root"
+	WarnFailedCut     = "logins: not all failures could be counted"
+	WarnFailedUnknown = "logins: the failures of those who got in could not be counted"
 	WarnLoginsDropped = "logins: the journal dropped messages of sshd"
 	WarnShellsUnknown = "logins: not every process could be examined"
 )
@@ -51,6 +54,9 @@ var (
 	sshdNames = []string{"sshd", "sshd-session", "sshd-auth"}
 	sshdFiles = []string{"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth"}
 )
+
+// What the journal is asked for, the exact patterns are above.
+const failedLines = "^(Failed |Connection (closed|reset) by (authenticating|invalid) user |Disconnected from (authenticating|invalid) user )"
 
 type journalLine struct {
 	message    string
@@ -84,25 +90,51 @@ func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([
 	}
 	// Asked apart from the failures: thousands of them must not hide a login.
 	output, err := journal(ctx, append([]string{"--since=-3d", "--grep=^Accepted ", "-n", strconv.Itoa(loginsMost)}, matches...)...)
-	if err != nil {
+	cut := errors.Is(err, errJournalCut)
+	if err != nil && !cut {
 		return logins, append(warnings, WarnLoginsUnknown), ctx.Err()
 	}
-	accepted := journalLines(output)
+	accepted, others := journalLines(output)
+	if others > 0 {
+		warnings = append(warnings, WarnLoginsOther)
+	}
 	for _, line := range accepted {
 		logins.Accepted = append(logins.Accepted, parseLogin(line))
 	}
-	if len(accepted) >= loginsMost {
+	if cut || len(accepted)+others >= loginsMost {
 		warnings = append(warnings, WarnLoginsCut)
 	}
-	if len(accepted) == 0 {
+	if len(accepted)+others == 0 && !cut {
 		if output, err := settings(ctx); err == nil && sshdIsQuiet(output) {
 			warnings = append(warnings, WarnLoginsQuiet)
 		}
 	}
-	if output, err = journal(ctx, append([]string{"--since=-1d", "-n", strconv.Itoa(failedMost)}, matches...)...); err != nil {
-		return logins, append(warnings, WarnLoginsUnknown), ctx.Err()
+	failures := func(pattern string) (lines []journalLine, complete bool) {
+		output, err := journal(ctx, append([]string{"--since=-1d", "--grep=" + pattern, "-n", strconv.Itoa(failedMost)}, matches...)...)
+		if err != nil && !errors.Is(err, errJournalCut) {
+			return nil, false
+		}
+		lines, _ = journalLines(output)
+		return lines, err == nil && len(lines) < failedMost
 	}
-	logins.Failed = countFailed(journalLines(output), logins.Accepted)
+	lines, complete := failures(failedLines)
+	if !complete {
+		// The noise of others must not hide that somebody guessed a password, so
+		// those who got in are counted once more, alone.
+		warnings = append(warnings, WarnFailedCut)
+		if addresses := acceptedAddresses(logins.Accepted); len(addresses) > 0 {
+			theirs, complete := failures(failedLines + ".*(" + strings.Join(addresses, "|") + ")[0-9a-f:]* port ")
+			if !complete {
+				warnings = append(warnings, WarnFailedUnknown)
+			}
+			known := map[journalLine]bool{}
+			for _, line := range theirs {
+				known[line] = true
+			}
+			lines = append(theirs, slices.DeleteFunc(lines, func(l journalLine) bool { return known[l] })...)
+		}
+	}
+	logins.Failed = countFailed(lines, logins.Accepted)
 
 	output, err = journal(ctx, "--since=-1d", "-n", "100", "_TRANSPORT=driver", "MESSAGE_ID=a596d6fe7bfa4994828e72309e95d61e")
 	if err != nil || bytes.Contains(output, []byte("messages from ssh")) {
@@ -118,6 +150,7 @@ func runJournal(ctx context.Context, program string, args ...string) ([]byte, er
 	ctx, cancel := context.WithTimeout(ctx, journalTimeout)
 	defer cancel()
 	output := &limitedOutput{most: journalMaxOutput}
+	// The arguments are fixed but for addresses that were parsed before.
 	command := exec.CommandContext(ctx, program, append([]string{"--system", "--no-pager", "--quiet", "--reverse", "--output=json",
 		"--output-fields=MESSAGE,_EXE"}, args...)...)
 	command.Env = []string{"LC_ALL=C"}
@@ -130,25 +163,50 @@ func runJournal(ctx context.Context, program string, args ...string) ([]byte, er
 	if errors.As(err, &exit) && exit.ExitCode() == 1 && output.data.Len() == 0 && slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--grep=") }) {
 		return nil, nil
 	}
+	if output.data.Len() > 0 && (output.full || ctx.Err() != nil) {
+		return output.data.Bytes(), errJournalCut // the newest lines come first
+	}
 	return output.data.Bytes(), err
 }
+
+var errJournalCut = errors.New("the journal is too long")
 
 // limitedOutput refuses to grow over most.
 type limitedOutput struct {
 	data bytes.Buffer
 	most int
+	full bool
 }
 
 func (o *limitedOutput) Write(p []byte) (int, error) {
 	if o.data.Len()+len(p) > o.most {
+		o.full = true
 		return 0, errors.New("output is too large")
 	}
 	return o.data.Write(p)
 }
 
-// journalLines leaves out what another program has written.
-func journalLines(output []byte) []journalLine {
-	lines := []journalLine{}
+// acceptedAddresses are the patterns of the networks that the last ones came from.
+func acceptedAddresses(accepted []model.Login) []string {
+	patterns := []string{}
+	for _, l := range accepted {
+		pattern := regexp.QuoteMeta(l.IP)
+		if ip, err := netip.ParseAddr(l.IP); err == nil && ip.Is6() {
+			// The text of an address is not always as long, so this only has to be
+			// wide enough: countFailed looks at the real network.
+			first, _, _ := strings.Cut(l.IP, ":")
+			pattern = first + ":"
+		}
+		if l.IP != "" && !slices.Contains(patterns, pattern) && len(patterns) < failedIPs {
+			patterns = append(patterns, pattern)
+		}
+	}
+	return patterns
+}
+
+// journalLines counts apart what another program has written.
+func journalLines(output []byte) (lines []journalLine, others int) {
+	lines = []journalLine{}
 	for raw := range bytes.Lines(output) {
 		var entry struct {
 			Message any    `json:"MESSAGE"` // a list of numbers when it is not text
@@ -160,13 +218,17 @@ func journalLines(output []byte) []journalLine {
 		}
 		micros, err := strconv.ParseInt(entry.Time, 10, 64)
 		exe := strings.TrimSuffix(entry.Exe, " (deleted)") // after an update of sshd
-		if err != nil || exe != "" && !slices.Contains(sshdFiles, exe) {
+		if err != nil {
+			continue
+		}
+		if exe != "" && !slices.Contains(sshdFiles, exe) {
+			others++
 			continue
 		}
 		message, _ := entry.Message.(string)
 		lines = append(lines, journalLine{message, time.UnixMicro(micros).UTC(), exe == ""})
 	}
-	return lines
+	return lines, others
 }
 
 // parseLogin never drops a login: one that is not understood has no name.
@@ -190,7 +252,7 @@ func plainIP(text string) string {
 func countFailed(lines []journalLine, accepted []model.Login) []model.FailedLogins {
 	type connection struct{ ip, port string }
 	tries := map[connection]int{}
-	last := map[string]time.Time{}
+	last := map[string]model.FailedLogins{} // by network
 	for _, line := range lines {
 		found, wrong := loginFailed.FindStringSubmatch(line.message), 1
 		if found == nil {
@@ -203,22 +265,22 @@ func countFailed(lines []journalLine, accepted []model.Login) []model.FailedLogi
 		}
 		ip := plainIP(found[1])
 		tries[connection{ip, found[2]}] += wrong
-		if line.at.After(last[ip]) {
-			last[ip] = line.at
+		if network := model.Network(ip); line.at.After(last[network].Last) {
+			last[network] = model.FailedLogins{IP: ip, Last: line.at}
 		}
 	}
 	counts := map[string]int{}
 	for c, count := range tries {
-		counts[c.ip] += max(count, 1)
+		counts[model.Network(c.ip)] += max(count, 1)
 	}
 	all := []model.FailedLogins{}
-	for ip, count := range counts {
-		all = append(all, model.FailedLogins{IP: ip, Count: count, Last: last[ip]})
+	for network, count := range counts {
+		all = append(all, model.FailedLogins{IP: last[network].IP, Count: count, Last: last[network].Last})
 	}
 	slices.SortFunc(all, func(a, b model.FailedLogins) int { return cmp.Or(b.Count-a.Count, cmp.Compare(a.IP, b.IP)) })
 	kept := []model.FailedLogins{}
 	for i, f := range all {
-		if i < failedIPs || slices.ContainsFunc(accepted, func(l model.Login) bool { return l.IP == f.IP }) {
+		if i < failedIPs || slices.ContainsFunc(accepted, func(l model.Login) bool { return model.Network(l.IP) == model.Network(f.IP) }) {
 			kept = append(kept, f)
 		}
 	}

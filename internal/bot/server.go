@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"net"
 	"net/netip"
 	"runtime/debug"
 	"slices"
@@ -60,7 +61,42 @@ func (l *Local) Recheck(ctx context.Context, f model.Finding) (*scan.Checked, er
 
 // Logins tells who logged in with SSH, and who tried.
 func (l *Local) Logins(ctx context.Context) (model.Logins, []string, error) {
-	return collectclient.Logins(ctx, l.Socket)
+	logins, warnings, err := collectclient.Logins(ctx, l.Socket)
+	if err != nil {
+		return logins, warnings, err
+	}
+	own, err := net.InterfaceAddrs()
+	if err != nil {
+		return logins, warnings, err // rather no message than one with the own address
+	}
+	hideOwn(&logins, own)
+	return logins, warnings, nil
+}
+
+// thisServer stands for an address of this server, which Telegram must not learn.
+const thisServer = "this server"
+
+func hideOwn(logins *model.Logins, own []net.Addr) {
+	hide := func(address *string) {
+		ip, err := netip.ParseAddr(*address)
+		if err != nil || ip.IsLoopback() {
+			return
+		}
+		for _, network := range own {
+			if prefix, err := netip.ParsePrefix(network.String()); err == nil && prefix.Addr().Unmap() == ip {
+				*address = thisServer
+			}
+		}
+	}
+	for i := range logins.Accepted {
+		hide(&logins.Accepted[i].IP)
+	}
+	for i := range logins.Failed {
+		hide(&logins.Failed[i].IP)
+	}
+	for i := range logins.Shells {
+		hide(&logins.Shells[i].IP)
+	}
 }
 
 // IPInfo asks the internet about an address.

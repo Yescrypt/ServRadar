@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"html"
 	"log/slog"
 	"maps"
 	"net/netip"
@@ -20,13 +21,16 @@ import (
 const (
 	loginsEvery  = 2 * time.Minute
 	loginsTime   = 3 * time.Minute // it can wait for a search of projects
-	loginsMost   = 10              // messages in a day, beside the red ones
+	loginsMost   = 5               // messages in a day for each user, and as many red ones
 	knownMost    = 2000
 	knownAge     = 90 * day
 	failedDanger = 5 // more wrong tries than this, and then a login
 	whoMost      = 10
 	whoFailed    = 5
-	shellsMost   = 5 // for each user in a day
+	whoPerUser   = 4
+	failedShown  = 50 // the collector sends no more
+	shellsShown  = 10
+	shellsMost   = 5 // for each user of each service in a day
 	ipTime       = time.Minute
 )
 
@@ -35,9 +39,17 @@ type loginPlan struct {
 	Newest time.Time            // everything up to it was handled
 	Known  map[string]time.Time // when a user came from an address the last time
 	Danger map[string]time.Time // when a red message was sent about them
-	Told   []time.Time          // messages of the last day
-	More   int                  // logins without a message of their own
-	MoreAt time.Time
+	Sent   []loginSent          // messages of the last day
+
+	Waiting    map[string]int // logins over the limit, by user
+	WaitingRed bool
+	WaitingAt  time.Time // when they were told the last time
+}
+
+type loginSent struct {
+	At   time.Time
+	User string
+	Red  bool
 }
 
 // startLogins asks beside everything else: a search of projects can take long.
@@ -55,11 +67,14 @@ func (b *Bot) startLogins(ctx context.Context) {
 			if err == nil {
 				err = b.newShells(ctx, logins.Shells)
 			}
+			if err == nil {
+				err = b.newWarnings(ctx, warnings)
+			}
 			if err == nil && len(logins.Accepted) == 0 && slices.Contains(warnings, collector.WarnLoginsUnknown) {
 				err = errors.New(collector.WarnLoginsUnknown) // not the same as nobody
 			}
 			if err == nil {
-				err = b.newLogins(ctx, logins)
+				err = b.newLogins(ctx, logins, slices.Contains(warnings, collector.WarnFailedUnknown))
 			}
 			if err != nil && ctx.Err() == nil {
 				slog.Warn("the logins are not known", "error", err)
@@ -69,38 +84,115 @@ func (b *Bot) startLogins(ctx context.Context) {
 	})
 }
 
-// place is a user and where he came from. One customer has a whole /64.
-func place(l model.Login) string {
-	if ip, err := netip.ParseAddr(l.IP); err == nil && ip.Is6() {
-		network, _ := ip.Prefix(64)
-		return l.User + " " + network.String()
+// newWarnings tells when the check is blind: silence would look like "nobody
+// came". A setting of the owner is repeated less often.
+func (b *Bot) newWarnings(ctx context.Context, warnings []string) error {
+	warned := maps.Clone(b.plan.Warned)
+	if warned == nil {
+		warned = map[string]time.Time{}
 	}
-	return l.User + " " + l.IP
+	changed := false
+	for _, key := range warningTexts(warnings) {
+		every := day
+		switch key {
+		case "bot.who_failed_cut":
+			continue // usual on a server that many try; it matters only together with a login
+		case "bot.who_quiet", "bot.who_shells_unknown":
+			every = 7 * day
+		}
+		if age := b.Now().Sub(warned[key]); age >= 0 && age < every {
+			continue
+		}
+		text := "🔑 <b>" + html.EscapeString(b.Config.ServerName) + "</b>\n\n" + b.t(key, nil)
+		if err := b.add(ctx, key, news, waiting{About: aboutText, Text: text}); err != nil {
+			return err
+		}
+		warned[key], changed = b.Now(), true
+	}
+	if changed {
+		b.plan.Warned = warned
+		b.savePlan(ctx)
+	}
+	return nil
 }
 
-func (b *Bot) newLogins(ctx context.Context, logins model.Logins) error {
-	now := b.Now()
-	p := &loginPlan{Known: map[string]time.Time{}, Danger: map[string]time.Time{}}
-	first := b.plan.Logins == nil
-	if !first { // a copy: after an error nothing may count as told
-		old := b.plan.Logins
-		p = &loginPlan{Newest: old.Newest, Told: slices.Clone(old.Told), More: old.More, MoreAt: old.MoreAt}
-		if p.Known = maps.Clone(old.Known); p.Known == nil {
-			p.Known = map[string]time.Time{}
+// warningTexts names the texts about the warnings, each of them once.
+func warningTexts(warnings []string) []string {
+	keys := []string{}
+	for _, warning := range warnings {
+		key := "bot.who_unknown"
+		switch warning {
+		case collector.WarnLoginsQuiet:
+			key = "bot.who_quiet"
+		case collector.WarnLoginsCut, collector.WarnLoginsDropped:
+			key = "bot.who_cut"
+		case collector.WarnLoginsOther:
+			key = "bot.who_other"
+		case collector.WarnFailedCut, collector.WarnFailedUnknown:
+			key = "bot.who_failed_cut"
+		case collector.WarnShellsUnknown:
+			key = "bot.who_shells_unknown"
 		}
-		if p.Danger = maps.Clone(old.Danger); p.Danger == nil {
-			p.Danger = map[string]time.Time{}
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
 		}
 	}
-	if p.Newest.After(now) { // the clock was wrong
-		p.Newest = now
+	return keys
+}
+
+// place is a user and where he came from.
+func place(l model.Login) string { return l.User + " " + model.Network(l.IP) }
+
+func copyLogins(old *loginPlan) *loginPlan {
+	if old == nil {
+		old = &loginPlan{}
+	}
+	p := *old
+	p.Sent = slices.Clone(old.Sent)
+	p.Known, p.Danger, p.Waiting = maps.Clone(old.Known), maps.Clone(old.Danger), maps.Clone(old.Waiting)
+	if p.Known == nil {
+		p.Known = map[string]time.Time{}
+	}
+	if p.Danger == nil {
+		p.Danger = map[string]time.Time{}
+	}
+	if p.Waiting == nil {
+		p.Waiting = map[string]int{}
+	}
+	return &p
+}
+
+func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool) error {
+	now := b.Now()
+	first := b.plan.Logins == nil
+	p := copyLogins(b.plan.Logins) // a copy: after an error nothing may count as told
+	if p.Newest.After(now) {
+		// The clock was wrong. Who came since it was set right is not lost.
+		p.Newest = now.Add(-2 * loginsEvery)
 	}
 	failed := map[string]int{}
 	for _, f := range logins.Failed {
-		failed[f.IP] = f.Count
+		failed[model.Network(f.IP)] = f.Count
 	}
-	p.Told = slices.DeleteFunc(p.Told, func(at time.Time) bool { return now.Sub(at) < 0 || now.Sub(at) >= day })
-	newest, before := p.Newest, p.More
+	p.Sent = slices.DeleteFunc(p.Sent, func(s loginSent) bool { return now.Sub(s.At) < 0 || now.Sub(s.At) >= day })
+	// Each user has his own limit: a guest who logs in again and again must not
+	// use up the messages about root.
+	allowed := func(l model.Login, red bool) bool {
+		count := 0
+		for _, s := range p.Sent {
+			if s.User == l.User && s.Red == red {
+				count++
+			}
+		}
+		if count >= loginsMost {
+			p.Waiting[l.User]++
+			p.WaitingRed = p.WaitingRed || red
+			return false
+		}
+		p.Sent = append(p.Sent, loginSent{now, l.User, red})
+		return true
+	}
+	newest, before := p.Newest, len(p.Waiting)
 	for _, l := range slices.Backward(logins.Accepted) { // the oldest first
 		if !l.At.After(p.Newest) {
 			continue
@@ -108,28 +200,27 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins) error {
 		if l.At.After(newest) {
 			newest = l.At
 		}
-		who := place(l)
+		who, count := place(l), failed[model.Network(l.IP)]
 		_, known := p.Known[who]
 		p.Known[who] = l.At
 		told, warned := p.Danger[who]
-		danger := failed[l.IP] > failedDanger && (!warned || l.At.Sub(told) >= day)
 		var err error
 		switch {
-		case danger: // also for a known one: his password may be the guessed one
+		case count > failedDanger && (!warned || l.At.Sub(told) >= day):
+			// Also for a known one: his password may be the guessed one.
 			p.Danger[who] = l.At
-			err = b.addLogin(ctx, "bot.login_danger", urgent, l, failed[l.IP])
+			if allowed(l, true) {
+				err = b.addLogin(ctx, "bot.login_danger", urgent, l, count, false)
+			}
 		case first, known && l.IP != "":
-		case len(p.Told) >= loginsMost:
-			p.More++
-		default:
-			p.Told = append(p.Told, now)
-			err = b.addLogin(ctx, "bot.login_new", news, l, 0)
+		case allowed(l, false):
+			err = b.addLogin(ctx, "bot.login_new", news, l, 0, uncounted)
 		}
 		if err != nil {
 			return err // the next time all of them come again
 		}
 	}
-	if newest.Equal(p.Newest) && !first && p.More == 0 {
+	if newest.Equal(p.Newest) && !first && len(p.Waiting) == 0 {
 		return nil
 	}
 	p.Newest = newest
@@ -140,20 +231,42 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins) error {
 			return err
 		}
 	}
-	if p.More > 0 && (now.Sub(p.MoreAt) >= time.Hour || now.Before(p.MoreAt)) {
-		if before == 0 {
-			p.MoreAt = now.Add(-time.Hour + loginsEvery) // a few minutes, for the rest of them
-		} else {
-			text := b.t("bot.login_more", map[string]string{"server": b.Config.ServerName, "count": number(p.More)})
-			if err := b.add(ctx, "", news, waiting{About: aboutText, Text: text}); err != nil {
-				return err
-			}
-			p.More, p.MoreAt = 0, now
-		}
+	if err := b.addWaiting(ctx, p, before == 0); err != nil {
+		return err
 	}
 	forgetOld(p, now)
 	b.plan.Logins = p
 	b.savePlan(ctx)
+	return nil
+}
+
+// addWaiting tells about the logins over the limit together, once an hour.
+func (b *Bot) addWaiting(ctx context.Context, p *loginPlan, fresh bool) error {
+	now := b.Now()
+	if len(p.Waiting) == 0 || now.Sub(p.WaitingAt) < time.Hour && !now.Before(p.WaitingAt) {
+		return nil
+	}
+	if fresh {
+		p.WaitingAt = now.Add(-time.Hour + loginsEvery) // a few minutes, for the rest of them
+		return nil
+	}
+	lines := []string{b.t("bot.login_more", map[string]string{"server": b.Config.ServerName})}
+	priority := news
+	if p.WaitingRed {
+		priority = urgent
+		lines = append(lines, b.t("bot.login_more_red", nil))
+	}
+	for i, user := range slices.Sorted(maps.Keys(p.Waiting)) {
+		if i == 20 {
+			lines = append(lines, b.t("bot.more", map[string]string{"count": number(len(p.Waiting) - i)}))
+			break
+		}
+		lines = append(lines, b.t("bot.login_more_line", map[string]string{"user": cmp.Or(user, b.t("bot.login_unread", nil)), "count": number(p.Waiting[user])}))
+	}
+	if err := b.add(ctx, "", priority, waiting{About: aboutText, Text: strings.Join(lines, "\n")}); err != nil {
+		return err
+	}
+	p.Waiting, p.WaitingRed, p.WaitingAt = nil, false, now
 	return nil
 }
 
@@ -178,10 +291,13 @@ func forgetOld(p *loginPlan, now time.Time) {
 	}
 }
 
-func (b *Bot) addLogin(ctx context.Context, key string, priority int, l model.Login, failed int) error {
+func (b *Bot) addLogin(ctx context.Context, key string, priority int, l model.Login, failed int, uncounted bool) error {
 	text := b.t(key, b.loginParams(l, failed))
 	if l.Unverified {
 		text += "\n\n" + b.t("bot.login_unverified", nil)
+	}
+	if uncounted {
+		text += "\n\n" + b.t("bot.login_uncounted", nil)
 	}
 	w := waiting{About: aboutText, Text: text, Rows: b.ipButtons(ctx, model.Logins{Accepted: []model.Login{l}}, 0)}
 	return b.add(ctx, "login "+l.At.Format(time.RFC3339Nano)+" "+place(l), priority, w)
@@ -189,11 +305,23 @@ func (b *Bot) addLogin(ctx context.Context, key string, priority int, l model.Lo
 
 func (b *Bot) loginParams(l model.Login, count int) map[string]string {
 	unread := b.t("bot.login_unread", nil)
-	return map[string]string{"server": b.Config.ServerName, "user": cmp.Or(l.User, unread), "ip": cmp.Or(l.IP, unread),
+	return map[string]string{"server": b.Config.ServerName, "user": cmp.Or(l.User, unread), "ip": b.address(l.IP),
 		"method": cmp.Or(l.Method, unread), "time": b.clock(l.At), "count": number(count)}
 }
 
-// acceptedLines has one line for everybody, the last one first.
+// address is how an address is shown to the owner.
+func (b *Bot) address(ip string) string {
+	switch ip {
+	case "":
+		return b.t("bot.login_unread", nil)
+	case thisServer:
+		return b.t("bot.this_server", nil)
+	}
+	return ip
+}
+
+// acceptedLines has one line for everybody, the last one first. One user with
+// many addresses does not fill the list.
 func (b *Bot) acceptedLines(logins model.Logins) []string {
 	count, order := map[string]int{}, []model.Login{}
 	for _, l := range logins.Accepted {
@@ -202,13 +330,15 @@ func (b *Bot) acceptedLines(logins model.Logins) []string {
 			order = append(order, l)
 		}
 	}
-	lines := []string{}
-	for i, l := range order {
-		if i == whoMost {
-			lines = append(lines, b.t("bot.more", map[string]string{"count": number(len(order) - i)}))
-			break
+	lines, perUser := []string{}, map[string]int{}
+	for _, l := range order {
+		if perUser[l.User]++; perUser[l.User] > whoPerUser || len(lines) == whoMost {
+			continue
 		}
 		lines = append(lines, b.t("bot.who_line", b.loginParams(l, count[l.User+" "+l.IP])))
+	}
+	if left := len(order) - len(lines); left > 0 {
+		lines = append(lines, b.t("bot.more", map[string]string{"count": number(left)}))
 	}
 	return lines
 }
@@ -223,20 +353,25 @@ func (b *Bot) newShells(ctx context.Context, shells []model.RemoteShell) error {
 	maps.DeleteFunc(told, func(_ string, at time.Time) bool { age := b.Now().Sub(at); return age < 0 || age >= day })
 	changed := false
 	for _, s := range shells {
-		key := s.User + " " + s.IP
-		if _, known := told[key]; known {
+		// "root" alone would also be that of every container.
+		group := s.User + "\n" + s.Unit + "\n"
+		if _, known := told[group+s.IP]; known {
 			continue
 		}
 		count := 0
 		for other := range told {
-			if strings.HasPrefix(other, s.User+" ") {
+			if strings.HasPrefix(other, group) {
 				count++
 			}
 		}
-		if count >= shellsMost {
-			continue // /who has them all
+		key, text, rows := group+s.IP, b.shellText("bot.shell_found", s), b.addressButtons(ctx, []string{s.IP})
+		if count > shellsMost {
+			continue // they were told that there are more
 		}
-		if err := b.add(ctx, "shell "+key, urgent, waiting{About: aboutText, Text: b.shellText("bot.shell_found", s), Rows: b.addressButtons(ctx, []string{s.IP})}); err != nil {
+		if count == shellsMost {
+			key, text, rows = group+"more", b.shellText("bot.shell_more", s), nil
+		}
+		if err := b.add(ctx, "shell "+key, urgent, waiting{About: aboutText, Text: text, Rows: rows}); err != nil {
 			return err
 		}
 		told[key], changed = b.Now(), true
@@ -254,14 +389,26 @@ func (b *Bot) shellText(key string, s model.RemoteShell) string {
 		way = b.t("bot.shell_in", map[string]string{"port": number(s.Port)})
 	}
 	text := b.t(key, map[string]string{"server": b.Config.ServerName, "user": s.User, "process": s.Process, "pid": number(s.PID),
-		"ip": s.IP, "unit": cmp.Or(s.Unit, b.t("bot.login_unread", nil))})
+		"ip": b.address(s.IP), "unit": cmp.Or(s.Unit, b.t("bot.login_unread", nil))})
 	return strings.Replace(text, "[way]", way, 1)
+}
+
+// shownShells takes at most two of each user and service.
+func shownShells(shells []model.RemoteShell) []model.RemoteShell {
+	shown, count := []model.RemoteShell{}, map[string]int{}
+	for _, s := range shells {
+		group := s.User + "\n" + s.Unit
+		if count[group]++; count[group] <= 2 && len(shown) < shellsShown {
+			shown = append(shown, s)
+		}
+	}
+	return shown
 }
 
 // ipButtons has one button for every address that is shown.
 func (b *Bot) ipButtons(ctx context.Context, logins model.Logins, failed int) [][]telegram.Button {
 	ips := []string{}
-	for _, s := range logins.Shells[:min(shellsMost, len(logins.Shells))] {
+	for _, s := range shownShells(logins.Shells) {
 		if !slices.Contains(ips, s.IP) {
 			ips = append(ips, s.IP)
 		}
@@ -282,6 +429,9 @@ func (b *Bot) ipButtons(ctx context.Context, logins model.Logins, failed int) []
 func (b *Bot) addressButtons(ctx context.Context, ips []string) [][]telegram.Button {
 	rows := [][]telegram.Button{}
 	for _, ip := range ips {
+		if ip == thisServer {
+			continue
+		}
 		rows = append(rows, b.buttons(ctx, "", []choice{{b.t("bot.ip_button", map[string]string{"ip": ip}), "ip " + ip}})...)
 	}
 	return rows
@@ -302,12 +452,12 @@ func (b *Bot) who(ctx context.Context) {
 		return
 	}
 	lines := []string{}
-	for i, s := range logins.Shells {
-		if i == shellsMost {
-			lines = append(lines, b.t("bot.more", map[string]string{"count": number(len(logins.Shells) - i)}))
-			break
-		}
+	shells := shownShells(logins.Shells)
+	for _, s := range shells {
 		lines = append(lines, b.shellText("bot.who_shell", s))
+	}
+	if left := len(logins.Shells) - len(shells); left > 0 {
+		lines = append(lines, b.t("bot.more", map[string]string{"count": number(left)}))
 	}
 	if len(lines) > 0 {
 		lines = append(lines, "")
@@ -320,12 +470,10 @@ func (b *Bot) who(ctx context.Context) {
 		lines = append(lines, "", b.t("bot.who_failed", nil))
 	}
 	for _, f := range logins.Failed[:min(whoFailed, len(logins.Failed))] {
-		lines = append(lines, b.t("bot.who_failed_line", map[string]string{"ip": f.IP, "count": number(f.Count)}))
+		lines = append(lines, b.t("bot.who_failed_line", map[string]string{"ip": b.address(f.IP), "count": number(f.Count)}))
 	}
-	for _, warning := range warnings {
-		key := map[string]string{collector.WarnLoginsQuiet: "bot.who_quiet", collector.WarnLoginsCut: "bot.who_cut",
-			collector.WarnLoginsDropped: "bot.who_cut", collector.WarnShellsUnknown: "bot.who_shells_unknown"}[warning]
-		lines = append(lines, "", b.t(cmp.Or(key, "bot.who_unknown"), nil))
+	for _, key := range warningTexts(warnings) {
+		lines = append(lines, "", b.t(key, nil))
 	}
 	lines = append(lines, "", b.t("bot.who_note", nil))
 	_ = b.send(ctx, strings.Join(lines, "\n"), b.ipButtons(ctx, logins, whoFailed))
@@ -340,7 +488,7 @@ func (b *Bot) aboutIP(ctx context.Context, text string) error {
 	}
 	started := b.start(ctx, &b.ipBusy, ipTime, func(limited context.Context) func() {
 		info, infoErr := b.Server.IPInfo(limited, ip)
-		logins, _, loginsErr := b.Server.Logins(limited)
+		logins, warnings, loginsErr := b.Server.Logins(limited)
 		return func() {
 			if infoErr != nil && !errors.Is(infoErr, feeds.ErrNotPublic) {
 				slog.Warn("nothing is known about an address", "error", infoErr)
@@ -348,7 +496,7 @@ func (b *Bot) aboutIP(ctx context.Context, text string) error {
 			if loginsErr != nil {
 				slog.Warn("cannot read the logins", "error", loginsErr)
 			}
-			_ = b.send(ctx, b.ipText(ip.String(), info, infoErr, logins, loginsErr), nil)
+			_ = b.send(ctx, b.ipText(ip.String(), info, infoErr, logins, warnings, loginsErr), nil)
 		}
 	})
 	if !started {
@@ -357,7 +505,7 @@ func (b *Bot) aboutIP(ctx context.Context, text string) error {
 	return nil
 }
 
-func (b *Bot) ipText(ip string, info feeds.IPInfo, infoErr error, logins model.Logins, loginsErr error) string {
+func (b *Bot) ipText(ip string, info feeds.IPInfo, infoErr error, logins model.Logins, warnings []string, loginsErr error) string {
 	lines := []string{b.t("bot.ip_title", map[string]string{"ip": ip}), ""}
 	network := info.Network
 	if info.Range != "" {
@@ -376,6 +524,14 @@ func (b *Bot) ipText(ip string, info feeds.IPInfo, infoErr error, logins model.L
 		lines = append(lines, b.t("bot.ip_failed", nil))
 	}
 	if loginsErr == nil {
+		// Nothing was found is not the same as nothing was there.
+		complete := len(slices.DeleteFunc(slices.Clone(warnings), func(w string) bool { return w == collector.WarnShellsUnknown })) == 0
+		known := func(count int) string {
+			if count == 0 && (!complete || len(logins.Failed) >= failedShown) {
+				return "?"
+			}
+			return number(count)
+		}
 		count, failed := 0, 0
 		for _, l := range logins.Accepted {
 			if l.IP == ip {
@@ -383,11 +539,11 @@ func (b *Bot) ipText(ip string, info feeds.IPInfo, infoErr error, logins model.L
 			}
 		}
 		for _, f := range logins.Failed {
-			if f.IP == ip {
+			if model.Network(f.IP) == model.Network(ip) {
 				failed = f.Count
 			}
 		}
-		lines = append(lines, "", b.t("bot.ip_here", map[string]string{"logins": number(count), "failed": number(failed)}))
+		lines = append(lines, "", b.t("bot.ip_here", map[string]string{"logins": known(count), "failed": known(failed)}))
 	}
 	if !errors.Is(infoErr, feeds.ErrNotPublic) {
 		lines = append(lines, "", b.t("bot.ip_note", nil))

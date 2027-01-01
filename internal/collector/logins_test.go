@@ -96,6 +96,9 @@ func TestLoginsUnknown(t *testing.T) {
 		t.Errorf("quiet: %q", warnings)
 	}
 	many := slices.Repeat([]string{"Accepted password for root from 192.0.2.1 port 1 ssh2"}, loginsMost)
+	if _, warnings := loginsOf(t, journalOf("/usr/local/sbin/sshd", many[0]), nil, nil, "ERROR"); !slices.Equal(warnings, []string{WarnLoginsOther}) {
+		t.Errorf("another sshd: %q", warnings)
+	}
 	_, warnings := loginsOf(t, journalOf(loginsExe, many...), nil, journalOf("", "Suppressed 5 messages from ssh.service"), "INFO")
 	if !slices.Equal(warnings, []string{WarnLoginsCut, WarnLoginsDropped}) {
 		t.Errorf("cut: %q", warnings)
@@ -120,6 +123,31 @@ func TestLoginsKeepsWhoGotIn(t *testing.T) {
 	}
 }
 
+// Others fill the log with their tries while somebody guesses a password.
+func TestLoginsCountsWhoGotInApart(t *testing.T) {
+	noise := slices.Repeat([]string{"Failed password for root from 198.51.100.1 port 1 ssh2"}, failedMost)
+	guessed := slices.Repeat([]string{"Failed password for root from 2001:db8::5 port 7 ssh2"}, 9)
+	asked := ""
+	logins, warnings, err := loginsFrom(t.Context(), func(_ context.Context, args ...string) ([]byte, error) {
+		switch {
+		case slices.Contains(args, "--grep=^Accepted "):
+			return journalOf(loginsExe, "Accepted password for root from 2001:db8::1 port 9 ssh2"), nil
+		case slices.Contains(args, "--grep="+failedLines):
+			return journalOf(loginsExe, noise...), errJournalCut
+		case slices.Contains(args, "_TRANSPORT=driver"):
+			return nil, nil
+		}
+		asked = args[1]
+		return journalOf(loginsExe, guessed...), nil
+	}, nil)
+	if err != nil || !slices.Equal(warnings, []string{WarnFailedCut}) || asked != "--grep="+failedLines+".*(2001:)[0-9a-f:]* port " {
+		t.Fatalf("%v %q %q", err, warnings, asked)
+	}
+	if len(logins.Failed) != 2 || logins.Failed[1].IP != "2001:db8::5" || logins.Failed[1].Count != 9 {
+		t.Errorf("%+v", logins.Failed)
+	}
+}
+
 func TestRunJournal(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "journalctl")
 	for script, want := range map[string]bool{"exit 1": true, "echo x; exit 1": false, "kill -9 $$": false, "echo x": true} {
@@ -129,6 +157,13 @@ func TestRunJournal(t *testing.T) {
 		if _, err := runJournal(t.Context(), program, "--grep=x"); (err == nil) != want {
 			t.Errorf("%s: %v", script, err)
 		}
+	}
+	script := "#!/bin/sh\necho newest; exec head -c 20000000 /dev/zero"
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := runJournal(t.Context(), program); !errors.Is(err, errJournalCut) || !strings.HasPrefix(string(output), "newest") {
+		t.Errorf("too long: %d bytes, %v", len(output), err)
 	}
 	if _, err := runJournal(t.Context(), program+"-missing"); err == nil {
 		t.Error("no journalctl, no error")
