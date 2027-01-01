@@ -1,10 +1,10 @@
-# ServRadar
+# ServerQalqon
 
 [O'zbekcha](README.uz.md)
 
-ServRadar finds what is outdated or left open on your Linux server and explains
+ServerQalqon finds what is outdated or left open on your Linux server and explains
 it to you in Telegram, in plain words (Uzbek or English). You fix it, press
-"done", and ServRadar checks again.
+"done", and ServerQalqon checks again.
 
 It looks at the packages of your projects and of the system, software that is no
 longer supported, open ports, SSH settings and secret files that others can read.
@@ -48,7 +48,7 @@ A message looks like this:
 - Not checked: Go, Ruby and Java projects, stopped containers, Podman, and Apache or
   Caddy sites for secret files. The full list is in
   [the security model](docs/SECURITY-MODEL.md#what-the-collector-may-miss).
-- ServRadar has no certificate. In Uzbekistan, state bodies and critical information
+- ServerQalqon has no certificate. In Uzbekistan, state bodies and critical information
   infrastructure must use certified protection tools (law O'RQ-764, article 19), so
   it is not meant for them.
 
@@ -94,32 +94,32 @@ source.
 ### One line
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServRadar/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh | sh
 ```
 
 Better: read it first, then run it.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/Yescrypt/ServRadar/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh
 less install.sh
 sh install.sh
 ```
 
 The script shows what it will install and asks before it changes anything. It
 checks the signature and the hash of the package, installs it with apt and starts
-`servradar setup`. It asks for `sudo` only for that. The public key is in the
+`serverqalqon setup`. It asks for `sudo` only for that. The public key is in the
 script itself, so the signature protects you from a changed release file, but
 not from somebody who has taken over this repository.
 
 ### By hand
 
-From a [release](https://github.com/Yescrypt/ServRadar/releases), download
-`servradar_VERSION_ARCH.deb`, `SHA256SUMS` and `SHA256SUMS.sig`, and take
-`servradar-release.pub` from this repository. Check the signature first, then the
+From a [release](https://github.com/Yescrypt/ServerQalqon/releases), download
+`serverqalqon_VERSION_ARCH.deb`, `SHA256SUMS` and `SHA256SUMS.sig`, and take
+`serverqalqon-release.pub` from this repository. Check the signature first, then the
 file:
 
 ```sh
-openssl pkeyutl -verify -pubin -inkey servradar-release.pub -rawin \
+openssl pkeyutl -verify -pubin -inkey serverqalqon-release.pub -rawin \
   -in SHA256SUMS -sigfile SHA256SUMS.sig
 sha256sum -c --ignore-missing SHA256SUMS
 ```
@@ -127,8 +127,8 @@ sha256sum -c --ignore-missing SHA256SUMS
 Go on only if both say it is fine. Write the exact name that got the "OK":
 
 ```sh
-sudo apt install ./servradar_VERSION_ARCH.deb
-sudo servradar setup
+sudo apt install ./serverqalqon_VERSION_ARCH.deb
+sudo serverqalqon setup
 ```
 
 ## Update
@@ -139,8 +139,8 @@ install it with apt. Settings, token and data are kept.
 ## Removal
 
 ```sh
-sudo apt remove servradar   # stops the services, keeps settings and data
-sudo apt purge servradar    # deletes settings, token, database and the user
+sudo apt remove serverqalqon   # stops the services, keeps settings and data
+sudo apt purge serverqalqon    # deletes settings, token, database and the user
 ```
 
 The token still works in Telegram after a purge: revoke it in @BotFather with
@@ -151,11 +151,11 @@ The token still works in Telegram after a purge: revoke it in @BotFather with
 You need git, jq, dpkg-deb and Go (the version in `go.mod`).
 
 ```sh
-git clone https://github.com/Yescrypt/ServRadar.git
-cd ServRadar
+git clone https://github.com/Yescrypt/ServerQalqon.git
+cd ServerQalqon
 packaging/build-deb.sh 0.0.0 amd64 dist   # or arm64
-sudo apt install ./dist/servradar_0.0.0_amd64.deb
-sudo servradar setup
+sudo apt install ./dist/serverqalqon_0.0.0_amd64.deb
+sudo serverqalqon setup
 ```
 
 ## More

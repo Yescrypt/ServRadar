@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 func kernelImage(id, release, version string) Installed {

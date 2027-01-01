@@ -9,14 +9,14 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/checks"
-	"github.com/Yescrypt/servradar/internal/collectclient"
-	"github.com/Yescrypt/servradar/internal/collector"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/feeds"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
+	"github.com/Yescrypt/serverqalqon/internal/collectclient"
+	"github.com/Yescrypt/serverqalqon/internal/collector"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 const keepFeeds = 30 * 24 * time.Hour
@@ -65,7 +65,7 @@ type Result struct {
 
 	// CollectorErr is set when the projects could not be read. The rest is checked all the same.
 	CollectorErr error `json:"-"`
-	// NewVersion is a newer ServRadar, or "".
+	// NewVersion is a newer ServerQalqon, or "".
 	NewVersion string `json:"-"`
 	// Known is for a later Input.
 	Known *Known `json:"-"`

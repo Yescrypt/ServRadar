@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Yescrypt/servradar/internal/setup"
-	"github.com/Yescrypt/servradar/internal/telegram"
+	"github.com/Yescrypt/serverqalqon/internal/setup"
+	"github.com/Yescrypt/serverqalqon/internal/telegram"
 )
 
 const (
@@ -158,7 +158,7 @@ func (b *Bot) checkCode(ctx context.Context, text string) (right bool, lang, ans
 // resume goes on with the step where the first start or a restart left it.
 func (b *Bot) resume(ctx context.Context) {
 	if b.state.owner == 0 {
-		slog.Info("the bot waits for its owner, see the code with: sudo servradar setup --new-code")
+		slog.Info("the bot waits for its owner, see the code with: sudo serverqalqon setup --new-code")
 		return
 	}
 	if b.Store.CorruptCopy != "" {

@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // show writes the packages as "name@version", dev ones with a star.

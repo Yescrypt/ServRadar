@@ -1,13 +1,13 @@
 #!/bin/bash
-# Makes a server full of problems on purpose, to see what ServRadar finds.
+# Makes a server full of problems on purpose, to see what ServerQalqon finds.
 # For a throw-away virtual machine only (Ubuntu 24.04 or Debian 13, 3 GB RAM,
 # 12 GB disk) that NOBODY can reach from the internet. See lab/README.md.
 set -euo pipefail
 
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 case $(hostname) in
-servradar-lab*) ;;
-*) echo "The name of this machine does not begin with servradar-lab. Nothing was done." >&2; exit 1 ;;
+serverqalqon-lab*) ;;
+*) echo "The name of this machine does not begin with serverqalqon-lab. Nothing was done." >&2; exit 1 ;;
 esac
 
 export HOME=/root DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 COMPOSER_ALLOW_SUPERUSER=1 NEXT_TELEMETRY_DISABLED=1
@@ -120,4 +120,4 @@ rm /usr/sbin/policy-rc.d
 sleep 5
 systemctl is-active lab-next lab-laravel lab-django redis-server nginx postgresql docker
 docker ps --format '{{.Names}} {{.Status}}'
-echo "Ready. Now install ServRadar and run: sudo lab/check.py"
+echo "Ready. Now install ServerQalqon and run: sudo lab/check.py"

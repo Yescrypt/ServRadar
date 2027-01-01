@@ -8,12 +8,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/scan"
-	"github.com/Yescrypt/servradar/internal/schedule"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/scan"
+	"github.com/Yescrypt/serverqalqon/internal/schedule"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 // part is a group of checks that run together.
@@ -56,7 +56,7 @@ type plan struct {
 	Quiet                  []time.Time // daily messages without anything urgent
 	Score                  *int        // in the last weekly message
 	ScoreAt                time.Time
-	NewVersion             string    // of ServRadar, "" when this one is the newest
+	NewVersion             string    // of ServerQalqon, "" when this one is the newest
 	OfflineSince           time.Time // Telegram cannot be reached
 	RestartTold            time.Time
 	FloodAt                time.Time // the last message with many urgent findings

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // portsTestTree is a fake /proc with the tables from testdata.

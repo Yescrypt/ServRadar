@@ -5,7 +5,7 @@ set -e
 
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
 	# The socket goes first, so that nothing starts the collector again.
-	for unit in servradar-collector.socket servradar-bot.service servradar-collector.service; do
+	for unit in serverqalqon-collector.socket serverqalqon-bot.service serverqalqon-collector.service; do
 		# A unit that is not loaded is no reason to block the removal.
 		systemctl disable --now "$unit" >/dev/null 2>&1 || true
 	done

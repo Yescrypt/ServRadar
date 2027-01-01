@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Yescrypt/servradar/internal/feeds"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // The rules that decide the severity, then what changes or explains it. The

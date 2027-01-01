@@ -9,7 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/Yescrypt/servradar/locales"
+	"github.com/Yescrypt/serverqalqon/locales"
 )
 
 var placeholder = regexp.MustCompile(`\{[^{}]*\}`)

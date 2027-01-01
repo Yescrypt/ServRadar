@@ -17,15 +17,15 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/checks"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/i18n"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/scan"
-	"github.com/Yescrypt/servradar/internal/setup"
-	"github.com/Yescrypt/servradar/internal/store"
-	"github.com/Yescrypt/servradar/internal/telegram"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/i18n"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/scan"
+	"github.com/Yescrypt/serverqalqon/internal/setup"
+	"github.com/Yescrypt/serverqalqon/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/telegram"
 )
 
 const (

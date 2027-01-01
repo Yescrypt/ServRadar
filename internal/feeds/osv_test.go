@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // fakeOSV answers like OSV and remembers what it was asked.

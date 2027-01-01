@@ -1,14 +1,14 @@
 # Security model
 
-ServRadar is two processes. The part that talks to the internet is not root,
+ServerQalqon is two processes. The part that talks to the internet is not root,
 and the part that is root does not talk to the internet.
 
-| | `servradar-bot` | `servradar-collector` |
+| | `serverqalqon-bot` | `serverqalqon-collector` |
 |---|---|---|
-| User | `servradar`, no login, no groups | root with two capabilities |
+| User | `serverqalqon`, no login, no groups | root with two capabilities |
 | Internet | outgoing HTTPS only | none |
-| Listens on | nothing | `/run/servradar/collector.sock` |
-| Writes to | `/var/lib/servradar` | nothing |
+| Listens on | nothing | `/run/serverqalqon/collector.sock` |
+| Writes to | `/var/lib/serverqalqon` | nothing |
 | `systemd-analyze security` (Ubuntu 24.04, systemd 255) | 1.5 | 2.1 |
 
 ## Why the collector needs root
@@ -23,8 +23,8 @@ It does not get `CAP_DAC_OVERRIDE`, `CAP_SYS_ADMIN`, `CAP_NET_ADMIN` or any othe
 
 ## The socket between them
 
-- The socket is `root:servradar`, mode 0660. The collector also asks the kernel who
-  connected: only the UID of `servradar` and root are served. Another user who was added
+- The socket is `root:serverqalqon`, mode 0660. The collector also asks the kernel who
+  connected: only the UID of `serverqalqon` and root are served. Another user who was added
   to the group is cut off.
 - There are five fixed requests and no parameters. The bot cannot name a path, a process
   or a container. A request with any other field is refused.
@@ -72,7 +72,7 @@ HTTPS, and follows a redirect only on the same host.
 | npm, PyPI, Packagist | name of the package whose new version is recommended, PyPI also gets that version |
 | EPSS | CVE numbers |
 | CISA KEV, endoflife.date | nothing |
-| GitHub (releases of ServRadar, once a day) | nothing; `new_version = false` turns it off |
+| GitHub (releases of ServerQalqon, once a day) | nothing; `new_version = false` turns it off |
 
 Names that match `private_scopes`, and versions that are not plain versions (they can hold a git
 address), are never sent. Such packages are reported as not checked.
@@ -82,10 +82,10 @@ go into an address, texts lose their control characters, and a broken or suddenl
 does not replace the saved one. When OSV suddenly knows no vulnerability of a version that had some,
 the saved list stays for 30 hours, and the report says that not everything could be checked.
 
-## `sudo servradar scan`
+## `sudo serverqalqon scan`
 
 The scan is started by root, but reads answers from the internet. So the root process only
-starts the same program again as the user `servradar` and passes its output on.
+starts the same program again as the user `serverqalqon` and passes its output on.
 
 - The second process has no capabilities, no groups, an environment of its own and no access
   to the terminal, so it cannot type commands into the shell of root.
@@ -130,13 +130,13 @@ the services that need a restart come from the collector.
 - When systemd stops the bot, it says so. After a crash or a power cut it says how long it was away.
   A server that stays off, or an attacker who kills the bot, causes only silence: if the weekly
   message does not come, look at the server.
-- `sudo servradar setup` writes only to `/etc/servradar`, never to the folder of the bot. The
+- `sudo serverqalqon setup` writes only to `/etc/serverqalqon`, never to the folder of the bot. The
   token is typed without echo, belongs to root, and reaches the bot through systemd.
 
 ## The package
 
-- The installation scripts download nothing and start nothing before `servradar setup`.
-- If a user `servradar` exists that is not ours, or a folder of that name belongs to somebody else,
+- The installation scripts download nothing and start nothing before `serverqalqon setup`.
+- If a user `serverqalqon` exists that is not ours, or a folder of that name belongs to somebody else,
   the installation stops before anything is unpacked, and `purge` leaves them alone.
 - `remove` keeps the settings and the database, `purge` deletes them.
 - `install.sh` does nothing if its download was cut. It checks the signature of the list, then the
@@ -145,7 +145,7 @@ the services that need a restart come from the collector.
 - The key that checks the signature is in the same repository as the script. Somebody who takes over
   the repository can change both. Installing by hand has the same limit, unless you have kept the
   key from an earlier time.
-- ServRadar never updates itself. It only tells that there is a new version.
+- ServerQalqon never updates itself. It only tells that there is a new version.
 - A release is built twice, by CI and by the maintainer, and is signed only if both files are the
   same. The key is not in CI. See [RELEASE.md](RELEASE.md).
 
@@ -157,11 +157,11 @@ outgoing internet access.
 With the token they can read what you write to the bot, hide alerts, or send you a fake
 message with a harmful command. **Read a command before you run it as root.**
 
-The attacker **does not get** root through ServRadar, and cannot change your projects,
+The attacker **does not get** root through ServerQalqon, and cannot change your projects,
 packages or services.
 
 What to do: revoke the token with `/revoke` in @BotFather, then run
-`sudo servradar setup --new-token`.
+`sudo serverqalqon setup --new-token`.
 
 ## If the collector is broken into
 
@@ -184,7 +184,7 @@ and starts only one other program: `/usr/sbin/sshd -T`.
 ## What we do not protect against
 
 - Someone who is already root. They can stop the bot or feed it false data.
-- Other members of the `docker` group. They are root already, with or without ServRadar.
+- Other members of the `docker` group. They are root already, with or without ServerQalqon.
 - A program that hides from the kernel's own lists (a rootkit).
 - Telegram itself: bot chats are not end-to-end encrypted.
 

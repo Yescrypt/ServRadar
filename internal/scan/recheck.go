@@ -4,10 +4,10 @@ import (
 	"context"
 	"slices"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/checks"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // Outcome of looking at one finding again.
@@ -77,7 +77,7 @@ func checkOf(kind string) config.Checks {
 		return config.Checks{SSH: true}
 	case checks.KindSecretFile:
 		return config.Checks{SecretFiles: true}
-	case checks.KindServRadar:
+	case checks.KindServerQalqon:
 		return config.Checks{NewVersion: true}
 	}
 	return config.Checks{}

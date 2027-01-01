@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Yescrypt/servradar/internal/feeds"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 func TestNewVersion(t *testing.T) {
@@ -28,13 +28,13 @@ func TestNewVersion(t *testing.T) {
 		if test.finding && (report.Findings[0].Severity != model.Red || report.Findings[0].Target != "0.10.0") {
 			t.Error(report.Findings[0])
 		}
-		if !report.Covers(model.Finding{Kind: KindServRadar}) {
+		if !report.Covers(model.Finding{Kind: KindServerQalqon}) {
 			t.Error("an old finding would stay open after the update")
 		}
 	}
 	newest := ""
 	report, err := Run(t.Context(), []Check{NewVersion("0.1.0", func(context.Context) ([]feeds.OwnRelease, error) { return nil, errors.New("x") }, &newest)})
-	if err != nil || report.Covers(model.Finding{Kind: KindServRadar}) || len(report.Notes) != 1 {
+	if err != nil || report.Covers(model.Finding{Kind: KindServerQalqon}) || len(report.Notes) != 1 {
 		t.Error("a failed check must not solve anything", report, err)
 	}
 }

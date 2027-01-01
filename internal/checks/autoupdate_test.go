@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 func TestAutomaticUpdates(t *testing.T) {

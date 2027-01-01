@@ -10,7 +10,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // Found is what one technology of a project folder uses.

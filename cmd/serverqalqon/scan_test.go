@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/checks"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/feeds"
-	"github.com/Yescrypt/servradar/internal/i18n"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/scan"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
+	"github.com/Yescrypt/serverqalqon/internal/i18n"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/scan"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 // fakeCollector answers every request with the data for its operation.
@@ -106,7 +106,7 @@ func TestScanOnce(t *testing.T) {
 	})
 	temp := t.TempDir()
 	t.Setenv("TMPDIR", temp)
-	database := filepath.Join(t.TempDir(), "servradar.db")
+	database := filepath.Join(t.TempDir(), "serverqalqon.db")
 	ctx := context.Background()
 
 	result, err := scanOnce(ctx, packagesOn, socket, database, openFake)
@@ -308,7 +308,7 @@ func TestServerFindingTexts(t *testing.T) {
 			checks.KindAutoUpdate: {checks.SubjectAutoUpdateOff, checks.SubjectNotRunning},
 			checks.KindReboot:     {checks.SubjectReboot}, checks.KindRestart: {checks.SubjectServices},
 			checks.KindSSH: {checks.SubjectEmptyPasswords, checks.SubjectPasswords},
-			checks.KindEOL: {"php"}, checks.KindPort: {"redis 6379/tcp"}, checks.KindSecretFile: {"example.com/.env"}, checks.KindServRadar: {checks.SubjectServRadar},
+			checks.KindEOL: {"php"}, checks.KindPort: {"redis 6379/tcp"}, checks.KindSecretFile: {"example.com/.env"}, checks.KindServerQalqon: {checks.SubjectServerQalqon},
 		} {
 			for _, subject := range subjects {
 				var out strings.Builder

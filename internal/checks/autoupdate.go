@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // Subjects and reason codes of these findings.

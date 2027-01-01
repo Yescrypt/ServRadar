@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/config"
 )
 
 const (
@@ -109,7 +109,7 @@ func (f *fake) run(input string, o Options) error {
 }
 
 func (f *fake) path(name string) string {
-	return filepath.Join(f.sys.Root, "etc/servradar", name)
+	return filepath.Join(f.sys.Root, "etc/serverqalqon", name)
 }
 
 func (f *fake) read(t *testing.T, name string) string {
@@ -561,7 +561,7 @@ func snapshot(t *testing.T, dir string) string {
 
 func TestBotFolderUntouched(t *testing.T) {
 	f := newFake(t)
-	lib := filepath.Join(f.sys.Root, "var/lib/servradar")
+	lib := filepath.Join(f.sys.Root, "var/lib/serverqalqon")
 	put(t, filepath.Join(lib, "victim"), "server_name = \"x\"\n")
 	for _, name := range []string{"token", "claim", "config.toml"} {
 		os.MkdirAll(f.path(""), 0o755)

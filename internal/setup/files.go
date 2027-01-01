@@ -18,7 +18,7 @@ var (
 const tempPattern = ".setup-*"
 
 func (r *runner) dir() string {
-	return filepath.Join(r.Root, "etc/servradar")
+	return filepath.Join(r.Root, "etc/serverqalqon")
 }
 
 func (r *runner) path(name string) string {

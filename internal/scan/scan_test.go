@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 const failed = `{"v":1,"ok":false,"error":"failed"}`

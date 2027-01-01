@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/collector"
+	"github.com/Yescrypt/serverqalqon/internal/collector"
 )
 
 // The client against the real server is tested in internal/collector, which

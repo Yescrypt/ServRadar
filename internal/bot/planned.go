@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/checks"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/scan"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/scan"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 // summary joins what the parts of the last checks say beside the findings.

@@ -3,7 +3,7 @@
 
 For CI and throw-away VMs only: it installs and purges the package, creates a
 user with sudo, changes /etc/hosts and trusts a certificate of its own.
-Usage: test-install.py servradar_VERSION_ARCH.deb
+Usage: test-install.py serverqalqon_VERSION_ARCH.deb
 """
 import glob, hashlib, json, os, pty, re, select, shutil, signal, ssl, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,8 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 USER = "installtester"
 TOKEN = "123456789:" + "Zq" * 18
 HERE = os.path.dirname(os.path.abspath(__file__))
-CA = "/usr/local/share/ca-certificates/servradar-test.crt"
-LEFT = ["/usr/bin/servradar", "/etc/servradar", "/var/lib/servradar", "/usr/lib/systemd/system/servradar-bot.service"]
+CA = "/usr/local/share/ca-certificates/serverqalqon-test.crt"
+LEFT = ["/usr/bin/serverqalqon", "/etc/serverqalqon", "/var/lib/serverqalqon", "/usr/lib/systemd/system/serverqalqon-bot.service"]
 
 
 def run(*args, ok=True, **kw):
@@ -47,7 +47,7 @@ class Web(BaseHTTPRequestHandler):
 
     def do_GET(self):
         folder, _, name = self.path.rpartition("/")
-        known = folder == f"/Yescrypt/ServRadar/releases/download/v{VERSION}" and name in FILES
+        known = folder == f"/Yescrypt/ServerQalqon/releases/download/v{VERSION}" and name in FILES
         self.answer(200, FILES[name]) if known else self.answer(404, b"")
 
     def do_POST(self):
@@ -66,7 +66,7 @@ class Web(BaseHTTPRequestHandler):
 
 def start_web():
     run("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2",
-        "-subj", "/CN=servradar test", "-keyout", "ca.key", "-out", "ca.pem",
+        "-subj", "/CN=serverqalqon test", "-keyout", "ca.key", "-out", "ca.pem",
         "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign")
     run("openssl", "req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
         "-subj", "/CN=github.com", "-keyout", "web.key", "-out", "web.csr")
@@ -77,7 +77,7 @@ def start_web():
     shutil.copy("ca.pem", CA)
     run("update-ca-certificates")
     with open("/etc/hosts", "a") as f:
-        f.write("127.0.0.1 github.com api.telegram.org # servradar-test\n")
+        f.write("127.0.0.1 github.com api.telegram.org # serverqalqon-test\n")
     web = ThreadingHTTPServer(("127.0.0.1", 443), Web)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain("web.pem", "web.key")
@@ -134,8 +134,8 @@ def install(answers=(), user=USER, before="true"):
 
 
 def nothing_left():
-    user = run("getent", "passwd", "servradar", ok=False).returncode == 0
-    return not user and not any(os.path.exists(p) for p in LEFT) and not glob.glob("/tmp/servradar-*")
+    user = run("getent", "passwd", "serverqalqon", ok=False).returncode == 0
+    return not user and not any(os.path.exists(p) for p in LEFT) and not glob.glob("/tmp/serverqalqon-*")
 
 
 def refused(what, text, answers=(), **kw):
@@ -188,13 +188,13 @@ def test_refusals():
     refused("a changed SHA256SUMS", "signature of SHA256SUMS is wrong", YES)
     sign(f"{'0' * 64}  {NAME}\n", key="other.key")
     refused("a signature of somebody else", "signature of SHA256SUMS is wrong", YES)
-    sign(f"{'0' * 64}  servradar_0.0.0~old_{ARCH}.deb\n")
+    sign(f"{'0' * 64}  serverqalqon_0.0.0~old_{ARCH}.deb\n")
     refused("an old release with a correct signature", "the signed list does not have", YES)
     good_release()
 
     # The package is swapped at the last moment: when sudo is called.
     def at_sudo(what, command):
-        fake = f"#!/bin/sh\\ncd /tmp/servradar-install.*\\n{command}\\ncd /\\nexec {WORK}/sudo \"$@\"\\n"
+        fake = f"#!/bin/sh\\ncd /tmp/serverqalqon-install.*\\n{command}\\ncd /\\nexec {WORK}/sudo \"$@\"\\n"
         refused(what, "changed after the check", YES,
                 before=f"touch {WORK}/sudo && mount --bind /usr/bin/sudo {WORK}/sudo && " + instead("/usr/bin/sudo", fake))
 
@@ -236,43 +236,43 @@ def test_install(user):
     time.sleep(3)
     stop.set()
     watcher.join()
-    check(f"installed by {user} in {took:.0f} s", status == 0 and "ServRadar is ready" in shown, f"status {status}:\n{shown}")
+    check(f"installed by {user} in {took:.0f} s", status == 0 and "ServerQalqon is ready" in shown, f"status {status}:\n{shown}")
     check("the token is not on the screen", TOKEN not in shown)
     check("the token is in no argument or environment", not found, str(found))
     check("the token is not in the journal", TOKEN not in run("journalctl", "-b", "--no-pager").stdout)
-    check("the bot runs", run("systemctl", "is-active", "servradar-bot", ok=False).stdout.strip() == "active")
+    check("the bot runs", run("systemctl", "is-active", "serverqalqon-bot", ok=False).stdout.strip() == "active")
     check("apt reads the package as _apt", "unsandboxed" not in shown, shown)
-    check("no temporary files", not glob.glob("/tmp/servradar-*"))
+    check("no temporary files", not glob.glob("/tmp/serverqalqon-*"))
 
-    kept = ["/etc/servradar/config.toml", "/etc/servradar/token", "/etc/servradar/claim"]
-    old, database = [read(p) for p in kept], os.stat("/var/lib/servradar/servradar.db").st_ino
+    kept = ["/etc/serverqalqon/config.toml", "/etc/serverqalqon/token", "/etc/serverqalqon/claim"]
+    old, database = [read(p) for p in kept], os.stat("/var/lib/serverqalqon/serverqalqon.db").st_ino
     status, shown = install(YES, user=user, before=before)
     check("the second run asks nothing about the setup", status == 0 and "settings were kept" in shown, shown)
     check("settings, token and database are kept",
-          old == [read(p) for p in kept] and database == os.stat("/var/lib/servradar/servradar.db").st_ino)
-    check("the bot runs again", run("systemctl", "is-active", "servradar-bot", ok=False).stdout.strip() == "active")
+          old == [read(p) for p in kept] and database == os.stat("/var/lib/serverqalqon/serverqalqon.db").st_ino)
+    check("the bot runs again", run("systemctl", "is-active", "serverqalqon-bot", ok=False).stdout.strip() == "active")
 
-    run("systemctl", "stop", "servradar-bot")
+    run("systemctl", "stop", "serverqalqon-bot")
     status, shown = install(YES, user=user, before=before)
     check("a bot that does not run is not called ready", status == 1 and "does not run" in shown and "is ready" not in shown, shown)
 
-    run("apt-get", "purge", "-y", "servradar", stdin=subprocess.DEVNULL)
+    run("apt-get", "purge", "-y", "serverqalqon", stdin=subprocess.DEVNULL)
     check("purge leaves nothing", nothing_left())
 
 
 def test_broken_setup():
     status, shown = install(YES + [("token", "\x03")])
-    check("a stopped setup says how to go on", status != 0 and "sudo servradar setup" in shown, f"status {status}:\n{shown}")
+    check("a stopped setup says how to go on", status != 0 and "sudo serverqalqon setup" in shown, f"status {status}:\n{shown}")
     status, shown = install(YES + SETUP)
-    check("the next run goes on with the setup", status == 0 and "ServRadar is ready" in shown, f"status {status}:\n{shown}")
-    run("apt-get", "purge", "-y", "servradar", stdin=subprocess.DEVNULL)
+    check("the next run goes on with the setup", status == 0 and "ServerQalqon is ready" in shown, f"status {status}:\n{shown}")
+    run("apt-get", "purge", "-y", "serverqalqon", stdin=subprocess.DEVNULL)
 
 
 def clean_up():
-    run("apt-get", "purge", "-y", "servradar", ok=False, stdin=subprocess.DEVNULL)
+    run("apt-get", "purge", "-y", "serverqalqon", ok=False, stdin=subprocess.DEVNULL)
     hosts = open("/etc/hosts").read().splitlines(keepends=True)
     with open("/etc/hosts", "w") as f:
-        f.writelines(line for line in hosts if "# servradar-test" not in line)
+        f.writelines(line for line in hosts if "# serverqalqon-test" not in line)
     for path in (CA, f"/etc/sudoers.d/{USER}"):
         if os.path.exists(path):
             os.remove(path)
@@ -286,7 +286,7 @@ if len(sys.argv) != 2 or os.getuid() != 0:
 if os.environ.get("CI") != "true" and os.environ.get("I_KNOW_THIS_CHANGES_THE_SYSTEM") != "1":
     sys.exit("this changes the system; set I_KNOW_THIS_CHANGES_THE_SYSTEM=1 in a throw-away VM")
 if not nothing_left():
-    sys.exit("ServRadar is or was here, use a clean machine")
+    sys.exit("ServerQalqon is or was here, use a clean machine")
 
 DEB = os.path.abspath(sys.argv[1])
 NAME = os.path.basename(DEB)

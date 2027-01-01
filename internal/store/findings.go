@@ -15,7 +15,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // The values of the status column.

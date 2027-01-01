@@ -31,12 +31,12 @@ func TestOwnReleasesParse(t *testing.T) {
 }
 
 func TestOwnReleases(t *testing.T) {
-	body := string(testSample(t, "github-releases-servradar.json"))
+	body := string(testSample(t, "github-releases-serverqalqon.json"))
 	asked := 0
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		asked++
-		if r.Host != "api.github.com" || r.URL.Path != "/repos/Yescrypt/ServRadar/releases" ||
-			r.UserAgent() != "ServRadar/test" || r.Header.Get("Authorization") != "" {
+		if r.Host != "api.github.com" || r.URL.Path != "/repos/Yescrypt/ServerQalqon/releases" ||
+			r.UserAgent() != "ServerQalqon/test" || r.Header.Get("Authorization") != "" {
 			t.Error("request:", r.Host, r.URL.Path, r.UserAgent())
 		}
 		_, _ = io.WriteString(w, body)

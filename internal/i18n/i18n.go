@@ -12,7 +12,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/Yescrypt/servradar/locales"
+	"github.com/Yescrypt/serverqalqon/locales"
 )
 
 // English is used when the chosen language has no text.

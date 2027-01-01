@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 // testFeeds returns Feeds with an empty database. Every connection, to any
@@ -233,7 +233,7 @@ func TestClientBadContent(t *testing.T) {
 
 func TestClientETag(t *testing.T) {
 	f := testFeeds(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("User-Agent") != "ServRadar/test" {
+		if r.Header.Get("User-Agent") != "ServerQalqon/test" {
 			t.Errorf("agent %q", r.Header.Get("User-Agent"))
 		}
 		w.Header().Set("ETag", `"one"`)

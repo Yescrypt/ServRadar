@@ -11,20 +11,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/checks"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/i18n"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/scan"
-	"github.com/Yescrypt/servradar/internal/store"
-	"github.com/Yescrypt/servradar/internal/telegram"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/i18n"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/scan"
+	"github.com/Yescrypt/serverqalqon/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/telegram"
 )
 
 const (
-	// DefaultClaim is the file with the code that "servradar setup" shows.
-	DefaultClaim = "/etc/servradar/claim"
+	// DefaultClaim is the file with the code that "serverqalqon setup" shows.
+	DefaultClaim = "/etc/serverqalqon/claim"
 	// DefaultOwner lies beside the database.
-	DefaultOwner = "/var/lib/servradar/owner.json"
+	DefaultOwner = "/var/lib/serverqalqon/owner.json"
 
 	retryPause    = 10 * time.Second // doubled after every failure
 	longestPause  = 5 * time.Minute
@@ -176,8 +176,8 @@ func (b *Bot) survive(ctx context.Context, err error) bool {
 		return false
 	case errors.Is(err, telegram.ErrToken):
 		// Ending would make systemd start us again and again. The checks go on, and
-		// "servradar setup --new-token" restarts the bot.
-		slog.Error("Telegram does not accept the token any more, run: sudo servradar setup --new-token")
+		// "serverqalqon setup --new-token" restarts the bot.
+		slog.Error("Telegram does not accept the token any more, run: sudo serverqalqon setup --new-token")
 		return b.Wait(ctx, tokenPause) == nil
 	case errors.Is(err, telegram.ErrConflict):
 		slog.Error("another program uses the token of this bot, it was installed twice or the token was stolen")

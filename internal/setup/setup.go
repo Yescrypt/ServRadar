@@ -1,5 +1,5 @@
-// Package setup is the logic of "sudo servradar setup": it asks for the bot
-// token and the server alias, writes them to /etc/servradar, starts the
+// Package setup is the logic of "sudo serverqalqon setup": it asks for the bot
+// token and the server alias, writes them to /etc/serverqalqon, starts the
 // services and shows the one-time code that links the owner. Root runs it.
 package setup
 
@@ -17,7 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Yescrypt/servradar/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/config"
 )
 
 const (
@@ -25,8 +25,8 @@ const (
 	maxAliasLen  = 40
 	getMeTimeout = 30 * time.Second
 
-	socketUnit = "servradar-collector.socket"
-	botUnit    = "servradar-bot.service"
+	socketUnit = "serverqalqon-collector.socket"
+	botUnit    = "serverqalqon-bot.service"
 )
 
 var tokenForm = regexp.MustCompile(`^[0-9]{5,}:[A-Za-z0-9_-]{30,}$`)
@@ -52,7 +52,7 @@ type System struct {
 	ErrToken   error // GetMe returns it for a token that Telegram does not know
 	Systemctl  func(ctx context.Context, args ...string) error
 	Now        func() time.Time
-	GroupID    int // group servradar
+	GroupID    int // group serverqalqon
 }
 
 type runner struct {

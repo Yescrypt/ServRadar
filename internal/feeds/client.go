@@ -79,7 +79,7 @@ type client struct {
 
 func newClient(version string) *client {
 	return &client{
-		agent: "ServRadar/" + version,
+		agent: "ServerQalqon/" + version,
 		now:   time.Now,
 		wait:  sleep,
 		http: &http.Client{

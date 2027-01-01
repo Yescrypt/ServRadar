@@ -9,22 +9,22 @@ set -e
 delete_user() {
 	user_is_ours || return 0
 	if command -v userdel >/dev/null; then
-		userdel servradar || echo "servradar: could not delete the user 'servradar'." >&2
+		userdel serverqalqon || echo "serverqalqon: could not delete the user 'serverqalqon'." >&2
 	else
-		echo "servradar: userdel is missing, the user 'servradar' was kept." >&2
+		echo "serverqalqon: userdel is missing, the user 'serverqalqon' was kept." >&2
 		return 0
 	fi
 	# userdel usually takes the group with it.
-	if ! getent passwd servradar >/dev/null && getent group servradar >/dev/null; then
-		groupdel servradar || echo "servradar: could not delete the group 'servradar'." >&2
+	if ! getent passwd serverqalqon >/dev/null && getent group serverqalqon >/dev/null; then
+		groupdel serverqalqon || echo "serverqalqon: could not delete the group 'serverqalqon'." >&2
 	fi
 }
 
 if [ "$1" = purge ]; then
-	rm -rf /etc/servradar /var/lib/servradar
+	rm -rf /etc/serverqalqon /var/lib/serverqalqon
 	# Links left by "systemctl enable" when systemd was not running at removal.
-	rm -f /etc/systemd/system/multi-user.target.wants/servradar-bot.service \
-		/etc/systemd/system/sockets.target.wants/servradar-collector.socket
+	rm -f /etc/systemd/system/multi-user.target.wants/serverqalqon-bot.service \
+		/etc/systemd/system/sockets.target.wants/serverqalqon-collector.socket
 	delete_user
 fi
 

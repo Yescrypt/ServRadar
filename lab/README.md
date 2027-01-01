@@ -1,18 +1,18 @@
 # The lab
 
-A server that is wrong on purpose, to see what ServRadar finds and what it does
+A server that is wrong on purpose, to see what ServerQalqon finds and what it does
 not. Used for [the pentest of v0.1](../docs/PENTEST-v0.1.md).
 
 **Never run this on a real server.** It installs programs with known holes, opens
 them and allows SSH passwords. The scripts stop if the name of the machine does
-not begin with `servradar-lab`.
+not begin with `serverqalqon-lab`.
 
 1. Make a virtual machine with Ubuntu 24.04 or Debian 13, 3 GB RAM and 12 GB disk.
    Nobody may reach it from the internet: use NAT, without a public address. It
-   needs outgoing HTTPS. Give it a name: `sudo hostnamectl set-hostname servradar-lab-1`
+   needs outgoing HTTPS. Give it a name: `sudo hostnamectl set-hostname serverqalqon-lab-1`
 2. Copy this repository into it and run `sudo lab/setup.sh`. It takes 5 to 15 minutes.
-3. Install ServRadar (see the main README) and run `sudo servradar setup`. If you install the
-   package by hand, use `sudo NEEDRESTART_SUSPEND=1 apt-get install ./servradar_*.deb`: otherwise
+3. Install ServerQalqon (see the main README) and run `sudo serverqalqon setup`. If you install the
+   package by hand, use `sudo NEEDRESTART_SUSPEND=1 apt-get install ./serverqalqon_*.deb`: otherwise
    Ubuntu itself restarts nginx and row 10 is gone.
 4. Run `sudo lab/check.py`. It compares a scan with what must be found and what
    must stay silent, and prints every row.

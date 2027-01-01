@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // Not one of these may give a command, neither as a name nor as a version nor

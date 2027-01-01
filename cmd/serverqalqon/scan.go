@@ -23,18 +23,18 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Yescrypt/servradar/internal/checks"
-	"github.com/Yescrypt/servradar/internal/collectclient"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/feeds"
-	"github.com/Yescrypt/servradar/internal/logging"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/scan"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
+	"github.com/Yescrypt/serverqalqon/internal/collectclient"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
+	"github.com/Yescrypt/serverqalqon/internal/logging"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/scan"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 // serviceUser is the user of the bot. It may talk to the collector.
-const serviceUser = "servradar"
+const serviceUser = "serverqalqon"
 
 // How many are shown for one finding. All of them are in the JSON.
 const (
@@ -206,7 +206,7 @@ func newFeeds(saved *store.Store, cfg config.Config) scan.Databases {
 // make it fast, and the owner's choices ("ignore") are known.
 func scanOnce(ctx context.Context, cfg config.Config, socket, database string,
 	open func(*store.Store, config.Config) scan.Databases) (*scan.Result, error) {
-	dir, err := os.MkdirTemp("", "servradar-scan-")
+	dir, err := os.MkdirTemp("", "serverqalqon-scan-")
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func (t terminal) findingText(out io.Writer, f model.Finding) {
 // titleKey: some kinds have a code as the subject, others a name.
 func titleKey(f model.Finding) string {
 	switch f.Kind {
-	case checks.KindOS, checks.KindAutoUpdate, checks.KindReboot, checks.KindRestart, checks.KindSSH, checks.KindServRadar:
+	case checks.KindOS, checks.KindAutoUpdate, checks.KindReboot, checks.KindRestart, checks.KindSSH, checks.KindServerQalqon:
 		return "scan.title_" + f.Kind + "_" + f.Subject
 	}
 	return "scan.title_" + f.Kind

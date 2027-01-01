@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 // These tests ask the real sources: go test -tags live -run Live ./internal/feeds

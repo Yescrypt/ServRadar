@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 const (
-	ownAddress = "https://api.github.com/repos/Yescrypt/ServRadar/releases?per_page=30"
+	ownAddress = "https://api.github.com/repos/Yescrypt/ServerQalqon/releases?per_page=30"
 	ownPeriod  = 23 * time.Hour // less than a day, see kevPeriod
 	ownKey     = "own-releases"
 )
@@ -50,7 +50,7 @@ func (f *Feeds) OwnReleases(ctx context.Context) ([]OwnRelease, error) {
 			return nil, err
 		}
 		if len(read) == 0 && len(list) > 0 {
-			return nil, errContent // else an urgent update of ServRadar would be "solved"
+			return nil, errContent // else an urgent update of ServerQalqon would be "solved"
 		}
 		return json.Marshal(read)
 	})

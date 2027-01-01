@@ -13,7 +13,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // Enough for comm and cgroup: a cgroup path is at most 4 KB per line.

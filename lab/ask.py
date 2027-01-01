@@ -7,7 +7,7 @@ import random
 import socket
 import sys
 
-PATH = "/run/servradar/collector.sock"
+PATH = "/run/serverqalqon/collector.sock"
 
 
 def ask(data, finish=True):

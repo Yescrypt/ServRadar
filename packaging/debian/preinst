@@ -1,5 +1,5 @@
 #!/bin/sh
-# Refuses a foreign "servradar" account or folder before anything is unpacked.
+# Refuses a foreign "serverqalqon" account or folder before anything is unpacked.
 # Later it would be too late: a purge of the half installed package deletes them.
 set -e
 

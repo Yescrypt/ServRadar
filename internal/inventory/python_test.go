@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 const site = "lib/python3.12/site-packages/"

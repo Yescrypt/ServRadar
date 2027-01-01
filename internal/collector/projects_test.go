@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 	"golang.org/x/sys/unix"
 )
 

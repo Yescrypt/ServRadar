@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/collectclient"
-	"github.com/Yescrypt/servradar/internal/collector"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/collectclient"
+	"github.com/Yescrypt/serverqalqon/internal/collector"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 func TestParseRequest(t *testing.T) {

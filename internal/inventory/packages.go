@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // The names that OSV uses.

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Yescrypt/servradar/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/config"
 )
 
 func main() {

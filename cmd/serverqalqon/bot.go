@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/bot"
-	"github.com/Yescrypt/servradar/internal/collectclient"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/setup"
-	"github.com/Yescrypt/servradar/internal/store"
-	"github.com/Yescrypt/servradar/internal/telegram"
+	"github.com/Yescrypt/serverqalqon/internal/bot"
+	"github.com/Yescrypt/serverqalqon/internal/collectclient"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/setup"
+	"github.com/Yescrypt/serverqalqon/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/telegram"
 )
 
 // bot serves the owner until systemd asks it to stop.

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 func noNewPorts(context.Context, []store.KnownPort) ([]store.KnownPort, error) { return nil, nil }

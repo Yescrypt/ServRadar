@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/checks"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/scan"
-	"github.com/Yescrypt/servradar/internal/telegram"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/scan"
+	"github.com/Yescrypt/serverqalqon/internal/telegram"
 )
 
 // pass lets the time go by, as the loop of Run does it.
@@ -215,7 +215,7 @@ func TestWeeklyIsHonest(t *testing.T) {
 		t.Error(text)
 	}
 	w.plan.NewVersion = "0.2.0"
-	write("ServRadar 0.2.0")
+	write("ServerQalqon 0.2.0")
 }
 
 func TestWeeklyAndMonthlyTexts(t *testing.T) {
@@ -228,7 +228,7 @@ func TestWeeklyAndMonthlyTexts(t *testing.T) {
 		f.VulnIDs = []string{"a", "b", "c", "d"}
 		soon := model.Finding{Fingerprint: "eol", Kind: checks.KindEOL, Severity: model.Yellow, Subject: "Node.js", Current: "22",
 			Reasons: []string{checks.ReasonEOLSoon}, EndsAt: w.now.AddDate(0, 0, 90)}
-		own := model.Finding{Fingerprint: "own", Kind: checks.KindServRadar, Severity: model.Red, Subject: checks.SubjectServRadar,
+		own := model.Finding{Fingerprint: "own", Kind: checks.KindServerQalqon, Severity: model.Red, Subject: checks.SubjectServerQalqon,
 			Current: "0.1.0", Target: "0.2.0", Reasons: []string{checks.ReasonSecurityRelease}}
 		w.server.findings = []model.Finding{f, soon, own, pack("qs", model.Yellow, "high"), pack("ms", model.Grey, "minor"), pack("hide", model.Yellow, "high")}
 		if _, err := w.server.Scan(t.Context(), config.Checks{}, false); err != nil {

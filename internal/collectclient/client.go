@@ -11,15 +11,15 @@ import (
 	"io"
 	"net"
 
-	"github.com/Yescrypt/servradar/internal/collector"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/collector"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // A variable so that a test can make it small.
 var maxAnswerSize int64 = collector.MaxAnswerSize
 
 // DefaultSocket is where systemd opens the collector's socket.
-const DefaultSocket = "/run/servradar/collector.sock"
+const DefaultSocket = "/run/serverqalqon/collector.sock"
 
 var (
 	// ErrBusy means that the collector has enough requests waiting: try later.

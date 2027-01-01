@@ -77,7 +77,7 @@ func TestListenOnWrongDescriptor(t *testing.T) {
 // TestListenAsSystemdDoes starts this test program again with a socket as
 // descriptor 3, and the child runs the real code.
 func TestListenAsSystemdDoes(t *testing.T) {
-	if os.Getenv("SERVRADAR_LISTEN_CHILD") == "1" {
+	if os.Getenv("SERVERQALQON_LISTEN_CHILD") == "1" {
 		listenChild(t)
 		return
 	}
@@ -98,7 +98,7 @@ func TestListenAsSystemdDoes(t *testing.T) {
 	// Only the child knows its PID; exec keeps the one of the shell.
 	child := exec.CommandContext(ctx, "/bin/sh", "-c",
 		`LISTEN_PID=$$ exec "$0" -test.run='^TestListenAsSystemdDoes$' -test.v`, os.Args[0])
-	child.Env = append(os.Environ(), "SERVRADAR_LISTEN_CHILD=1", "LISTEN_FDS=1")
+	child.Env = append(os.Environ(), "SERVERQALQON_LISTEN_CHILD=1", "LISTEN_FDS=1")
 	child.ExtraFiles = []*os.File{file}
 	output, err := child.CombinedOutput()
 	if err != nil || !strings.Contains(string(output), "child served") {

@@ -1,0 +1,12 @@
+[Unit]
+Description=ServerQalqon collector socket
+Documentation=https://github.com/Yescrypt/serverqalqon
+
+[Socket]
+ListenStream=/run/serverqalqon/collector.sock
+SocketUser=root
+SocketGroup=serverqalqon
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

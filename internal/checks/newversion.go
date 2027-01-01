@@ -5,19 +5,19 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Yescrypt/servradar/internal/feeds"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 const (
-	SubjectServRadar      = "servradar"
+	SubjectServerQalqon   = "serverqalqon"
 	ReasonSecurityRelease = "security_release"
 )
 
-// NewVersion looks for a newer ServRadar and writes it into newest. A release
+// NewVersion looks for a newer ServerQalqon and writes it into newest. A release
 // that closes a hole is a finding. This program never updates itself.
 func NewVersion(current string, ask func(context.Context) ([]feeds.OwnRelease, error), newest *string) Check {
-	return Check{Name: "new_version", Kinds: []string{KindServRadar}, Run: func(ctx context.Context) (Result, error) {
+	return Check{Name: "new_version", Kinds: []string{KindServerQalqon}, Run: func(ctx context.Context) (Result, error) {
 		if _, ok := versionNumbers(current); !ok {
 			return Result{}, nil // built by hand, it has no place in the list
 		}
@@ -41,7 +41,7 @@ func NewVersion(current string, ask func(context.Context) ([]feeds.OwnRelease, e
 		if !security {
 			return Result{}, nil
 		}
-		f := finding(KindServRadar, model.Red, SubjectServRadar, ReasonSecurityRelease)
+		f := finding(KindServerQalqon, model.Red, SubjectServerQalqon, ReasonSecurityRelease)
 		f.Current, f.Target = current, latest
 		return Result{Findings: []model.Finding{f}}, nil
 	}}

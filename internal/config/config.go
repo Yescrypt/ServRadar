@@ -1,4 +1,4 @@
-// Package config reads /etc/servradar/config.toml and checks it.
+// Package config reads /etc/serverqalqon/config.toml and checks it.
 // Problems are returned as translation keys with parameters, so that
 // the text shown to the user stays in locales/.
 package config
@@ -18,7 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-const DefaultPath = "/etc/servradar/config.toml"
+const DefaultPath = "/etc/serverqalqon/config.toml"
 
 type Config struct {
 	ServerName string    `toml:"server_name"`
@@ -44,10 +44,10 @@ type Checks struct {
 	Ports       bool `toml:"ports"`
 	SSH         bool `toml:"ssh"`
 	SecretFiles bool `toml:"secret_files"`
-	NewVersion  bool `toml:"new_version"` // of ServRadar itself
+	NewVersion  bool `toml:"new_version"` // of ServerQalqon itself
 }
 
-// NothingOn: a look for a new ServRadar says nothing about the server.
+// NothingOn: a look for a new ServerQalqon says nothing about the server.
 func (c Checks) NothingOn() bool {
 	c.NewVersion = false
 	return c == Checks{}

@@ -88,9 +88,9 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: |
           mkdir -p dist
-          go build -trimpath -o dist/servradar-${{ matrix.goarch }} ./cmd/servradar
+          go build -trimpath -o dist/serverqalqon-${{ matrix.goarch }} ./cmd/serverqalqon
       - name: check static binary
-        run: file dist/servradar-${{ matrix.goarch }} | grep -q 'statically linked'
+        run: file dist/serverqalqon-${{ matrix.goarch }} | grep -q 'statically linked'
 
   package:
     runs-on: ubuntu-24.04
@@ -135,7 +135,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
-      DEB: ${{ github.workspace }}/dist/servradar_0.0.0_${{ matrix.arch }}.deb
+      DEB: ${{ github.workspace }}/dist/serverqalqon_0.0.0_${{ matrix.arch }}.deb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

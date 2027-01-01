@@ -1,8 +1,8 @@
-# ServRadar
+# ServerQalqon
 
 [English](README.md)
 
-ServRadar Linux serveringizdagi eskirgan va ochiq qolgan narsalarni topib, Telegram orqali oddiy tilda (o'zbekcha yoki inglizcha) tushuntiradi. Siz tuzatasiz, "Qildim" tugmasini bosasiz, ServRadar qayta tekshiradi.
+ServerQalqon Linux serveringizdagi eskirgan va ochiq qolgan narsalarni topib, Telegram orqali oddiy tilda (o'zbekcha yoki inglizcha) tushuntiradi. Siz tuzatasiz, "Qildim" tugmasini bosasiz, ServerQalqon qayta tekshiradi.
 
 Xabar shunday ko'rinadi:
 
@@ -35,7 +35,7 @@ Xabar shunday ko'rinadi:
 - Root olgan hujumchi botni o'chirishi yoki aldashi mumkin.
 - Telegram'dagi bot chatlari end-to-end shifrlanmagan.
 - Tekshirilmaydi: Go, Ruby va Java loyihalari, to'xtatilgan konteynerlar, Podman, Apache va Caddy saytlaridagi maxfiy fayllar. To'liq ro'yxat: [xavfsizlik modeli](docs/SECURITY-MODEL.md#what-the-collector-may-miss) (inglizcha).
-- ServRadar sertifikatlanmagan. O'zbekistonda davlat organlari va muhim axborot infratuzilmasi uchun himoya vositalari majburiy sertifikatlanadi (O'RQ-764, 19-modda), shuning uchun u ular uchun mo'ljallanmagan.
+- ServerQalqon sertifikatlanmagan. O'zbekistonda davlat organlari va muhim axborot infratuzilmasi uchun himoya vositalari majburiy sertifikatlanadi (O'RQ-764, 19-modda), shuning uchun u ular uchun mo'ljallanmagan.
 
 ## Serverdan nima chiqadi
 
@@ -67,7 +67,7 @@ Ikki jarayon bor. Internetga chiqadigani root emas. Root bo'lib ishlaydigani int
 2. Serverda skriptni yuklab oling va o'qib chiqing:
 
    ```sh
-   curl -fsSLO https://raw.githubusercontent.com/Yescrypt/ServRadar/main/install.sh
+   curl -fsSLO https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh
    less install.sh
    ```
 
@@ -77,7 +77,7 @@ Ikki jarayon bor. Internetga chiqadigani root emas. Root bo'lib ishlaydigani int
 Ishonchingiz komil bo'lsa, 2 va 3-qadam bitta qatorda:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServRadar/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh | sh
 ```
 
 Skript paketning imzosi va hash'ini tekshiradi. Ochiq kalit skriptning o'zida turadi: imzo reliz faylini almashtirishdan himoya qiladi, lekin repozitoriyning o'zi egallansa, yordam bermaydi. Qo'lda o'rnatish va manba koddan yig'ish [inglizcha README](README.md#by-hand) da.
@@ -87,8 +87,8 @@ Skript paketning imzosi va hash'ini tekshiradi. Ochiq kalit skriptning o'zida tu
 Yangilash: o'rnatish buyrug'ini qayta ishga tushiring. Sozlama, token va baza saqlanadi.
 
 ```sh
-sudo apt remove servradar   # servislar to'xtaydi, sozlama va baza qoladi
-sudo apt purge servradar    # sozlama, token, baza va user o'chadi
+sudo apt remove serverqalqon   # servislar to'xtaydi, sozlama va baza qoladi
+sudo apt purge serverqalqon    # sozlama, token, baza va user o'chadi
 ```
 
 O'chirilgandan keyin ham token Telegram'da ishlayveradi: @BotFather'da `/revoke` qiling.

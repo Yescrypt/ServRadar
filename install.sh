@@ -1,10 +1,10 @@
 #!/bin/sh
-# ServRadar: https://github.com/Yescrypt/ServRadar
+# ServerQalqon: https://github.com/Yescrypt/ServerQalqon
 # Copyright (c) 2026/2027 Omadbek Xusanboyev. Apache License 2.0.
 #
 # One-line installer for Ubuntu 22.04+ and Debian 12+:
 #
-#   curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServRadar/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Yescrypt/ServerQalqon/main/install.sh | sh
 #
 # It downloads one fixed release, checks the signature of SHA256SUMS and then the
 # hash of the package, and gives the package to apt. It has no options, and no
@@ -39,7 +39,7 @@ step() { printf '\n%s[%s/3]%s %s\n' "$CYAN" "$1" "$RESET" "$(t "$2" "$3")"; }
 ok() { printf '      %s✓%s %s\n' "$GREEN" "$RESET" "$(t "$1" "$2")"; }
 
 die() {
-	printf '\n%s%s%s %s\n\n' "$RED" "$(t "ServRadar o'rnatilmadi:" 'ServRadar was NOT installed:')" "$RESET" "$(t "$1" "$2")" >&2
+	printf '\n%s%s%s %s\n\n' "$RED" "$(t "ServerQalqon o'rnatilmadi:" 'ServerQalqon was NOT installed:')" "$RESET" "$(t "$1" "$2")" >&2
 	exit 1
 }
 
@@ -101,14 +101,14 @@ check_system() {
 	case $os in
 	ubuntu) oldest=22 ;;
 	debian) oldest=12 ;;
-	*) die "ServRadar faqat Ubuntu va Debian'da ishlaydi, bu yerda: $os." "ServRadar works only on Ubuntu and Debian, this is: $os." ;;
+	*) die "ServerQalqon faqat Ubuntu va Debian'da ishlaydi, bu yerda: $os." "ServerQalqon works only on Ubuntu and Debian, this is: $os." ;;
 	esac
 	case $major in
 	'') ;; # Debian testing has no number and is newer than what we need
 	*[!0-9]*) die "tizim versiyasi tushunarsiz: $major." "cannot read the version of the system: $major." ;;
 	*) [ "$major" -ge "$oldest" ] || die "tizim juda eski. Ubuntu 22.04 yoki Debian 12 dan yangisi kerak." 'the system is too old. Ubuntu 22.04 or Debian 12 or newer is needed.' ;;
 	esac
-	[ -d /run/systemd/system ] || die "systemd topilmadi, ServRadar unsiz ishlamaydi." 'systemd is not running, ServRadar needs it.'
+	[ -d /run/systemd/system ] || die "systemd topilmadi, ServerQalqon unsiz ishlamaydi." 'systemd is not running, ServerQalqon needs it.'
 
 	for program in curl openssl awk sha256sum mktemp dpkg apt-get systemctl; do need "$program"; done
 	ARCH=$(dpkg --print-architecture)
@@ -130,19 +130,19 @@ check_system() {
 }
 
 # setup enables the bot at its very end, so this is false after a broken setup.
-is_set_up() { systemctl is-enabled --quiet servradar-bot.service 2>/dev/null; }
+is_set_up() { systemctl is-enabled --quiet serverqalqon-bot.service 2>/dev/null; }
 
 show_plan() {
-	printf '\n%s%s %s (%s, %s)%s\n\n' "$BOLD" "$(t "O'rnatiladi: ServRadar" 'To be installed: ServRadar')" "$VERSION" "$os" "$ARCH" "$RESET"
+	printf '\n%s%s %s (%s, %s)%s\n\n' "$BOLD" "$(t "O'rnatiladi: ServerQalqon" 'To be installed: ServerQalqon')" "$VERSION" "$os" "$ARCH" "$RESET"
 	if [ "$UI" = uz ]; then
 		cat <<'PLAN'
-  /usr/bin/servradar          dastur
-  /usr/lib/systemd/system/    3 ta servis fayli (servradar-*)
-  /etc/servradar/             sozlama va bot tokeni (token faylini faqat root o'qiydi)
-  /var/lib/servradar/         baza
-  /run/servradar/             ikki qism orasidagi aloqa
+  /usr/bin/serverqalqon          dastur
+  /usr/lib/systemd/system/    3 ta servis fayli (serverqalqon-*)
+  /etc/serverqalqon/             sozlama va bot tokeni (token faylini faqat root o'qiydi)
+  /var/lib/serverqalqon/         baza
+  /run/serverqalqon/             ikki qism orasidagi aloqa
 
-  Internetga chiqadigan qism root emas: unga "servradar" degan alohida,
+  Internetga chiqadigan qism root emas: unga "serverqalqon" degan alohida,
   parolsiz user ochiladi. Kichik ikkinchi qism root bo'lib ishlaydi, faqat
   o'qiydi va internetga chiqmaydi.
   Serveringizdagi boshqa dastur va sozlamalar o'zgarmaydi.
@@ -150,22 +150,22 @@ show_plan() {
 PLAN
 	else
 		cat <<'PLAN'
-  /usr/bin/servradar          the program
-  /usr/lib/systemd/system/    3 service files (servradar-*)
-  /etc/servradar/             settings and the bot token (only root can read its file)
-  /var/lib/servradar/         database
-  /run/servradar/             how the two parts talk
+  /usr/bin/serverqalqon          the program
+  /usr/lib/systemd/system/    3 service files (serverqalqon-*)
+  /etc/serverqalqon/             settings and the bot token (only root can read its file)
+  /var/lib/serverqalqon/         database
+  /run/serverqalqon/             how the two parts talk
 
   The part that uses the internet is not root: it gets a user of its own,
-  "servradar", without a password. A small second part runs as root, only reads
+  "serverqalqon", without a password. A small second part runs as root, only reads
   and does not use the internet.
   Other programs and settings of your server stay as they are.
 
 PLAN
 	fi
 	if is_set_up; then
-		say "ServRadar bu serverda bor. U yangilanadi, sozlama, token va baza saqlanadi." \
-			'ServRadar is already here. It will be updated, settings, token and database stay.'
+		say "ServerQalqon bu serverda bor. U yangilanadi, sozlama, token va baza saqlanadi." \
+			'ServerQalqon is already here. It will be updated, settings, token and database stay.'
 	fi
 	ask "$(t 'Davom etamizmi? [y/N]' 'Continue? [y/N]')"
 	case $ANSWER in
@@ -185,8 +185,8 @@ download() {
 
 download_and_check() {
 	step 1 'Yuklab olish va tekshirish' 'Downloading and checking'
-	PACKAGE=servradar_${VERSION}_$ARCH.deb
-	WORK=$(mktemp -d "${TMPDIR:-/tmp}/servradar-install.XXXXXXXXXX")
+	PACKAGE=serverqalqon_${VERSION}_$ARCH.deb
+	WORK=$(mktemp -d "${TMPDIR:-/tmp}/serverqalqon-install.XXXXXXXXXX")
 	trap 'rm -rf "$WORK"' EXIT
 	trap 'exit 130' INT TERM HUP
 
@@ -219,7 +219,7 @@ download_and_check() {
 AS_ROOT='
 set -eu
 umask 077
-copy=$(mktemp -d /tmp/servradar-root.XXXXXXXXXX)
+copy=$(mktemp -d /tmp/serverqalqon-root.XXXXXXXXXX)
 trap "rm -rf \"$copy\"" EXIT
 trap "exit 130" INT TERM HUP
 for file in SHA256SUMS SHA256SUMS.sig "$2"; do cp -- "$1/$file" "$copy/$file"; done
@@ -247,7 +247,7 @@ install_package() {
 	42) die "fayllar tekshiruvdan keyin almashtirilgan." 'the files were changed after the check.' ;;
 	*) die "apt paketni o'rnatmadi, sababi yuqorida." 'apt did not install the package, the reason is above.' ;;
 	esac
-	ok "ServRadar $VERSION o'rnatildi" "ServRadar $VERSION is installed"
+	ok "ServerQalqon $VERSION o'rnatildi" "ServerQalqon $VERSION is installed"
 }
 
 set_up() {
@@ -256,8 +256,8 @@ set_up() {
 		return
 	fi
 	step 3 'Sozlash' 'Setting up'
-	$SUDO servradar setup --lang "$UI" </dev/tty ||
-		unfinished "Dastur o'rnatildi, lekin sozlanmadi. Davom ettirish:" 'The program is installed but not set up. To go on:' 'sudo servradar setup'
+	$SUDO serverqalqon setup --lang "$UI" </dev/tty ||
+		unfinished "Dastur o'rnatildi, lekin sozlanmadi. Davom ettirish:" 'The program is installed but not set up. To go on:' 'sudo serverqalqon setup'
 }
 
 unfinished() {
@@ -268,20 +268,20 @@ unfinished() {
 # "Ready" would be a lie if the bot does not run: nobody would watch the server.
 check_running() {
 	sleep 3 # a bot that fails does it at once
-	for unit in servradar-bot.service servradar-collector.socket; do
-		systemctl is-active --quiet "$unit" || unfinished "ServRadar o'rnatildi, lekin ishlamayapti. Yoqish:" 'ServRadar is installed but does not run. Start it:' \
-			'sudo systemctl restart servradar-collector.socket servradar-bot; systemctl status servradar-bot'
+	for unit in serverqalqon-bot.service serverqalqon-collector.socket; do
+		systemctl is-active --quiet "$unit" || unfinished "ServerQalqon o'rnatildi, lekin ishlamayapti. Yoqish:" 'ServerQalqon is installed but does not run. Start it:' \
+			'sudo systemctl restart serverqalqon-collector.socket serverqalqon-bot; systemctl status serverqalqon-bot'
 	done
 }
 
 finish() {
 	line="${DIM}────────────────────────────────────────────────────────────${RESET}"
-	printf '\n%s\n  %s✔ %s%s\n\n' "$line" "$GREEN" "$(t 'ServRadar tayyor.' 'ServRadar is ready.')" "$RESET"
-	row 'Holat:' 'Status:' 'systemctl status servradar-bot'
-	row 'Loglar:' 'Logs:' 'sudo journalctl -u servradar-bot'
-	row 'Yangi kod:' 'New code:' 'sudo servradar setup --new-code'
+	printf '\n%s\n  %s✔ %s%s\n\n' "$line" "$GREEN" "$(t 'ServerQalqon tayyor.' 'ServerQalqon is ready.')" "$RESET"
+	row 'Holat:' 'Status:' 'systemctl status serverqalqon-bot'
+	row 'Loglar:' 'Logs:' 'sudo journalctl -u serverqalqon-bot'
+	row 'Yangi kod:' 'New code:' 'sudo serverqalqon setup --new-code'
 	row 'Yangilash:' 'Update:' "$(t "shu o'rnatish buyrug'ini qayta ishga tushiring" 'run the same install command again')"
-	row "O'chirish:" 'Remove:' 'sudo apt purge servradar'
+	row "O'chirish:" 'Remove:' 'sudo apt purge serverqalqon'
 	printf '\n  %s\n%s\n\n' "$(t "O'chirgandan keyin @BotFather'da /revoke qiling: token Telegram'da ishlayveradi." \
 		'After removing, use /revoke in @BotFather: the token still works in Telegram.')" "$line"
 }
@@ -294,7 +294,7 @@ main() {
 	PATH=/usr/sbin:/usr/bin:/sbin:/bin
 	export PATH
 	umask 077
-	REPO=Yescrypt/ServRadar
+	REPO=Yescrypt/ServerQalqon
 	UI=''
 	colors
 	release

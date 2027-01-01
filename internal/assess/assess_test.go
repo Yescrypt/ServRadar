@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/feeds"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 var testNow = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)

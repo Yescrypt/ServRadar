@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/inventory"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/inventory"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 const (

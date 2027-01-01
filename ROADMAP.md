@@ -8,7 +8,7 @@ This plan may change. Later versions depend on feedback from users.
 - Finds software that is no longer supported.
 - Finds open ports, unsafe SSH settings and secret files that others can read.
 - Explains each problem in Telegram, in Uzbek or English.
-- You fix the problem, press "done", and ServRadar checks again.
+- You fix the problem, press "done", and ServerQalqon checks again.
 - Changes nothing on your server. No telemetry, no open port, no Telegram commands run.
 
 ## Planned
@@ -23,7 +23,7 @@ This plan may change. Later versions depend on feedback from users.
 - Report new users, SSH keys, cron jobs, systemd services and `sudo` use.
 - Heartbeat: an outside service is told the server is alive.
 - Health checks: full disk, SSL certificate expiry, backup freshness.
-- fail2ban, read only: show its state and daily blocks. ServRadar does not change it.
+- fail2ban, read only: show its state and daily blocks. ServerQalqon does not change it.
 
 ### v0.3: Wider coverage
 
@@ -56,4 +56,4 @@ This plan may change. Later versions depend on feedback from users.
 
 ## Open question
 
-Should the "This was not me" button end the session? That would break the rule that ServRadar changes nothing. For now the button only shows what to do.
+Should the "This was not me" button end the session? That would break the rule that ServerQalqon changes nothing. For now the button only shows what to do.

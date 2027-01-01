@@ -103,7 +103,7 @@ type ownerCopy struct {
 func (b *Bot) restoreOwner(ctx context.Context) error {
 	saved, err := b.readOwner()
 	if err != nil || saved.Owner == 0 {
-		slog.Error("the database was damaged and the owner is not known any more, run: sudo servradar setup --new-code", "error", err)
+		slog.Error("the database was damaged and the owner is not known any more, run: sudo serverqalqon setup --new-code", "error", err)
 		return nil
 	}
 	b.state.owner, b.state.lang, b.state.step, b.state.due = saved.Owner, saved.Lang, stepDone, dueScan

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Runs "servradar scan --json" in the lab and compares it with the table in
+"""Runs "serverqalqon scan --json" in the lab and compares it with the table in
 docs/PENTEST-v0.1.md. Prints every row, also the ones that went wrong. Run as root."""
 import json
 import subprocess
 import sys
 
-done = subprocess.run(["servradar", "scan", "--json"], capture_output=True, text=True)
+done = subprocess.run(["serverqalqon", "scan", "--json"], capture_output=True, text=True)
 if done.returncode not in (0, 1, 2) or not done.stdout.startswith("{"):
     sys.exit(f"the scan failed: {done.returncode}\n{done.stderr}")
 result = json.loads(done.stdout)

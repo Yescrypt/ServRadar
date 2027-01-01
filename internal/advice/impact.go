@@ -7,8 +7,8 @@ package advice
 import (
 	"slices"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 const impactMalicious = "impact.malicious"

@@ -223,7 +223,7 @@ func TestRequests(t *testing.T) {
 	answer := `true`
 	c, _ := newTest(t, func(w http.ResponseWriter, r *http.Request) {
 		path, got = r.URL.Path, nil
-		if r.Method != "POST" || r.UserAgent() != "ServRadar/1.0" || r.Header.Get("Content-Type") != "application/json" {
+		if r.Method != "POST" || r.UserAgent() != "ServerQalqon/1.0" || r.Header.Get("Content-Type") != "application/json" {
 			t.Error("wrong request", r.Method, r.Header)
 		}
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {

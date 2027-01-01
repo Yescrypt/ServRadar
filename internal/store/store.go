@@ -1,4 +1,4 @@
-// Package store keeps ServRadar's state in one SQLite database file.
+// Package store keeps ServerQalqon's state in one SQLite database file.
 // It creates the file privately, upgrades its schema and sets a damaged file aside.
 package store
 
@@ -23,10 +23,10 @@ import (
 )
 
 // DefaultPath is where the installed service keeps its database.
-const DefaultPath = "/var/lib/servradar/servradar.db"
+const DefaultPath = "/var/lib/serverqalqon/serverqalqon.db"
 
-// ErrNewerSchema means the database was made by a newer servradar.
-var ErrNewerSchema = errors.New("database is from a newer servradar")
+// ErrNewerSchema means the database was made by a newer serverqalqon.
+var ErrNewerSchema = errors.New("database is from a newer serverqalqon")
 
 // errDamaged means PRAGMA quick_check found a broken database.
 var errDamaged = errors.New("database failed quick_check")

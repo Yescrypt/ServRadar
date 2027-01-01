@@ -1,4 +1,4 @@
-module github.com/Yescrypt/servradar
+module github.com/Yescrypt/serverqalqon
 
 go 1.27.5
 

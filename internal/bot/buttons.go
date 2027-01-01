@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/scan"
-	"github.com/Yescrypt/servradar/internal/store"
-	"github.com/Yescrypt/servradar/internal/telegram"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/scan"
+	"github.com/Yescrypt/serverqalqon/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/telegram"
 )
 
 const snoozeTime = 24 * time.Hour

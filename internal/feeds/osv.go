@@ -17,8 +17,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 // Vulnerability is one problem. Records of several databases about it are joined.

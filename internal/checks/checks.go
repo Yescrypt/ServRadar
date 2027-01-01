@@ -12,21 +12,21 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // The kinds of findings. Every kind belongs to one check only, see Report.Covers.
 const (
-	KindOS         = "os"          // updates that wait, and an old list of packages
-	KindAutoUpdate = "auto_update" // automatic updates are off or do not run
-	KindReboot     = "reboot"
-	KindRestart    = "restart"
-	KindEOL        = "eol"
-	KindPort       = "port"
-	KindSSH        = "ssh"
-	KindSecretFile = "secret_file"
-	KindServRadar  = "servradar" // this program itself has a known hole
+	KindOS           = "os"          // updates that wait, and an old list of packages
+	KindAutoUpdate   = "auto_update" // automatic updates are off or do not run
+	KindReboot       = "reboot"
+	KindRestart      = "restart"
+	KindEOL          = "eol"
+	KindPort         = "port"
+	KindSSH          = "ssh"
+	KindSecretFile   = "secret_file"
+	KindServerQalqon = "serverqalqon" // this program itself has a known hole
 )
 
 // A variable so that a test can make it small.

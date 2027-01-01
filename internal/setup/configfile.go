@@ -10,11 +10,11 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/Yescrypt/servradar/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/config"
 )
 
 // The settings are commented out, so that a later version can change a default.
-const configTemplate = `# ServRadar settings. After a change: sudo systemctl restart servradar-bot
+const configTemplate = `# ServerQalqon settings. After a change: sudo systemctl restart serverqalqon-bot
 # Lines that start with "#" show the default values.
 
 # The name of this server in messages. Do not use a domain or an IP address.
@@ -41,7 +41,7 @@ server_name = "server-1"
 # ports = true
 # ssh = true
 # secret_files = true
-# new_version = true # tell about a new ServRadar; it never updates itself
+# new_version = true # tell about a new ServerQalqon; it never updates itself
 `
 
 // The value of a one-line string; what follows it (a comment) is kept.

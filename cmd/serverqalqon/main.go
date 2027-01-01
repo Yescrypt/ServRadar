@@ -1,4 +1,4 @@
-// Command servradar finds outdated and exposed things on a server and tells
+// Command serverqalqon finds outdated and exposed things on a server and tells
 // the owner about them. This file only reads the command line and hands the
 // work to the internal packages.
 package main
@@ -18,10 +18,10 @@ import (
 	"syscall"
 	"unicode"
 
-	"github.com/Yescrypt/servradar/internal/collector"
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/i18n"
-	"github.com/Yescrypt/servradar/internal/logging"
+	"github.com/Yescrypt/serverqalqon/internal/collector"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/i18n"
+	"github.com/Yescrypt/serverqalqon/internal/logging"
 )
 
 // Set at build time with -ldflags "-X main.version=...".
@@ -87,7 +87,7 @@ func (t terminal) version(rest []string, stdout, stderr io.Writer) int {
 	if len(rest) > 0 {
 		return t.badUsage(stderr)
 	}
-	fmt.Fprintf(stdout, "servradar %s %s\n", version, commit(debug.ReadBuildInfo()))
+	fmt.Fprintf(stdout, "serverqalqon %s %s\n", version, commit(debug.ReadBuildInfo()))
 	return exitOK
 }
 

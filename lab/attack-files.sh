@@ -3,7 +3,7 @@
 # ordinary user "stranger". Run as root, after lab/setup.sh.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
-case $(hostname) in servradar-lab*) ;; *) echo "not the lab machine" >&2; exit 1 ;; esac
+case $(hostname) in serverqalqon-lab*) ;; *) echo "not the lab machine" >&2; exit 1 ;; esac
 
 id stranger >/dev/null 2>&1 || useradd -m -s /bin/bash stranger
 chmod 0755 /home/stranger

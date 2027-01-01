@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Yescrypt/servradar/internal/config"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/telegram"
+	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/telegram"
 )
 
 // Another bot counts its messages from the start: an old number would be
@@ -58,7 +58,7 @@ func TestMessageWithFullDisk(t *testing.T) {
 func TestDamagedDatabaseAndCrash(t *testing.T) {
 	for _, configured := range []int64{0, owner} {
 		w := linked(t, "uz")
-		if err := os.WriteFile(filepath.Join(filepath.Dir(w.Owner), "servradar.db.corrupt-20270101T000000Z"), nil, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(w.Owner), "serverqalqon.db.corrupt-20270101T000000Z"), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		fresh := newWorld(t)

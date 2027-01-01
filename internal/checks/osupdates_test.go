@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/feeds"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // fakeOSV knows CVEs by "source@version".

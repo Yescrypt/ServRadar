@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 const (
@@ -106,7 +106,7 @@ func SecretFiles(server assess.Server) Check {
 		root:        "/",
 		local:       interfaceAddresses,
 		dial:        (&net.Dialer{}).DialContext,
-		randomPath:  func() string { return "/servradar-test-" + strings.ToLower(rand.Text()) },
+		randomPath:  func() string { return "/serverqalqon-test-" + strings.ToLower(rand.Text()) },
 		requestTime: 5 * time.Second,
 		server:      server,
 	}
@@ -471,7 +471,7 @@ func (s *secretScan) ask(ctx context.Context, site secretSite, host, path string
 		return secretAnswer{}, false
 	}
 	request.Close = true
-	request.Header.Set("User-Agent", "ServRadar")
+	request.Header.Set("User-Agent", "ServerQalqon")
 	request.Header.Set("Accept-Encoding", "identity") // compressed text has no shape
 	if err := request.Write(conn); err != nil {
 		return secretAnswer{}, false

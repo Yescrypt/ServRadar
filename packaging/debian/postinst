@@ -5,16 +5,16 @@ set -e
 #CHECK_USER#
 
 make_config_folder() {
-	dir=/etc/servradar
+	dir=/etc/serverqalqon
 	[ -d "$dir" ] || mkdir -m 0750 "$dir"
-	chown -h root:servradar "$dir"
+	chown -h root:serverqalqon "$dir"
 	chmod 0750 "$dir"
 }
 
 make_data_folder() {
-	dir=/var/lib/servradar
+	dir=/var/lib/serverqalqon
 	[ -d "$dir" ] || mkdir -m 0700 "$dir"
-	chown -h servradar:servradar "$dir"
+	chown -h serverqalqon:serverqalqon "$dir"
 	chmod 0700 "$dir"
 }
 
@@ -23,29 +23,29 @@ make_data_folder() {
 restart_services() {
 	# The socket cannot restart while the collector holds it; the next
 	# request starts the collector again.
-	systemctl stop servradar-collector.service &&
-		systemctl restart servradar-collector.socket servradar-bot.service ||
-		echo "servradar: the services did not restart, see: systemctl status servradar-bot" >&2
+	systemctl stop serverqalqon-collector.service &&
+		systemctl restart serverqalqon-collector.socket serverqalqon-bot.service ||
+		echo "serverqalqon: the services did not restart, see: systemctl status serverqalqon-bot" >&2
 }
 
 [ "$1" = configure ] || exit 0
 
 check_user
 check_folders
-if ! getent passwd servradar >/dev/null; then
+if ! getent passwd serverqalqon >/dev/null; then
 	useradd --system --user-group --no-create-home --home-dir /nonexistent \
-		--shell /usr/sbin/nologin --comment "$comment" servradar
+		--shell /usr/sbin/nologin --comment "$comment" serverqalqon
 fi
 make_config_folder
 make_data_folder
 
-# "servradar setup" enables the services; until then nothing is started.
+# "serverqalqon setup" enables the services; until then nothing is started.
 set_up=
 if [ -d /run/systemd/system ]; then
 	systemctl daemon-reload
-	if systemctl is-enabled --quiet servradar-bot.service || systemctl is-active --quiet servradar-bot.service; then
+	if systemctl is-enabled --quiet serverqalqon-bot.service || systemctl is-active --quiet serverqalqon-bot.service; then
 		set_up=yes
 		restart_services
 	fi
 fi
-[ -n "$set_up" ] || echo "ServRadar is installed. To set it up, run: sudo servradar setup"
+[ -n "$set_up" ] || echo "ServerQalqon is installed. To set it up, run: sudo serverqalqon setup"

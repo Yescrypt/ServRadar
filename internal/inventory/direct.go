@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // markIndirect marks the packages that the project itself does not want.

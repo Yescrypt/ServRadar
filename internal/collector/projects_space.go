@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Yescrypt/servradar/internal/inventory"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/inventory"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 const projectMaxLinks = 40 // in one path, the kernel's own limit

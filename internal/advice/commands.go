@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // Commands is what the button "Commands" shows.

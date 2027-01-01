@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 const (
@@ -75,7 +75,7 @@ func New(token, version string) (*Client, error) {
 	}
 	return &Client{
 		base:  apiAddress,
-		agent: "ServRadar/" + version,
+		agent: "ServerQalqon/" + version,
 		wait:  sleep,
 		http: &http.Client{
 			// Proxy stays nil: the environment must not send the token elsewhere.

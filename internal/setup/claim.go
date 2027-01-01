@@ -23,10 +23,10 @@ const (
 	maxClaimSize = 4096
 )
 
-// Claim is the content of /etc/servradar/claim.
+// Claim is the content of /etc/serverqalqon/claim.
 //
 // The code has only 40 bits, so the salted hash alone would not stop a search.
-// The code is protected by the file permissions (root and group servradar),
+// The code is protected by the file permissions (root and group serverqalqon),
 // its 10 minutes of life and the 5 tries that the bot counts.
 type Claim struct {
 	Salt      string    `json:"salt"`

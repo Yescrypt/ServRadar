@@ -8,13 +8,13 @@ Only the newest release gets security fixes. Older releases are not fixed.
 
 Do not open a public issue for a security problem.
 
-1. Open https://github.com/Yescrypt/ServRadar
+1. Open https://github.com/Yescrypt/ServerQalqon
 2. Go to the **Security** tab.
 3. Click **Report a vulnerability**. This is private vulnerability reporting: only the maintainers see it.
 
 Please include:
 
-- The version, from `servradar version`.
+- The version, from `serverqalqon version`.
 - The steps to reproduce the problem.
 - What an attacker can do, and what you saw.
 
@@ -34,7 +34,7 @@ If you need to show a file or a log, remove the secrets first.
 
 ## What counts as a vulnerability
 
-- Becoming root through ServRadar.
+- Becoming root through ServerQalqon.
 - File contents or the bot token leaking.
 - Another local user hiding or faking a red alert.
 - The checks in `install.sh` being bypassed.

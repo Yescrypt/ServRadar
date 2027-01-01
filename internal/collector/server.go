@@ -1,4 +1,4 @@
-// Package collector is the part of ServRadar that runs as root. It reads what
+// Package collector is the part of ServerQalqon that runs as root. It reads what
 // only root can see and answers a few fixed requests on a unix socket.
 // It only reads, takes no parameters from the client and never uses the network.
 package collector
@@ -19,11 +19,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 const (
-	serverBotUser        = "servradar"
+	serverBotUser        = "serverqalqon"
 	serverMaxConnections = 5 // one running and four waiting
 )
 

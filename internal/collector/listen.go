@@ -31,7 +31,7 @@ func listenFromSystemd() (*net.UnixListener, error) {
 
 func listenCheckEnv(pid, count string) error {
 	if pid == "" || count == "" {
-		return errors.New("no socket from systemd: start servradar-collector.socket, not the program itself")
+		return errors.New("no socket from systemd: start serverqalqon-collector.socket, not the program itself")
 	}
 	if pid != strconv.Itoa(os.Getpid()) {
 		return errors.New("LISTEN_PID names another process")

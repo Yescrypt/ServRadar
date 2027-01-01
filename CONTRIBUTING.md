@@ -1,4 +1,4 @@
-# Contributing to ServRadar
+# Contributing to ServerQalqon
 
 ## Read first
 
@@ -8,8 +8,8 @@ Read [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) before you change any code
 
 If a change breaks one of these, it is not accepted.
 
-1. ServRadar changes nothing on the server. It does not touch projects, packages, containers, settings or services. It writes only to its own `/var/lib/servradar` folder.
-2. No way to gain root. A normal user or a broken bot process must not become root through ServRadar.
+1. ServerQalqon changes nothing on the server. It does not touch projects, packages, containers, settings or services. It writes only to its own `/var/lib/serverqalqon` folder.
+2. No way to gain root. A normal user or a broken bot process must not become root through ServerQalqon.
 3. No cron. The schedule lives inside the program, and systemd starts it.
 4. No central server. Every person runs their own bot, on their own server, with their own token.
 5. No AI. We use ready databases, rules and templates.

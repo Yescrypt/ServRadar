@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/model"
-	"github.com/Yescrypt/servradar/internal/store"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 )
 
 // Reason codes of the port findings.
@@ -205,7 +205,7 @@ func portFinding(p OpenPort, severity model.Severity, name, reason string) model
 	return f
 }
 
-// newPorts tells about ports that were not open when ServRadar was installed.
+// newPorts tells about ports that were not open when ServerQalqon was installed.
 func newPorts(ctx context.Context, open []OpenPort, memory func(context.Context, []store.KnownPort) ([]store.KnownPort, error)) ([]model.Finding, error) {
 	public, byKey := []store.KnownPort{}, map[store.KnownPort]OpenPort{}
 	for _, p := range open {

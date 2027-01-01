@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Yescrypt/servradar/internal/assess"
-	"github.com/Yescrypt/servradar/internal/i18n"
-	"github.com/Yescrypt/servradar/internal/model"
+	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/i18n"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 func finding(manager, name string) model.Finding {
