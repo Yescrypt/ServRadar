@@ -6,6 +6,7 @@ package model
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode"
@@ -188,6 +189,28 @@ type SSHConfig struct {
 type Logins struct {
 	Accepted []Login        `json:"accepted"` // the newest first
 	Failed   []FailedLogins `json:"failed"`   // the most active first
+	Shells   []RemoteShell  `json:"shells"`
+}
+
+// RemoteShell is a shell that somebody outside types into, past sshd. The
+// command line is left out: it can contain a password.
+type RemoteShell struct {
+	User    string `json:"user"`
+	Process string `json:"process"`
+	PID     int    `json:"pid"`
+	Unit    string `json:"unit"` // the service that it came from
+	IP      string `json:"ip"`
+	Port    int    `json:"port"`    // of this server when Inbound, else of the other side
+	Inbound bool   `json:"inbound"` // through a port that still listens
+}
+
+var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
+
+// Outside tells whether an address belongs to the internet, and not to an
+// inside network.
+func Outside(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !carrierNAT.Contains(ip)
 }
 
 // Login is one successful login with SSH.

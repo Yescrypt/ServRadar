@@ -35,13 +35,11 @@ type IPInfo struct {
 // ErrNotPublic: an address of the own network is nobody else's business.
 var ErrNotPublic = errors.New("not a public address")
 
-var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
-
 // IPInfo asks the four questions. One without an answer only leaves its fields
 // empty, the error is for when there was none at all.
 func (f *Feeds) IPInfo(ctx context.Context, ip netip.Addr) (IPInfo, error) {
 	ip = ip.Unmap().WithZone("")
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || carrierNAT.Contains(ip) {
+	if !model.Outside(ip) {
 		return IPInfo{}, ErrNotPublic
 	}
 	saved, err := f.savedCopy(ctx, "ip:"+ip.String())

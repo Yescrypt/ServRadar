@@ -63,9 +63,10 @@ type plan struct {
 	NewVersion             string    // of ServerQalqon, "" when this one is the newest
 	OfflineSince           time.Time // Telegram cannot be reached
 	RestartTold            time.Time
-	FloodAt                time.Time           // the last message with many urgent findings
-	Ports                  map[string]portTold `json:",omitempty"` // by fingerprint, of the last day
-	Logins                 *loginPlan          `json:",omitempty"` // nil: never read
+	FloodAt                time.Time            // the last message with many urgent findings
+	Ports                  map[string]portTold  `json:",omitempty"` // by fingerprint, of the last day
+	Logins                 *loginPlan           `json:",omitempty"` // nil: never read
+	Shells                 map[string]time.Time `json:",omitempty"` // of somebody outside, when they were told
 }
 
 type portTold struct {

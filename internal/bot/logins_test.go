@@ -144,3 +144,24 @@ func TestForgetOldLogins(t *testing.T) {
 		t.Errorf("%d known, %d danger", len(p.Known), len(p.Danger))
 	}
 }
+
+// Everybody can pretend a shell, but nobody can use up the messages of others.
+func TestShellsAreTold(t *testing.T) {
+	w := linked(t, "en")
+	w.server.loginWarnings = []string{collector.WarnLoginsUnknown} // it has nothing to do with the journal
+	for i := range 8 {
+		w.server.logins.Shells = append(w.server.logins.Shells, model.RemoteShell{User: "guest", Process: "sh", PID: 100 + i, IP: fmt.Sprintf("203.0.113.%d", i), Port: 443})
+	}
+	w.server.logins.Shells = append(w.server.logins.Shells, model.RemoteShell{User: "www-data", Process: "bash", PID: 7, Unit: "nginx.service", IP: "203.0.113.99", Port: 2323, Inbound: true})
+	told := w.told()
+	if having(told, "<code>guest</code>") != shellsMost || having(told, "nginx.service") != 1 || having(told, "came in through port 2323") != 1 || having(told, "kill -9 7<") != 1 {
+		t.Errorf("%q", told)
+	}
+	w.restarted()
+	if told := w.told(); having(told, "🔴") != 0 {
+		t.Errorf("told twice: %q", told)
+	}
+	w.write(owner, "/who")
+	w.contains(w.telegram.last(), "A shell is connected outside", "4 more", "could not be read")
+	w.data(w.telegram.last(), "203.0.113.0")
+}

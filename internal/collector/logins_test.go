@@ -69,7 +69,7 @@ func TestLogins(t *testing.T) {
 	at := func(second int64) time.Time { return time.Unix(second, 0).UTC() }
 	want := model.Logins{Accepted: []model.Login{{At: at(1000), User: "debian", IP: "10.0.2.2", Method: "publickey"},
 		{At: at(999), User: "root", IP: "2001:db8::1", Method: "password"}, {At: at(998)}},
-		Failed: []model.FailedLogins{{IP: "127.0.0.1", Count: 3, Last: at(996)}, {IP: "192.0.2.7", Count: 2, Last: at(1000)}, {IP: "192.0.2.9", Count: 1, Last: at(992)}}}
+		Failed: []model.FailedLogins{{IP: "127.0.0.1", Count: 3, Last: at(996)}, {IP: "192.0.2.7", Count: 2, Last: at(1000)}, {IP: "192.0.2.9", Count: 1, Last: at(992)}}, Shells: []model.RemoteShell{}}
 	if !reflect.DeepEqual(got, want) || len(warnings) != 0 {
 		t.Errorf("got  %+v %q\nwant %+v", got, warnings, want)
 	}

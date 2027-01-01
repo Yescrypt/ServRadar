@@ -26,6 +26,7 @@ const (
 	failedDanger = 5 // more wrong tries than this, and then a login
 	whoMost      = 10
 	whoFailed    = 5
+	shellsMost   = 5 // for each user in a day
 	ipTime       = time.Minute
 )
 
@@ -51,6 +52,9 @@ func (b *Bot) startLogins(ctx context.Context) {
 	b.start(ctx, &b.loginsBusy, loginsTime, func(limited context.Context) func() {
 		logins, warnings, err := b.Server.Logins(limited)
 		return func() {
+			if err == nil {
+				err = b.newShells(ctx, logins.Shells)
+			}
 			if err == nil && len(logins.Accepted) == 0 && slices.Contains(warnings, collector.WarnLoginsUnknown) {
 				err = errors.New(collector.WarnLoginsUnknown) // not the same as nobody
 			}
@@ -209,9 +213,59 @@ func (b *Bot) acceptedLines(logins model.Logins) []string {
 	return lines
 }
 
+// newShells tells at once about a shell of somebody outside. Any user can
+// pretend one, so each has a limit of his own.
+func (b *Bot) newShells(ctx context.Context, shells []model.RemoteShell) error {
+	told := maps.Clone(b.plan.Shells)
+	if told == nil {
+		told = map[string]time.Time{}
+	}
+	maps.DeleteFunc(told, func(_ string, at time.Time) bool { age := b.Now().Sub(at); return age < 0 || age >= day })
+	changed := false
+	for _, s := range shells {
+		key := s.User + " " + s.IP
+		if _, known := told[key]; known {
+			continue
+		}
+		count := 0
+		for other := range told {
+			if strings.HasPrefix(other, s.User+" ") {
+				count++
+			}
+		}
+		if count >= shellsMost {
+			continue // /who has them all
+		}
+		if err := b.add(ctx, "shell "+key, urgent, waiting{About: aboutText, Text: b.shellText("bot.shell_found", s), Rows: b.addressButtons(ctx, []string{s.IP})}); err != nil {
+			return err
+		}
+		told[key], changed = b.Now(), true
+	}
+	if changed {
+		b.plan.Shells = told
+		b.savePlan(ctx)
+	}
+	return nil
+}
+
+func (b *Bot) shellText(key string, s model.RemoteShell) string {
+	way := b.t("bot.shell_out", map[string]string{"port": number(s.Port)})
+	if s.Inbound {
+		way = b.t("bot.shell_in", map[string]string{"port": number(s.Port)})
+	}
+	text := b.t(key, map[string]string{"server": b.Config.ServerName, "user": s.User, "process": s.Process, "pid": number(s.PID),
+		"ip": s.IP, "unit": cmp.Or(s.Unit, b.t("bot.login_unread", nil))})
+	return strings.Replace(text, "[way]", way, 1)
+}
+
 // ipButtons has one button for every address that is shown.
 func (b *Bot) ipButtons(ctx context.Context, logins model.Logins, failed int) [][]telegram.Button {
 	ips := []string{}
+	for _, s := range logins.Shells[:min(shellsMost, len(logins.Shells))] {
+		if !slices.Contains(ips, s.IP) {
+			ips = append(ips, s.IP)
+		}
+	}
 	for _, l := range logins.Accepted {
 		if l.IP != "" && !slices.Contains(ips, l.IP) && len(ips) < whoMost {
 			ips = append(ips, l.IP)
@@ -222,6 +276,10 @@ func (b *Bot) ipButtons(ctx context.Context, logins model.Logins, failed int) []
 			ips = append(ips, f.IP)
 		}
 	}
+	return b.addressButtons(ctx, ips)
+}
+
+func (b *Bot) addressButtons(ctx context.Context, ips []string) [][]telegram.Button {
 	rows := [][]telegram.Button{}
 	for _, ip := range ips {
 		rows = append(rows, b.buttons(ctx, "", []choice{{b.t("bot.ip_button", map[string]string{"ip": ip}), "ip " + ip}})...)
@@ -243,7 +301,18 @@ func (b *Bot) who(ctx context.Context) {
 		_ = b.send(ctx, b.collectorError(err), nil)
 		return
 	}
-	lines := append([]string{b.t("bot.who_title", nil)}, b.acceptedLines(logins)...)
+	lines := []string{}
+	for i, s := range logins.Shells {
+		if i == shellsMost {
+			lines = append(lines, b.t("bot.more", map[string]string{"count": number(len(logins.Shells) - i)}))
+			break
+		}
+		lines = append(lines, b.shellText("bot.who_shell", s))
+	}
+	if len(lines) > 0 {
+		lines = append(lines, "")
+	}
+	lines = append(append(lines, b.t("bot.who_title", nil)), b.acceptedLines(logins)...)
 	if len(logins.Accepted) == 0 && len(warnings) == 0 {
 		lines = append(lines, b.t("bot.who_none", nil))
 	}
@@ -255,7 +324,7 @@ func (b *Bot) who(ctx context.Context) {
 	}
 	for _, warning := range warnings {
 		key := map[string]string{collector.WarnLoginsQuiet: "bot.who_quiet", collector.WarnLoginsCut: "bot.who_cut",
-			collector.WarnLoginsDropped: "bot.who_cut"}[warning]
+			collector.WarnLoginsDropped: "bot.who_cut", collector.WarnShellsUnknown: "bot.who_shells_unknown"}[warning]
 		lines = append(lines, "", b.t(cmp.Or(key, "bot.who_unknown"), nil))
 	}
 	lines = append(lines, "", b.t("bot.who_note", nil))

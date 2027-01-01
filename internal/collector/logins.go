@@ -33,6 +33,7 @@ const (
 	WarnLoginsQuiet   = "logins: sshd does not write logins, see LogLevel"
 	WarnLoginsCut     = "logins: there are more than could be read"
 	WarnLoginsDropped = "logins: the journal dropped messages of sshd"
+	WarnShellsUnknown = "logins: not every process could be examined"
 )
 
 // A client chooses its user name freely, also "x from 8.8.8.8 port 1 ssh2". So
@@ -57,15 +58,23 @@ type journalLine struct {
 	unverified bool
 }
 
-func readLogins(ctx context.Context) (model.Logins, []string, error) {
-	return loginsFrom(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
+func readLogins(ctx context.Context, procRoot string) (model.Logins, []string, error) {
+	logins, warnings, err := loginsFrom(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
 		return runJournal(ctx, journalProgram, args...)
 	},
 		func(ctx context.Context) ([]byte, error) { return sshRunTest(ctx, sshdProgram) })
+	if err != nil {
+		return logins, warnings, err
+	}
+	shells, complete := findShells(ctx, procRoot)
+	if logins.Shells = shells; !complete {
+		warnings = append(warnings, WarnShellsUnknown)
+	}
+	return logins, warnings, ctx.Err()
 }
 
 func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([]byte, error), settings func(context.Context) ([]byte, error)) (model.Logins, []string, error) {
-	logins, warnings := model.Logins{Accepted: []model.Login{}, Failed: []model.FailedLogins{}}, []string{}
+	logins, warnings := model.Logins{Accepted: []model.Login{}, Failed: []model.FailedLogins{}, Shells: []model.RemoteShell{}}, []string{}
 	matches := []string{}
 	for i, name := range sshdNames {
 		if i > 0 {

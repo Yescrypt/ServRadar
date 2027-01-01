@@ -27,6 +27,9 @@ A message looks like this:
   the ones that Docker opens behind the back of UFW.
 - **SSH settings** that allow passwords.
 - **Secret files** such as `/.env` and `/.git` that your sites give to everybody.
+- **Who got in**: a message at once when somebody logs in with SSH from a new place, in
+  red after many wrong tries, and when a shell is connected to an address outside. One
+  press shows the country, the provider and the whois data of the address.
 
 ## What it does not do
 
@@ -43,7 +46,8 @@ A message looks like this:
   replace a pentest.
 - A score of 100 does not mean "the server is secure". It means "nothing was found
   where we looked".
-- An attacker who is root can switch the bot off or lie to it.
+- An attacker who is root can switch the bot off or lie to it. Logins that do not use
+  OpenSSH, and shells that are hidden behind a pipe or a tunnel, are not seen.
 - Bot chats in Telegram are not end-to-end encrypted.
 - Not checked: Go, Ruby and Java projects, stopped containers, Podman, and Apache or
   Caddy sites for secret files. The full list is in
@@ -56,10 +60,11 @@ A message looks like this:
 
 | Where | What is sent |
 |---|---|
-| Your Telegram bot | the name you gave the server, names of projects, packages and containers, folders, port numbers |
+| Your Telegram bot | the name you gave the server, names of projects, packages and containers, folders, port numbers, user names and addresses of those who logged in or tried to |
 | OSV (osv.dev) | package names and versions |
 | npm, PyPI, Packagist | the name of a package that needs an update, PyPI also its new version |
 | EPSS (first.org) | CVE numbers |
+| RIPEstat (ripe.net) | an address, only when you press its button |
 | CISA KEV, endoflife.date, GitHub | nothing, a list is downloaded |
 
 Names of private packages can be kept at home with `private_scopes` in the settings.

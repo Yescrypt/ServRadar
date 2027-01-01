@@ -72,6 +72,7 @@ HTTPS, and follows a redirect only on the same host.
 | npm, PyPI, Packagist | name of the package whose new version is recommended, PyPI also gets that version |
 | EPSS | CVE numbers |
 | CISA KEV, endoflife.date | nothing |
+| RIPEstat (stat.ripe.net) | the address whose button the owner pressed, never one of an inside network |
 | GitHub (releases of ServerQalqon, once a day) | nothing; `new_version = false` turns it off |
 
 Names that match `private_scopes`, and versions that are not plain versions (they can hold a git
@@ -179,7 +180,21 @@ contain it. Measured in a VM with a shell in the same sandbox:
 | talk to systemd over D-Bus | yes, this equals root |
 
 This is why the collector is small, takes no parameters, never opens a file for writing,
-and starts only one other program: `/usr/sbin/sshd -T`.
+and starts only two other programs, with a full path and fixed arguments:
+`/usr/sbin/sshd -T` and `/usr/bin/journalctl`.
+
+## Logins and shells
+
+Every two minutes the bot asks who logged in with SSH and whether a shell is connected to
+an address outside. `logins = false` under `[checks]` turns both off.
+
+- A client chooses its user name freely, for example `x from 8.8.8.8 port 1 ssh2`. So only
+  whole lines of `sshd` count, and only those that the journal says root has written.
+- The user names of failed logins never leave the collector: people type their password there
+  by mistake.
+- The country and the city of an address are a guess of a public database. With a VPN they
+  are those of the VPN.
+- The command line of a shell is not read: it can contain a password.
 
 ## What we do not protect against
 
@@ -202,6 +217,11 @@ These cases give a warning or an "unknown" value, never "safe":
 
 These cases are silent:
 
+- Logins that do not use OpenSSH: the console, Dropbear, Docker, a hosting panel.
+- A shell that is led through a pipe, a terminal (`pty`), `socat` or a tunnel, one that is
+  connected to an inside address, one with a program file of another name, and one that
+  ended between two looks.
+- Root in a container that has `/dev/log` of the host can write false lines of `sshd`.
 - An `sshd` that was started with its own `-f` or `-o` options.
 - `Include` files outside `/etc/ssh/sshd_config.d` that changed without a reload.
 - Services with their own PID namespace (`PrivatePIDs=yes`): taken for containers.

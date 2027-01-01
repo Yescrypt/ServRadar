@@ -98,7 +98,7 @@ func serverOperations(configPath string) map[string]serverOperation {
 		OpSSHConfig:  func(ctx context.Context) (any, []string, error) { return readSSHConfig(ctx) },
 		OpContainers: func(ctx context.Context) (any, []string, error) { return readContainers(ctx) },
 		OpServices:   func(ctx context.Context) (any, []string, error) { return readServices(ctx, "/proc") },
-		OpLogins:     func(ctx context.Context) (any, []string, error) { return readLogins(ctx) },
+		OpLogins:     func(ctx context.Context) (any, []string, error) { return readLogins(ctx, "/proc") },
 		OpProjects: func(ctx context.Context) (any, []string, error) {
 			projects, unchecked, warnings, err := readProjects(ctx, "/proc", configPath, dockerSocket)
 			return serverProjects{projects, unchecked}, warnings, err
