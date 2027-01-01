@@ -340,6 +340,9 @@ func TestEOLBlind(t *testing.T) {
 	codes := []string{}
 	for _, n := range eolResult(t, in).Notes {
 		codes = append(codes, n.Code)
+		if n.Code == "versions_unknown" && (n.Params["project"] != "shop" || n.Params["stack"] != "PHP") {
+			t.Errorf("params: %v", n.Params)
+		}
 	}
 	if !slices.Contains(codes, "projects_unknown") || !slices.Contains(codes, "network_unknown") || !slices.Contains(codes, "versions_unknown") {
 		t.Errorf("silent about what was not read: %q", codes)

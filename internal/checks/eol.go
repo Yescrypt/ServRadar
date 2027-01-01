@@ -125,8 +125,11 @@ func (c *eolRun) note(code string, params ...string) {
 	}
 	c.noted[key] = true
 	note := assess.Note{Code: code}
-	if len(params) == 2 {
-		note.Params = map[string]string{params[0]: params[1]}
+	if len(params) > 0 {
+		note.Params = map[string]string{}
+	}
+	for pair := range slices.Chunk(params, 2) {
+		note.Params[pair[0]] = pair[1]
 	}
 	c.notes = append(c.notes, note)
 }
