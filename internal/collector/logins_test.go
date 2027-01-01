@@ -148,6 +148,14 @@ func TestLoginsCountsWhoGotInApart(t *testing.T) {
 	}
 }
 
+// Lines of another program use up the limit as well.
+func TestLoginsFailuresHiddenByAnotherProgram(t *testing.T) {
+	noise := slices.Repeat([]string{"Failed password for root from 198.51.100.1 port 1 ssh2"}, failedMost)
+	if _, warnings := loginsOf(t, nil, journalOf("/usr/bin/python3", noise...), nil, "INFO"); !slices.Equal(warnings, []string{WarnFailedCut}) {
+		t.Errorf("%q", warnings)
+	}
+}
+
 func TestRunJournal(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "journalctl")
 	for script, want := range map[string]bool{"exit 1": true, "echo x; exit 1": false, "kill -9 $$": false, "echo x": true} {

@@ -114,8 +114,8 @@ func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([
 		if err != nil && !errors.Is(err, errJournalCut) {
 			return nil, false
 		}
-		lines, _ = journalLines(output)
-		return lines, err == nil && len(lines) < failedMost
+		lines, others := journalLines(output)
+		return lines, err == nil && len(lines)+others < failedMost
 	}
 	lines, complete := failures(failedLines)
 	if !complete {
