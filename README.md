@@ -2,7 +2,7 @@
   ServerQalqon: https://github.com/Yescrypt/ServerQalqon
   Copyright (c) 2026/2027 Omadbek Xusanboyev (oultris). MIT License.
 -->
-<img src="assets/banner.png" alt="ServerQalqon: a shield for your Linux server, in Telegram" width="100%">
+<img src="assets/en/banner.png" alt="ServerQalqon: a shield for your Linux server, in Telegram" width="100%">
 
 <h1 align="center">ServerQalqon: never outdated, never unwatched</h1>
 
@@ -79,7 +79,7 @@ systemctl status serverqalqon-bot
 ```
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Installing ServerQalqon and its first messages in Telegram" width="100%">
+  <img src="assets/en/demo.gif" alt="Installing ServerQalqon and its first messages in Telegram" width="100%">
 </p>
 <p align="center"><sub>The pictures are drawn from the texts of the program, with example data.</sub></p>
 
@@ -125,12 +125,12 @@ To install by hand, to update or to remove it, see [More about the installation]
 - What could not be checked is called unknown, never fine.
 
 <p>
-  <img src="assets/screenshots/login.png" alt="Login after many wrong tries" width="49%">
-  <img src="assets/screenshots/address.png" alt="What is known about an address" width="49%">
-  <img src="assets/screenshots/package.png" alt="A dangerous package" width="49%">
-  <img src="assets/screenshots/ports.png" alt="Open ports" width="49%">
-  <img src="assets/screenshots/report.png" alt="The report" width="49%">
-  <img src="assets/screenshots/block.png" alt="Blocking an address" width="49%">
+  <img src="assets/en/screenshots/login.png" alt="Login after many wrong tries" width="49%">
+  <img src="assets/en/screenshots/address.png" alt="What is known about an address" width="49%">
+  <img src="assets/en/screenshots/package.png" alt="A dangerous package" width="49%">
+  <img src="assets/en/screenshots/ports.png" alt="Open ports" width="49%">
+  <img src="assets/en/screenshots/report.png" alt="The report" width="49%">
+  <img src="assets/en/screenshots/block.png" alt="Blocking an address" width="49%">
 </p>
 
 ## Commands
