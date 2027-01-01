@@ -26,6 +26,8 @@ const (
 	KindPort         = "port"
 	KindSSH          = "ssh"
 	KindSecretFile   = "secret_file"
+	KindDisk         = "disk"
+	KindCertificate  = "certificate"
 	KindServerQalqon = "serverqalqon" // this program itself has a known hole
 )
 

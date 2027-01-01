@@ -185,7 +185,7 @@ func TestScanWithoutProjects(t *testing.T) {
 		t.Errorf("got %+v", result)
 	}
 	result, err := scanOnce(context.Background(), config.Config{}, socket, "", openFake)
-	if err != nil || result.Score != nil || len(result.Notes) != 7 {
+	if err != nil || result.Score != nil || len(result.Notes) != 9 {
 		t.Errorf("switched off: %+v, %v", result, err)
 	}
 }
@@ -321,6 +321,23 @@ func TestServerFindingTexts(t *testing.T) {
 					(warning < 0 || strings.Index(out.String(), "systemctl reload") < warning) {
 					t.Errorf("%s: no warning before the SSH advice:\n%s", lang, out.String())
 				}
+			}
+		}
+	}
+}
+
+func TestDiskAndCertificateTexts(t *testing.T) {
+	texts, err := i18n.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for reason, kind := range map[string]string{checks.ReasonDiskFull: checks.KindDisk, checks.ReasonDiskFiles: checks.KindDisk,
+		checks.ReasonCertSoon: checks.KindCertificate, checks.ReasonCertEnded: checks.KindCertificate} {
+		for _, lang := range []string{"en", "uz"} {
+			var out strings.Builder
+			terminal{texts: texts, lang: lang}.findingText(&out, model.Finding{Kind: kind, Subject: "a.example", Severity: model.Red, Current: "97%", Reasons: []string{reason}})
+			if text := out.String(); strings.Contains(text, "scan.") || strings.Contains(text, "{") || !strings.Contains(text, "a.example") || !strings.Contains(text, "sudo") {
+				t.Errorf("%s %s:\n%s", lang, reason, text)
 			}
 		}
 	}

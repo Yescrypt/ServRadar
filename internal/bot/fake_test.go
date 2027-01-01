@@ -256,7 +256,7 @@ func newWorld(t *testing.T) *world {
 	w.Bot = &Bot{Telegram: w.telegram, Server: w.server, Store: saved, Texts: texts, Claim: filepath.Join(t.TempDir(), "claim"),
 		Owner: filepath.Join(t.TempDir(), "owner.json"),
 		Config: config.Config{ServerName: "server-1", WeeklyDay: "monday", WeeklyTime: "09:00", Timezone: "UTC",
-			Checks:   config.Checks{Packages: true, OS: true, EOL: true, Ports: true, SSH: true, SecretFiles: true, NewVersion: true, Logins: true},
+			Checks:   config.Checks{Packages: true, OS: true, EOL: true, Ports: true, SSH: true, SecretFiles: true, Certificates: true, Disks: true, NewVersion: true, Logins: true},
 			Channels: []config.Channel{{Name: "News", URL: "https://t.me/x"}}},
 		Now:  func() time.Time { return w.now },
 		Wait: func(context.Context, time.Duration) error { return nil }, strange: map[int64]time.Time{}, plan: plan{Parts: map[string]partState{}}}

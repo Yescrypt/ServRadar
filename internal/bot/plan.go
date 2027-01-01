@@ -34,9 +34,10 @@ const (
 // parts are in the order in which they run when several are due.
 var parts = []part{
 	{partPackages, 12 * time.Hour, config.Checks{Packages: true, OS: true}},
-	{"daily", 24 * time.Hour, config.Checks{EOL: true, SSH: true, SecretFiles: true, NewVersion: true}},
+	{"daily", 24 * time.Hour, config.Checks{EOL: true, SSH: true, SecretFiles: true, Certificates: true, NewVersion: true}},
 	{partPorts, 5 * time.Minute, config.Checks{Ports: true}},
 	{partAttacks, 6 * time.Hour, config.Checks{Packages: true, OS: true}},
+	{"disks", time.Hour, config.Checks{Disks: true}},
 }
 
 const (

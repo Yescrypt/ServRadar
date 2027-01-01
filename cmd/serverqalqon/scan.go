@@ -306,6 +306,8 @@ func (t terminal) findingText(out io.Writer, f model.Finding) {
 		}
 	case checks.KindPort, checks.KindSecretFile:
 		t.say(out, "scan.advice_"+f.Kind, params)
+	case checks.KindDisk, checks.KindCertificate:
+		t.say(out, "scan.advice_"+f.Reasons[0], params)
 	case checks.KindSSH:
 		t.say(out, "scan.advice_ssh_"+f.Subject, params)
 	}

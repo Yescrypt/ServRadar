@@ -54,6 +54,9 @@ func (b *Bot) params(f model.Finding) map[string]string {
 		_, file, _ := strings.Cut(subject, "/") // the site is in front of it
 		subject = "/" + file
 	}
+	if f.Kind == checks.KindCertificate {
+		subject = "" // it is a domain
+	}
 	date := b.t("scan.date_unknown", nil)
 	if !f.EndsAt.IsZero() {
 		date = f.EndsAt.Format("2006-01-02") // a day, not a moment: no time zone
@@ -87,6 +90,10 @@ func (b *Bot) title(f model.Finding) string {
 		return b.t("bot.title_port", params) + place
 	case checks.KindSecretFile:
 		return b.t("scan.title_secret_file", params)
+	case checks.KindDisk:
+		return b.t("scan.title_disk", params)
+	case checks.KindCertificate:
+		return b.t("bot.title_"+f.Reasons[0], params)
 	}
 	return b.t("scan.title_"+f.Kind+"_"+f.Subject, params)
 }
@@ -188,6 +195,11 @@ func (b *Bot) serverText(f model.Finding) []string {
 		advice = append(advice, b.line("scan.advice_port", params))
 	case checks.KindSecretFile:
 		advice = append(advice, b.line("scan.advice_secret_file", params), b.t("bot.which_site", nil))
+	case checks.KindDisk, checks.KindCertificate:
+		advice = append(advice, b.line("scan.advice_"+f.Reasons[0], params))
+		if f.Kind == checks.KindCertificate {
+			advice = append(advice, b.t("bot.which_site", nil))
+		}
 	case checks.KindSSH:
 		advice = append(advice, b.line("scan.advice_ssh_"+f.Subject, params))
 	default: // the reasons of the others tell what to do

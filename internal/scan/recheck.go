@@ -77,6 +77,10 @@ func checkOf(kind string) config.Checks {
 		return config.Checks{SSH: true}
 	case checks.KindSecretFile:
 		return config.Checks{SecretFiles: true}
+	case checks.KindDisk:
+		return config.Checks{Disks: true}
+	case checks.KindCertificate:
+		return config.Checks{Certificates: true}
 	case checks.KindServerQalqon:
 		return config.Checks{NewVersion: true}
 	}

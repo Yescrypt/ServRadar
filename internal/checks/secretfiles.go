@@ -101,8 +101,10 @@ type secretCheck struct {
 // SecretFiles asks the Nginx of this server for files that nobody should get,
 // such as /.env. All requests stay on this server. What the files contain is
 // looked at once and then forgotten: it is in no finding, note, log or error.
-func SecretFiles(server assess.Server) Check {
-	check := secretCheck{
+func SecretFiles(server assess.Server) Check { return newSecretCheck(server).check() }
+
+func newSecretCheck(server assess.Server) secretCheck {
+	return secretCheck{
 		root:        "/",
 		local:       interfaceAddresses,
 		dial:        (&net.Dialer{}).DialContext,
@@ -110,7 +112,6 @@ func SecretFiles(server assess.Server) Check {
 		requestTime: 5 * time.Second,
 		server:      server,
 	}
-	return check.check()
 }
 
 func (c secretCheck) check() Check {

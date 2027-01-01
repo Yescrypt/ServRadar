@@ -150,6 +150,9 @@ func look(ctx context.Context, in Input, projectID string) (*sight, error) {
 		return seen, nil
 	}
 	known := in.Known
+	if in.Config.Checks == (config.Checks{Disks: true}) {
+		known = &Known{} // every hour, and the collector knows nothing about them
+	}
 	if known == nil {
 		// Reading the projects is work for the disk, the ports do not need it.
 		known = readServer(ctx, in.Socket, in.Blocker, in.Config.Checks.Packages || in.Config.Checks.EOL)
@@ -215,6 +218,12 @@ func (in Input) serverChecks(server assess.Server, result *Result) []checks.Chec
 		all = append(all, checks.EOL(checks.EOLInput{System: checks.ReadSystem, Origins: checks.ReadOrigins,
 			Lifecycles: in.Data.Lifecycles, Server: server, ESM: checks.ReadESM, Now: in.Now}))
 	}
+	if on.Disks {
+		all = append(all, checks.Disks())
+	}
+	if on.Certificates {
+		all = append(all, checks.Certificates(server))
+	}
 	if on.NewVersion {
 		all = append(all, checks.NewVersion(in.Version, in.Data.OwnReleases, &result.NewVersion))
 	}
@@ -231,7 +240,8 @@ func OffNotes(on config.Checks) []assess.Note {
 		on   bool
 		code string
 	}{{on.Packages, "packages_off"}, {on.OS, "os_off"}, {on.EOL, "eol_off"}, {on.Ports, "ports_off"}, {on.SSH, "ssh_off"},
-		{on.SecretFiles, "secret_files_off"}, {on.Logins, "logins_off"}} {
+		{on.SecretFiles, "secret_files_off"}, {on.Logins, "logins_off"},
+		{on.Certificates, "certificates_off"}, {on.Disks, "disks_off"}} {
 		if !part.on {
 			notes = append(notes, assess.Note{Code: part.code})
 		}

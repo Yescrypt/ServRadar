@@ -438,6 +438,10 @@ func TestAllTexts(t *testing.T) {
 		add(checks.KindSSH, checks.SubjectPasswords, "ssh_password", "ssh_match")
 		add(checks.KindSSH, checks.SubjectEmptyPasswords, "ssh_empty_passwords")
 		add(checks.KindSecretFile, "secret.example.com/.env", "secret_env")
+		add(checks.KindCertificate, "secret.example.com", checks.ReasonCertSoon)
+		add(checks.KindCertificate, "other.example.com", checks.ReasonCertEnded)
+		add(checks.KindDisk, "/", checks.ReasonDiskFull)
+		add(checks.KindDisk, "/"+long, checks.ReasonDiskFiles)
 		for _, severity := range []model.Severity{model.Red, model.Yellow, model.Grey} {
 			for _, reason := range []string{"malicious", "kev", "epss", "minor"} {
 				f := pack(long, severity, reason, "indirect", "lock_only", "dev", "not_running", "exposure_unknown")
