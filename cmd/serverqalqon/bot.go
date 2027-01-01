@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Yescrypt/serverqalqon/internal/blocker"
 	"github.com/Yescrypt/serverqalqon/internal/bot"
 	"github.com/Yescrypt/serverqalqon/internal/collectclient"
 	"github.com/Yescrypt/serverqalqon/internal/config"
@@ -87,7 +88,9 @@ func (t terminal) setup(rest []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&options.Lang, "lang", "", "")
 	flags.BoolVar(&options.NewCode, "new-code", false, "")
 	flags.BoolVar(&options.NewToken, "new-token", false, "")
-	if err := flags.Parse(rest); err != nil || flags.NArg() > 0 || options.Lang != "" && options.Lang != "uz" && options.Lang != "en" {
+	flags.StringVar(&options.Blocking, "blocking", "", "")
+	if err := flags.Parse(rest); err != nil || flags.NArg() > 0 || options.Blocking != "" && options.Blocking != "on" && options.Blocking != "off" ||
+		options.Blocking != "" && (options.NewCode || options.NewToken) || options.Lang != "" && options.Lang != "uz" && options.Lang != "en" {
 		return t.badUsage(stderr)
 	}
 	if os.Geteuid() != 0 {
@@ -108,7 +111,8 @@ func (t terminal) setup(rest []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	system := setup.System{Root: "/", In: os.Stdin, Out: stdout, ReadSecret: setup.SecretReader(ctx, os.Stdin),
-		GetMe: botName, ErrToken: telegram.ErrToken, Systemctl: setup.Systemctl, Now: time.Now, GroupID: group}
+		GetMe: botName, ErrToken: telegram.ErrToken, Systemctl: setup.Systemctl, Now: time.Now, GroupID: group,
+		CheckBlocking: checkBlocking, RemoveBlocks: blocker.Remove}
 	setLang := func(lang string) { t.lang = lang }
 	// It explains every failure itself.
 	if setup.Run(ctx, system, func(key string, params map[string]string) string { return t.text(key, params) }, setLang, options) != nil {

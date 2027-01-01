@@ -22,10 +22,25 @@ Xabar shunday ko'rinadi:
 
 ## Nima qilmaydi
 
-- Hech narsani o'zgartirmaydi: yangilamaydi, sozlama va servislarga tegmaydi.
+- Hech narsani o'zgartirmaydi: yangilamaydi, sozlama va servislarga tegmaydi. Yagona istisno, [manzilni bloklash](#manzilni-bloklash), siz serverda yoqmaguningizcha o'chiq turadi.
 - Bulut ham, markaziy server ham yo'q: bot sizniki, serveringizda ishlaydi.
 - Telemetriya yo'q, ochiq port yo'q.
 - Telegram'dan yuborilgan buyruq serverda bajarilmaydi.
+- Hech kimni o'zi bloklamaydi. Buning uchun yonida fail2ban ishlating.
+
+## Manzilni bloklash
+
+Boshida o'chiq. Yoqish uchun serverda (`nftables` kerak):
+
+```sh
+sudo serverqalqon setup --blocking on
+```
+
+U siz ishlaydigan manzillarni so'raydi, ularni keyin bloklab bo'lmaydi. Shundan keyin Telegram'dagi manzil kartasida tugmalar chiqadi: 1 soat, 1 kun yoki 7 kunga bloklash, blokdan chiqarish, hech qachon bloklamaslik. `/blok` ikkala ro'yxatni ko'rsatadi, `/ip 203.0.113.5` istalgan manzilni ochadi.
+
+- Blok o'sha manzildan keladigan yangi ulanishlarga hamma portni yopadi, Docker portlarini ham. Ichkariga kirib bo'lgan odam ichkarida qoladi, uni chiqarish tartibi xabarda yoziladi.
+- `nftables` da o'zining alohida jadvalini ishlatadi, UFW, Docker va fail2ban qoidalariga tegmaydi.
+- Xato bloklab qo'ysangiz: `sudo serverqalqon blocking clear` yoki `--blocking off`. SSH ochilmasa, provayder konsolidan kiring.
 
 ## Cheklovlar
 
@@ -51,7 +66,7 @@ Ichki paketlaringiz nomi hech qayerga ketmasligi uchun sozlamada `private_scopes
 
 ## Xavfsizlik
 
-Ikki jarayon bor. Internetga chiqadigani root emas. Root bo'lib ishlaydigani internetga chiqmaydi, parametr olmaydi va faqat o'qiydi. Har biri buzilsa hujumchi nima olishi [xavfsizlik modelida](docs/SECURITY-MODEL.md) yozilgan. Zaiflik topsangiz: [SECURITY.md](SECURITY.md).
+Ikki jarayon bor. Internetga chiqadigani root emas. Root bo'lib ishlaydigani internetga chiqmaydi, parametr olmaydi va faqat o'qiydi. Bloklash yoqilsa, uchinchi jarayon ishlaydi, u ham root emas. Har biri buzilsa hujumchi nima olishi [xavfsizlik modelida](docs/SECURITY-MODEL.md) yozilgan. Zaiflik topsangiz: [SECURITY.md](SECURITY.md).
 
 ## Nima kerak
 

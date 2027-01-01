@@ -1,6 +1,7 @@
 // Package bot talks with the owner in Telegram: it links the owner, tells
 // about findings and answers commands and buttons. It never runs a command that
-// comes from Telegram, it only shows texts.
+// comes from Telegram, it only shows texts. The one thing that a button can
+// change on the server is the list of blocked addresses, see internal/blocker.
 package bot
 
 import (
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Yescrypt/serverqalqon/internal/blocker"
 	"github.com/Yescrypt/serverqalqon/internal/checks"
 	"github.com/Yescrypt/serverqalqon/internal/config"
 	"github.com/Yescrypt/serverqalqon/internal/feeds"
@@ -56,6 +58,7 @@ type Server interface {
 	Ports(ctx context.Context) (open []checks.OpenPort, complete bool, err error)
 	Logins(ctx context.Context) (model.Logins, []string, error)
 	IPInfo(ctx context.Context, ip netip.Addr) (feeds.IPInfo, error)
+	Blocker(ctx context.Context, r blocker.Request) (blocker.Lists, error)
 }
 
 // Bot is one running bot.

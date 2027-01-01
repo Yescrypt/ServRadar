@@ -20,6 +20,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/blocker"
 	"github.com/Yescrypt/serverqalqon/internal/checks"
 	"github.com/Yescrypt/serverqalqon/internal/config"
 	"github.com/Yescrypt/serverqalqon/internal/i18n"
@@ -160,6 +161,9 @@ type fakeServer struct {
 	ipInfo        feeds.IPInfo
 	ipErr         error
 	askedIPs      []string
+	blockAsked    []blocker.Request
+	lists         blocker.Lists
+	blockErr      error
 }
 
 func (s *fakeServer) Scan(ctx context.Context, some config.Checks, _ bool) (*scan.Result, error) {
@@ -199,6 +203,11 @@ func (s *fakeServer) Logins(context.Context) (model.Logins, []string, error) {
 func (s *fakeServer) IPInfo(_ context.Context, ip netip.Addr) (feeds.IPInfo, error) {
 	s.askedIPs = append(s.askedIPs, ip.String())
 	return s.ipInfo, s.ipErr
+}
+
+func (s *fakeServer) Blocker(_ context.Context, r blocker.Request) (blocker.Lists, error) {
+	s.blockAsked = append(s.blockAsked, r)
+	return s.lists, s.blockErr
 }
 
 func (s *fakeServer) Ports(context.Context) ([]checks.OpenPort, bool, error) {

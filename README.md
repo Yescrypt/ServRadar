@@ -33,10 +33,30 @@ A message looks like this:
 
 ## What it does not do
 
-- It changes nothing: no updates, no edits of your settings or services.
+- It changes nothing: no updates, no edits of your settings or services. The one
+  exception is off until you switch it on at the server: [blocking](#blocking-an-address).
 - No cloud and no central server: your own bot, on your own server.
 - No telemetry and no open port.
 - Commands sent in Telegram are never run.
+- It blocks nobody by itself. For that, use fail2ban beside it.
+
+## Blocking an address
+
+Off at first. To switch it on, at the server (it needs `nftables`):
+
+```sh
+sudo serverqalqon setup --blocking on
+```
+
+It asks for the addresses that you work from; those can never be blocked. Then the card
+of an address in Telegram has buttons: block it for an hour, a day or a week, unblock
+it, never block it. `/blocks` shows both lists, `/ip 203.0.113.5` opens any address.
+
+- A block closes all ports, also those of Docker, for new connections from there. Who is
+  already inside stays inside; the message says how to throw them out.
+- It uses a table of its own in nftables and does not touch UFW, Docker or fail2ban.
+- If you locked somebody out by mistake: `sudo serverqalqon blocking clear`, or
+  `--blocking off`. Without SSH, use the console of your provider.
 
 ## Limits
 
@@ -75,7 +95,8 @@ if a project folder is named like your domain, that name goes to your Telegram.
 ## Security
 
 Two processes: the one that uses the internet is not root, and the one that is root
-does not use the internet, takes no parameters and only reads. What an attacker gets
+does not use the internet, takes no parameters and only reads. Blocking, when you switch
+it on, is a third one that is not root either. What an attacker gets
 from each of them is written in [the security model](docs/SECURITY-MODEL.md).
 Found a hole? See [SECURITY.md](SECURITY.md).
 

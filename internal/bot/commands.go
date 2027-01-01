@@ -22,6 +22,7 @@ const (
 // commands: both names always work, the menu shows those of one language.
 var commands = []struct{ uz, en string }{
 	{"holat", "status"}, {"tekshir", "scan"}, {"port", "ports"}, {"kim", "who"},
+	{"blok", "blocks"}, {"ip", "ip"},
 	{"yashirin", "hidden"}, {"til", "language"}, {"yordam", "help"},
 }
 
@@ -44,7 +45,7 @@ func (b *Bot) command(ctx context.Context, text string) {
 		b.resume(ctx) // the buttons may have scrolled away
 		return
 	}
-	name, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	name, rest, _ := strings.Cut(strings.TrimSpace(text), " ")
 	name, _, _ = strings.Cut(strings.ToLower(name), "@")
 	switch name {
 	case "/start", "/holat", "/status":
@@ -55,6 +56,10 @@ func (b *Bot) command(ctx context.Context, text string) {
 		b.ports(ctx)
 	case "/kim", "/who":
 		b.who(ctx)
+	case "/blok", "/blocks":
+		b.blocks(ctx)
+	case "/ip":
+		b.askAddress(ctx, rest)
 	case "/yashirin", "/hidden":
 		b.hidden(ctx, 0)
 	case "/til", "/language":

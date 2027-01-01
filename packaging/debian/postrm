@@ -21,10 +21,13 @@ delete_user() {
 }
 
 if [ "$1" = purge ]; then
-	rm -rf /etc/serverqalqon /var/lib/serverqalqon
+	rm -rf /etc/serverqalqon /var/lib/serverqalqon /var/lib/private/serverqalqon-blocker
+	rm -f /var/lib/serverqalqon-blocker # a link of systemd
 	# Links left by "systemctl enable" when systemd was not running at removal.
 	rm -f /etc/systemd/system/multi-user.target.wants/serverqalqon-bot.service \
-		/etc/systemd/system/sockets.target.wants/serverqalqon-collector.socket
+		/etc/systemd/system/sockets.target.wants/serverqalqon-collector.socket \
+		/etc/systemd/system/multi-user.target.wants/serverqalqon-blocker.service \
+		/etc/systemd/system/sockets.target.wants/serverqalqon-blocker.socket
 	delete_user
 fi
 

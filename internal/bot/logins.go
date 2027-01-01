@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Yescrypt/serverqalqon/internal/blocker"
 	"github.com/Yescrypt/serverqalqon/internal/collector"
 	"github.com/Yescrypt/serverqalqon/internal/feeds"
 	"github.com/Yescrypt/serverqalqon/internal/model"
@@ -489,6 +490,7 @@ func (b *Bot) aboutIP(ctx context.Context, text string) error {
 	started := b.start(ctx, &b.ipBusy, ipTime, func(limited context.Context) func() {
 		info, infoErr := b.Server.IPInfo(limited, ip)
 		logins, warnings, loginsErr := b.Server.Logins(limited)
+		lists, blockErr := b.askBlocker(limited, blocker.Request{Op: blocker.OpList})
 		return func() {
 			if infoErr != nil && !errors.Is(infoErr, feeds.ErrNotPublic) {
 				slog.Warn("nothing is known about an address", "error", infoErr)
@@ -496,7 +498,14 @@ func (b *Bot) aboutIP(ctx context.Context, text string) error {
 			if loginsErr != nil {
 				slog.Warn("cannot read the logins", "error", loginsErr)
 			}
-			_ = b.send(ctx, b.ipText(ip.String(), info, infoErr, logins, warnings, loginsErr), nil)
+			text, rows := b.ipText(ip.String(), info, infoErr, logins, warnings, loginsErr), [][]telegram.Button(nil)
+			if model.Outside(ip) {
+				var state string
+				if state, rows = b.blockState(ctx, ip.String(), lists, blockErr); state != "" {
+					text += "\n\n" + state
+				}
+			}
+			_ = b.send(ctx, text, rows)
 		}
 	})
 	if !started {

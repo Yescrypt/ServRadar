@@ -38,6 +38,7 @@ var errStop = errors.New("setup stopped")
 type Options struct {
 	Lang              string // "uz" or "en", empty means ask
 	NewCode, NewToken bool
+	Blocking          string // "on", "off", empty means leave it
 }
 
 // System is everything that touches the machine, so tests can replace it.
@@ -53,6 +54,10 @@ type System struct {
 	Systemctl  func(ctx context.Context, args ...string) error
 	Now        func() time.Time
 	GroupID    int // group serverqalqon
+	// CheckBlocking asks the blocker whether its rules work here.
+	CheckBlocking func(ctx context.Context) error
+	// RemoveBlocks opens the server for everybody. The blocker is stopped.
+	RemoveBlocks func(ctx context.Context) error
 }
 
 type runner struct {
@@ -79,7 +84,7 @@ func Run(ctx context.Context, sys System, say func(key string, params map[string
 }
 
 func (r *runner) run(ctx context.Context, o Options) error {
-	again := o.NewCode || o.NewToken
+	again := o.NewCode || o.NewToken || o.Blocking != ""
 	if err := r.chooseLanguage(ctx, o.Lang, again); err != nil {
 		return err
 	}
@@ -88,6 +93,9 @@ func (r *runner) run(ctx context.Context, o Options) error {
 	}
 	if err := r.checkDir(); err != nil {
 		return err
+	}
+	if o.Blocking != "" {
+		return r.blocking(ctx, o.Blocking == "on")
 	}
 	if again {
 		return r.redo(ctx, o)

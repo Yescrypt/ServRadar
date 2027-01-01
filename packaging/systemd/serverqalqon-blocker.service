@@ -1,0 +1,50 @@
+# Off until the owner runs "serverqalqon setup --blocking on".
+[Unit]
+Description=ServerQalqon blocker (closes the server for single addresses)
+Documentation=https://github.com/Yescrypt/serverqalqon
+Requires=serverqalqon-blocker.socket
+After=serverqalqon-blocker.socket nftables.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/serverqalqon blocker
+# Not root: a user that exists only while this runs, with one right, to change
+# the network rules. Root could take over the server through other sockets.
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+Restart=on-failure
+RestartSec=10
+StateDirectory=serverqalqon-blocker
+StateDirectoryMode=0700
+UMask=0077
+# The addresses that are never blocked. Only root can change them.
+LoadCredential=pinned:/etc/serverqalqon/pinned
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# AF_NETLINK: the rules, and the addresses of this server.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~ptrace process_vm_readv process_vm_writev
+LimitCORE=0
+MemoryMax=100M
+
+[Install]
+WantedBy=multi-user.target

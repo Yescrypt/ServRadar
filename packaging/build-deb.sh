@@ -122,12 +122,14 @@ Architecture: $arch
 Maintainer: $maintainer
 Installed-Size: $size
 Depends: systemd, passwd, ca-certificates
+Suggests: nftables
 Section: admin
 Priority: optional
 Homepage: https://github.com/Yescrypt/ServerQalqon
 Description: tells you what is outdated or exposed on your server
  ServerQalqon looks for outdated packages and exposed settings and explains them
- to the owner in Telegram. It changes nothing on the server.
+ to the owner in Telegram. It changes nothing on the server, except that the
+ owner can switch on the blocking of addresses, which needs nftables.
 END
 
 # One thread and a fixed level: the result must not depend on the CPU count.

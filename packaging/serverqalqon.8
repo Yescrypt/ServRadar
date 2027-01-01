@@ -7,6 +7,10 @@ serverqalqon \- find outdated and exposed things on a server
 .BR uz | en ]
 .RB [ \-\-new\-code ]
 .RB [ \-\-new\-token ]
+.RB [ \-\-blocking
+.BR on | off ]
+.br
+.B serverqalqon blocking clear
 .br
 .B serverqalqon scan
 .RB [ \-\-json ]
@@ -27,7 +31,8 @@ serverqalqon \- find outdated and exposed things on a server
 .SH DESCRIPTION
 ServerQalqon looks for outdated packages and exposed settings on a server and
 explains them to the owner in Telegram. It changes nothing on the server, and
-no command sent in Telegram is ever run.
+no command sent in Telegram is ever run. The one exception is off until root
+switches it on: the owner can then block single addresses with a button.
 .SH COMMANDS
 .TP
 .B setup
@@ -38,7 +43,17 @@ chooses the language,
 .B \-\-new\-code
 makes a new code,
 .B \-\-new\-token
-replaces the token.
+replaces the token,
+.B \-\-blocking
+switches the blocking of addresses on or off and asks for the addresses that
+must never be blocked. It needs
+.BR nft (8).
+.TP
+.B blocking clear
+Unblock all addresses. Needs root.
+.TP
+.B blocker
+The helper that blocks addresses. systemd starts it.
 .TP
 .B scan
 Check once and print the result, without Telegram and without changing the
@@ -68,6 +83,12 @@ The bot token, readable by root only.
 .I /etc/serverqalqon/claim
 The one-time code that links the owner.
 .TP
+.I /etc/serverqalqon/pinned
+Addresses that are never blocked, readable by root only.
+.TP
+.I /var/lib/serverqalqon\-blocker/
+What is blocked now, and the addresses that the owner does not want blocked.
+.TP
 .I /var/lib/serverqalqon/
 The database and the owner, readable by the user
 .B serverqalqon
@@ -87,6 +108,7 @@ An error.
 The command line is wrong.
 .SH SEE ALSO
 .BR systemctl (1),
-.BR journalctl (1)
+.BR journalctl (1),
+.BR nft (8)
 .PP
 https://github.com/Yescrypt/ServerQalqon

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Yescrypt/serverqalqon/internal/blocker"
 	"github.com/Yescrypt/serverqalqon/internal/checks"
 	"github.com/Yescrypt/serverqalqon/internal/collectclient"
 	"github.com/Yescrypt/serverqalqon/internal/collector"
@@ -102,6 +103,11 @@ func hideOwn(logins *model.Logins, own []net.Addr) {
 // IPInfo asks the internet about an address.
 func (l *Local) IPInfo(ctx context.Context, ip netip.Addr) (feeds.IPInfo, error) {
 	return l.Data.IPInfo(ctx, ip)
+}
+
+// Blocker asks the helper that can block addresses.
+func (l *Local) Blocker(ctx context.Context, r blocker.Request) (blocker.Lists, error) {
+	return blocker.Ask(ctx, blocker.DefaultSocket, r)
 }
 
 // Ports lists the open ports. complete is false when some may be missing.

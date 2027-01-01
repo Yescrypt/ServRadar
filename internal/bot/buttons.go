@@ -63,7 +63,7 @@ func (b *Bot) act(ctx context.Context, c telegram.Callback) error {
 		return err
 	}
 	action, value, _ := strings.Cut(button.Action, " ")
-	// These only show something, they can be pressed again.
+	// These can be pressed again.
 	switch action {
 	case "open":
 		if _, err := b.Store.Finding(ctx, button.Fingerprint); err != nil {
@@ -82,6 +82,8 @@ func (b *Bot) act(ctx context.Context, c telegram.Callback) error {
 		return b.list(ctx, offset)
 	case "ip":
 		return b.aboutIP(ctx, value)
+	case "block", "block_for", "unblock", "allow", "disallow":
+		return b.changeBlock(ctx, action, value)
 	}
 	if action == "done" && b.busy {
 		return errBusy // it can be pressed again

@@ -88,6 +88,9 @@ const (
 	Failed     = Refusal("failed")   // the details are in the log of the blocker
 )
 
+// Refusals are all of them.
+var Refusals = []Refusal{BadRequest, NotPublic, OwnAddress, IsPinned, IsAllowed, Already, Full, TooMany, Failed}
+
 // ErrOff means that blocking was never switched on.
 var ErrOff = errors.New("blocking is off")
 

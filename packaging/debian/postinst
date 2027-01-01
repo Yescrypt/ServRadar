@@ -28,6 +28,15 @@ restart_services() {
 		echo "serverqalqon: the services did not restart, see: systemctl status serverqalqon-bot" >&2
 }
 
+# Blocks stay in the kernel meanwhile, so nobody gets in during the upgrade.
+restart_blocker() {
+	systemctl is-enabled --quiet serverqalqon-blocker.socket || return 0
+	systemctl stop serverqalqon-blocker.service &&
+		systemctl restart serverqalqon-blocker.socket &&
+		systemctl start serverqalqon-blocker.service ||
+		echo "serverqalqon: the blocker did not restart, see: systemctl status serverqalqon-blocker" >&2
+}
+
 [ "$1" = configure ] || exit 0
 
 check_user
@@ -43,6 +52,7 @@ make_data_folder
 set_up=
 if [ -d /run/systemd/system ]; then
 	systemctl daemon-reload
+	restart_blocker
 	if systemctl is-enabled --quiet serverqalqon-bot.service || systemctl is-active --quiet serverqalqon-bot.service; then
 		set_up=yes
 		restart_services

@@ -63,11 +63,13 @@ is "serverqalqon:serverqalqon 700" /var/lib/serverqalqon
 [ "$(id -Gn serverqalqon)" = serverqalqon ] || die "the user has other groups"
 [ ! -e /nonexistent ] || die "a home folder was created"
 for file in /usr/lib/systemd/system/serverqalqon-bot.service /usr/lib/systemd/system/serverqalqon-collector.service \
-	/usr/lib/systemd/system/serverqalqon-collector.socket /usr/share/man/man8/serverqalqon.8.gz \
+	/usr/lib/systemd/system/serverqalqon-collector.socket /usr/lib/systemd/system/serverqalqon-blocker.socket \
+	/usr/lib/systemd/system/serverqalqon-blocker.service /usr/share/man/man8/serverqalqon.8.gz \
 	/usr/share/doc/serverqalqon/config.toml.example /usr/share/doc/serverqalqon/copyright; do
 	is "root:root 644" "$file"
 done
-for unit in serverqalqon-bot.service serverqalqon-collector.socket serverqalqon-collector.service; do
+for unit in serverqalqon-bot.service serverqalqon-collector.socket serverqalqon-collector.service \
+	serverqalqon-blocker.socket serverqalqon-blocker.service; do
 	# The collector is "static": only the socket starts it.
 	[ "$(systemctl is-enabled "$unit")" != enabled ] || die "$unit is enabled before setup"
 	! systemctl is-active --quiet "$unit" || die "$unit is running before setup"
@@ -84,18 +86,45 @@ grep -q test-1 /etc/serverqalqon/config.toml || die "the settings changed"
 systemctl is-enabled --quiet serverqalqon-bot.service || die "the bot is no longer enabled"
 systemctl is-active --quiet serverqalqon-collector.socket || die "the socket is not running"
 
+step "blocking works without root rights, survives an upgrade and ends with the package"
+apt-get install -y nftables </dev/null
+ask() { # ask JSON, as the user of the bot
+	setpriv --reuid serverqalqon --regid serverqalqon --clear-groups python3 -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect("/run/serverqalqon/blocker.sock")
+s.sendall(sys.argv[1].encode()); s.shutdown(socket.SHUT_WR); print(s.makefile().read())' "$1"
+}
+blocked() { nft list table inet serverqalqon 2>/dev/null | grep -q 203.0.113.5; }
+echo 198.51.100.7 >/etc/serverqalqon/pinned
+systemctl enable --now serverqalqon-blocker.socket serverqalqon-blocker.service
+ask '{"v":1,"op":"block","ip":"203.0.113.5","for":"hour"}' | grep -q '"ip":"203.0.113.5"' || die "not blocked"
+blocked || die "the rules do not have the address"
+ask '{"v":1,"op":"block","ip":"198.51.100.7","for":"hour"}' | grep -q '"error":"pinned"' || die "a pinned address was blocked"
+pid=$(systemctl show -P MainPID serverqalqon-blocker.service)
+[ "$(awk '/^Uid/ { print $2 }' "/proc/$pid/status")" != 0 ] || die "the blocker is root"
+nft flush ruleset
+install_deb --reinstall
+ask '{"v":1,"op":"list"}' | grep -q '203.0.113.5' || die "the upgrade lost the block"
+blocked || die "the block is not back in the rules"
+serverqalqon blocking clear
+! blocked || die "clear left the block"
+ask '{"v":1,"op":"block","ip":"203.0.113.5","for":"hour"}' >/dev/null
+
 step "remove keeps the data"
 apt-get remove -y serverqalqon </dev/null
 [ ! -e /usr/bin/serverqalqon ] || die "the program is still there"
 [ -e /etc/serverqalqon/config.toml ] && [ -e /var/lib/serverqalqon/keep ] || die "data was deleted"
 getent passwd serverqalqon >/dev/null || die "the user was deleted"
 ! systemctl is-active --quiet serverqalqon-collector.socket || die "the socket is still running"
+! blocked || die "the address is blocked for ever"
+[ ! -e /run/serverqalqon/blocker.sock ] || die "the socket of the blocker is still there"
 
 step "purge deletes everything, twice is fine"
 install_deb
 purge
 dpkg --purge serverqalqon # apt does not know it any more
 [ ! -e /etc/serverqalqon ] && [ ! -e /var/lib/serverqalqon ] || die "folders are left"
+[ ! -e /var/lib/private/serverqalqon-blocker ] && [ ! -L /var/lib/serverqalqon-blocker ] || die "a folder of the blocker is left"
 ! getent passwd serverqalqon >/dev/null || die "the user is left"
 ! getent group serverqalqon >/dev/null || die "the group is left"
 [ ! -L /etc/systemd/system/multi-user.target.wants/serverqalqon-bot.service ] || die "an enable link is left"

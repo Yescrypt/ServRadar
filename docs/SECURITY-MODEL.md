@@ -1,7 +1,8 @@
 # Security model
 
 ServerQalqon is two processes. The part that talks to the internet is not root,
-and the part that is root does not talk to the internet.
+and the part that is root does not talk to the internet. A third one is off until you
+switch it on: see [Blocking addresses](#blocking-addresses).
 
 | | `serverqalqon-bot` | `serverqalqon-collector` |
 |---|---|---|
@@ -116,6 +117,8 @@ the services that need a restart come from the collector.
   once, and 5 wrong tries cancel it. Later the owner can only be changed with `owner_id` in
   `config.toml`.
 - Nothing that comes from Telegram is run or used as a name. A button holds only a random ID.
+  The only values taken from a message are the code and the address after `/ip`, which must
+  be one valid IP address.
 - Telegram gets the alias of the server, names of projects, containers and programs, folders of
   projects inside commands, package names and versions, and port numbers. It also gets
   the names and addresses of those who logged in with SSH, the addresses of those who failed, and
@@ -204,6 +207,31 @@ an address outside. `logins = false` under `[checks]` turns both off.
 - When the journal cannot be read or has too much, the owner is told: silence would look like
   nobody came.
 - An address of the server's own network cards is shown as "this server itself".
+
+## Blocking addresses
+
+Off until root runs `serverqalqon setup --blocking on`; Telegram cannot switch it on.
+
+- A third process does it, `serverqalqon-blocker`. It is not root: systemd makes a user for
+  it that exists only while it runs, with one capability, `CAP_NET_ADMIN`, and only unix and
+  netlink sockets. It runs one program, `/usr/sbin/nft`, and writes only its own folder.
+- It takes requests from root and from the user of the bot, and the kernel says who asks.
+  A request has one address and one of three lengths. Nothing of its text reaches `nft`:
+  the address is parsed and written again.
+- It refuses by itself, whatever the bot says: addresses that are not public, those of this
+  server, those that root has pinned, blocks longer than 7 days or made longer, more than
+  1000 blocks, more than 20 new ones in an hour. IPv6 is blocked as a /64.
+- Open connections are not cut, and the server can still connect to a blocked address, so
+  the bot cannot be silenced by blocking Telegram or a DNS server. Before the very first
+  block on a server without a firewall the kernel does not follow connections, so that
+  block can cut open ones of the blocked address.
+- The rules are written again every minute while somebody is blocked: another program may
+  have emptied them. A block ends in the kernel by itself, even when the blocker is dead.
+
+What is left: whoever has taken over the bot or your Telegram can block 20 addresses an
+hour that you have not pinned, such as a customer or a proxy in front of your sites, and can
+unblock an attacker. Whoever has taken over the blocker itself can change all network rules
+of the server, but reads no files of others and is not root.
 
 ## What we do not protect against
 
