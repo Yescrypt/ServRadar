@@ -1,0 +1,59 @@
+# Roadmap
+
+This plan may change. Later versions depend on feedback from users.
+
+## v0.1 (current)
+
+- Finds outdated packages in your projects and on the system.
+- Finds software that is no longer supported.
+- Finds open ports, unsafe SSH settings and secret files that others can read.
+- Explains each problem in Telegram, in Uzbek or English.
+- You fix the problem, press "done", and ServRadar checks again.
+- Changes nothing on your server. No telemetry, no open port, no Telegram commands run.
+
+## Planned
+
+### v0.2: Logins and server health
+
+- Report successful SSH logins, with user, IP and method. Quiet for known IPs.
+- `/kim` command: who is logged in now.
+- Daily summary of failed login attempts.
+- Alert when one IP fails many times and then logs in.
+- FTP checks (vsftpd first, then proftpd).
+- Report new users, SSH keys, cron jobs, systemd services and `sudo` use.
+- Heartbeat: an outside service is told the server is alive.
+- Health checks: full disk, SSL certificate expiry, backup freshness.
+- fail2ban, read only: show its state and daily blocks. ServRadar does not change it.
+
+### v0.3: Wider coverage
+
+- WordPress plugins and themes.
+- Ready apps: n8n, Coolify, Ollama, cPanel, aaPanel.
+- Node versions installed with nvm.
+- Secret file checks for Apache and Caddy.
+- Go, Ruby and Java projects.
+- PDF report, protected with a password, made only when the owner asks.
+- Email as a second channel.
+- Link to a news post about a CVE, when one exists.
+
+### v0.4: Signs of attack
+
+- Web shell: a web user starts a shell.
+- Reverse shell: a shell connects to an outside IP.
+- Processes started from `/tmp` or `/dev/shm`.
+- Web or database user connects to a new outside address.
+- New `.php` files in upload folders.
+- Suricata alerts from `eve.json`, only if the owner installed Suricata.
+
+## Not planned
+
+- Automatic updates.
+- Running commands from Telegram.
+- Blocking IP addresses. fail2ban does that.
+- Our own IDS or IPS engine.
+- A web panel.
+- Managing fail2ban or Suricata.
+
+## Open question
+
+Should the "This was not me" button end the session? That would break the rule that ServRadar changes nothing. For now the button only shows what to do.

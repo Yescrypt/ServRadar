@@ -1,11 +1,32 @@
 # ServRadar
 
+[O'zbekcha](README.uz.md)
+
 ServRadar finds what is outdated or left open on your Linux server and explains
 it to you in Telegram, in plain words (Uzbek or English). You fix it, press
 "done", and ServRadar checks again.
 
 It looks at the packages of your projects and of the system, software that is no
 longer supported, open ports, SSH settings and secret files that others can read.
+
+A message looks like this:
+
+> 🟡 **server-1**, score: **95** / 100
+>
+> 6 projects checked. **1 job** for you:
+>
+> 🟡 1. 63 security updates are waiting
+
+## What it checks
+
+- **Projects** in Node.js, PHP (Composer) and Python, also inside running Docker
+  containers: packages with known holes, and versions without support.
+- **The system** (Ubuntu, Debian): waiting security updates, automatic updates that
+  are off, programs and the kernel that need a restart.
+- **Open ports:** databases, panels and AI servers that everybody can reach, also
+  the ones that Docker opens behind the back of UFW.
+- **SSH settings** that allow passwords.
+- **Secret files** such as `/.env` and `/.git` that your sites give to everybody.
 
 ## What it does not do
 
@@ -14,8 +35,44 @@ longer supported, open ports, SSH settings and secret files that others can read
 - No telemetry and no open port.
 - Commands sent in Telegram are never run.
 
-To find vulnerabilities it sends package names and versions to public databases.
-See [the security model](docs/SECURITY-MODEL.md) for what runs with which rights.
+## Limits
+
+- It will sometimes warn for nothing and sometimes miss something. We can make that
+  rarer, not zero.
+- Mistakes in your own code, such as an SQL injection, are not found. This does not
+  replace a pentest.
+- A score of 100 does not mean "the server is secure". It means "nothing was found
+  where we looked".
+- An attacker who is root can switch the bot off or lie to it.
+- Bot chats in Telegram are not end-to-end encrypted.
+- Not checked: Go, Ruby and Java projects, stopped containers, Podman, and Apache or
+  Caddy sites for secret files. The full list is in
+  [the security model](docs/SECURITY-MODEL.md#what-the-collector-may-miss).
+- ServRadar has no certificate. In Uzbekistan, state bodies and critical information
+  infrastructure must use certified protection tools (law O'RQ-764, article 19), so
+  it is not meant for them.
+
+## What leaves your server
+
+| Where | What is sent |
+|---|---|
+| Your Telegram bot | the name you gave the server, names of projects, packages and containers, folders, port numbers |
+| OSV (osv.dev) | package names and versions |
+| npm, PyPI, Packagist | the name of a package that needs an update |
+| EPSS (first.org) | CVE numbers |
+| CISA KEV, endoflife.date, GitHub | nothing, a list is downloaded |
+
+Names of private packages can be kept at home with `private_scopes` in the settings.
+Never written into a message or a request: passwords, file contents, the server's
+address. But like every website, these services see where a request comes from, and
+if a project folder is named like your domain, that name goes to your Telegram.
+
+## Security
+
+Two processes: the one that uses the internet is not root, and the one that is root
+does not use the internet, takes no parameters and only reads. What an attacker gets
+from each of them is written in [the security model](docs/SECURITY-MODEL.md).
+Found a hole? See [SECURITY.md](SECURITY.md).
 
 ## Requirements
 
@@ -28,6 +85,11 @@ See [the security model](docs/SECURITY-MODEL.md) for what runs with which rights
 
 **There is no release yet**, so neither way works today. Until then, build from
 source.
+
+1. In Telegram, write `/newbot` to [@BotFather](https://t.me/BotFather) and keep the token.
+2. Run the installer (below). It shows what it will install and asks first.
+3. Paste the token when it asks. You do not see it while typing.
+4. Send the code from the screen to your bot. The first report comes in a few minutes.
 
 ### One line
 
@@ -95,6 +157,10 @@ packaging/build-deb.sh 0.0.0 amd64 dist   # or arm64
 sudo apt install ./dist/servradar_0.0.0_amd64.deb
 sudo servradar setup
 ```
+
+## More
+
+[Roadmap](ROADMAP.md), [how to contribute](CONTRIBUTING.md), [the test lab](lab/README.md).
 
 ## License
 
