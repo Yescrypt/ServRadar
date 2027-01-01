@@ -2,7 +2,7 @@
 """Draws the pictures of the README: run it in this folder, it needs chromium and ffmpeg.
 
 The messages are made from the texts of the bot (locales/), with example data. The
-pictures of the Uzbek README are in uz/.
+pictures of each language are in its own folder, en/ or uz/.
 """
 import os, subprocess, tempfile, tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -179,7 +179,7 @@ def chats(folder, pictures):
 
 if __name__ == "__main__":
     shot(f"{HERE}/logo.png", (512, 512), f'<style>body{{background:transparent}}svg{{width:512px;display:block}}</style>{LOGO}')
-    for lang, folder in (("en", HERE), ("uz", f"{HERE}/uz")):
+    for lang, folder in (("en", f"{HERE}/en"), ("uz", f"{HERE}/uz")):
         os.makedirs(f"{folder}/screenshots", exist_ok=True)
         pictures = Pictures(lang)
         banner(f"{folder}/banner.png", (1600, 800), pictures)
