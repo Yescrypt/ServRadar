@@ -19,11 +19,11 @@ not begin with `serverqalqon-lab`.
 
 The test of the "Done" button, by hand:
 
-    cd /srv/lab-next && sudo npm install next@15 react@19 react-dom@19
+    cd /srv/lab-next && sudo npm install next@15 react@19 react-dom@19 && sudo npm run build
 
 Press "Done" in Telegram **without** restarting. The bot must say that the program
 still runs with the old version. Then run `sudo systemctl restart lab-next` and press
-it again: now it is solved.
+it again: now it is solved. Without the build the new version does not start.
 
 The attacks are in [HUJUM.md](HUJUM.md) (in Uzbek).
 
