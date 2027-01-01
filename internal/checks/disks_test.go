@@ -65,6 +65,9 @@ func TestJudgeDisks(t *testing.T) {
 	if f := judgeDisks([]disk{{"/", gigabyte, 96, 0}}).Findings[0]; !f.Unsure || f.Current != "96%, 1.0 GB" {
 		t.Errorf("a red one would fall and rise every hour: %+v", f)
 	}
+	if f := judgeDisks([]disk{{"/mnt/a b;$(x)", 5 << 20, 99, 0}}).Findings[0]; f.Subject != "/mnt/a?b???x?" || f.Current != "99%, 5 MB" {
+		t.Errorf("%+v", f)
+	}
 	if judgeDisks(nil).Covers(model.Finding{Subject: "/"}) {
 		t.Error("no disk was read, and that solved it")
 	}

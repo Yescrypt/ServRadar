@@ -24,7 +24,7 @@ const (
 
 	// Many addresses with a few tries each are one attack, and one message.
 	crowdGuesses = 100
-	crowdSize    = 20
+	crowdSize    = 10
 	crowd        = "crowd" // stands for all of them where the told ones are kept
 
 	usualDays  = 3 // as many must be known before something can be usual
@@ -135,6 +135,15 @@ func (b *Bot) newAttack(ctx context.Context, logins model.Logins, warnings []str
 					parts = append(parts, state)
 				}
 				rows = append(b.linkButtons(ip.String(), info), buttons...)
+			}
+			if key == crowd { // the next ones can be looked at with one press
+				others := []string{}
+				for _, other := range logins.Failed {
+					if other.Passwords > 0 && other.IP != f.IP && len(others) < 2 {
+						others = append(others, other.IP)
+					}
+				}
+				rows = append(rows, b.addressButtons(ctx, others)...)
 			}
 			parts = append(parts, b.t("bot.attack_fix", nil))
 			if key == crowd || len(b.plan.Attacks) == attacksMost-1 {

@@ -106,7 +106,13 @@ To install by hand, to update or to remove it, see [More about the installation]
 
 ### 🚨 Who attacks it
 - A message while somebody is guessing SSH passwords: address, country, city, provider, number of tries, and whether they got in.
-- Buttons: map, whois, kind of device (Shodan), reports of others (AbuseIPDB), and block.
+- Many addresses together are one attack and one message, also when each of them tries only a few times.
+- No flood of messages: in 3 days it learns how many tries are usual on your server, then it writes only when there are far more. The weekly report counts the rest. When SSH takes only keys, guessing is harmless and it stays quiet.
+- Buttons: map, whois, kind of device (Shodan), reports of others (AbuseIPDB), and block. With `shodan = true` in the settings the message itself says whether it looks like a router, a camera, a server or a VPN.
+
+### 🕵️ Signs that somebody got in
+- A new user who can log in, new admin rights, a second user equal to root.
+- A new service or cron file that no package brought, and a library that is loaded into every program (`/etc/ld.so.preload`).
 
 ### ⛔ Blocking from Telegram
 - Block an address for an hour, a day or a week with one button, and unblock it the same way.
@@ -122,6 +128,10 @@ To install by hand, to update or to remove it, see [More about the installation]
 ### 🔑 SSH and secret files
 - Logins with a password, for root too, and accounts without one.
 - `/.env`, `/.git` and backups that your Nginx sites give to everybody.
+
+### 💾 Before the site stops
+- A disk that is nearly full, by space or by number of files. A large disk with many free gigabytes makes no noise.
+- A certificate of your Nginx sites that was not renewed in time.
 
 ### 💬 Clear messages
 - Uzbek or English. 🔴 today, 🟡 this week, ⚪ no hurry.
@@ -216,6 +226,7 @@ it, never block it. `/blocks` shows both lists, `/ip 203.0.113.5` opens any addr
 | npm, PyPI, Packagist | the name of a package that needs an update, PyPI also its new version |
 | EPSS (first.org) | CVE numbers |
 | RIPEstat (ripe.net) | an address, when you press its button or it is guessing your SSH passwords |
+| Shodan InternetDB (shodan.io) | the same address, only when you switch it on with `shodan = true` under `[lookup]`; it is free for non-commercial use |
 | CISA KEV, endoflife.date, GitHub | nothing, a list is downloaded |
 
 Names of private packages can be kept at home with `private_scopes` in the settings.

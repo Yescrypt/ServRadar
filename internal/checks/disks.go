@@ -95,6 +95,24 @@ func (d disk) level(percent, free float64) model.Severity {
 	return ""
 }
 
+// name is also a part of the command that we show. For a shell "?" is any
+// character, so the command still finds the folder.
+func (d disk) name() string {
+	return strings.Map(func(r rune) rune {
+		if r == '/' || r == '.' || r == '_' || r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return '?'
+	}, model.CleanName(d.mount))
+}
+
+func size(bytes uint64) string {
+	if bytes < gigabyte {
+		return strconv.FormatUint(bytes>>20, 10) + " MB"
+	}
+	return fmt.Sprintf("%.1f GB", float64(bytes)/gigabyte)
+}
+
 func judgeDisks(disks []disk) Result {
 	result := Result{}
 	for _, d := range disks {
@@ -102,8 +120,8 @@ func judgeDisks(disks []disk) Result {
 		if level == "" {
 			continue
 		}
-		f := finding(KindDisk, level, model.CleanName(d.mount), ReasonDiskFull)
-		f.Current = strconv.Itoa(int(math.Floor(d.full))) + "%, " + fmt.Sprintf("%.1f", float64(d.free)/gigabyte) + " GB"
+		f := finding(KindDisk, level, d.name(), ReasonDiskFull)
+		f.Current = strconv.Itoa(int(math.Floor(d.full))) + "%, " + size(d.free)
 		if d.filesInUse >= 90 && d.full < 90 {
 			f.Reasons, f.Current = []string{ReasonDiskFiles}, strconv.Itoa(int(d.filesInUse))+"%"
 		}
@@ -112,7 +130,7 @@ func judgeDisks(disks []disk) Result {
 		result.Findings = append(result.Findings, f)
 	}
 	result.Covers = func(f model.Finding) bool {
-		i := slices.IndexFunc(disks, func(d disk) bool { return model.CleanName(d.mount) == f.Subject })
+		i := slices.IndexFunc(disks, func(d disk) bool { return d.name() == f.Subject })
 		return i < 0 && len(disks) > 0 || i >= 0 && disks[i].level(85, 25) == ""
 	}
 	return result

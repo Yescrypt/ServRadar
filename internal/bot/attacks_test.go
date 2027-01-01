@@ -71,7 +71,7 @@ func TestAttackIsTold(t *testing.T) {
 func TestUsualAttacksAreQuiet(t *testing.T) {
 	w := linked(t, "en")
 	attack := func(ip string, guesses, guessers int) int {
-		w.server.logins.Failed = []model.FailedLogins{{IP: ip, Count: 100, Passwords: 100, Last: w.now}}
+		w.server.logins.Failed = []model.FailedLogins{{IP: ip, Count: 100, Passwords: 100, Last: w.now}, {IP: "192.0.2.99", Count: 9, Passwords: 9}}
 		w.server.logins.Guesses, w.server.logins.Guessers = guesses, guessers
 		return having(w.told(), "guessing SSH passwords")
 	}
@@ -79,6 +79,7 @@ func TestUsualAttacksAreQuiet(t *testing.T) {
 		if told := attack("192.0.2.9", 2000, 40); told != 1 { // all of them in one message
 			t.Errorf("day %d: told %d times", i, told)
 		}
+		w.data(w.telegram.last(), "192.0.2.99")
 		if told := attack("192.0.2.8", 2000, 40); told != 0 {
 			t.Errorf("day %d: another one of the crowd was told", i)
 		}

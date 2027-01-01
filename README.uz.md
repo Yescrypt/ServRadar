@@ -110,7 +110,13 @@ Yangilash va o'chirish [pastda](#update), qo'lda o'rnatish [inglizcha README](RE
 
 ### 🚨 Kim hujum qilyapti
 - Kimdir SSH parolini terayotganida xabar: manzil, davlat, shahar, provayder, necha marta uringani va kira olgan-olmagani.
-- Tugmalar: xarita, whois, qurilma turi (Shodan), boshqalarning shikoyatlari (AbuseIPDB) va bloklash.
+- Ko'p manzil birga hujum qilsa, har biri oz-ozdan urinsa ham, bitta hujum deb ko'radi va bitta xabar yozadi.
+- Chatni to'ldirmaydi: serveringizda odatda qancha urinish bo'lishini 3 kunda o'rganadi, keyin faqat odatdagidan ancha ko'p bo'lsa yozadi. Qolgani haftalik hisobotda sanaladi. SSH'ga faqat kalit bilan kirilsa, parol terish zararsiz, shuning uchun jim turadi.
+- Tugmalar: xarita, whois, qurilma turi (Shodan), boshqalarning shikoyatlari (AbuseIPDB) va bloklash. Sozlamada `shodan = true` qilsangiz, router, kamera, server yoki VPN'ga o'xshashini xabarning o'zi aytadi.
+
+### 🕵️ Kimdir kirib olganining izlari
+- Serverga kira oladigan yangi user, yangi admin huquqi, root bilan teng ikkinchi user.
+- Hech qaysi paketga tegishli bo'lmagan yangi servis yoki cron fayli va har bir dasturga yuklanadigan kutubxona (`/etc/ld.so.preload`).
 
 ### ⛔ Telegram'dan bloklash
 - Manzilni bitta tugma bilan 1 soat, 1 kun yoki 7 kunga bloklaysiz, blokdan ham shunday chiqarasiz.
@@ -126,6 +132,10 @@ Yangilash va o'chirish [pastda](#update), qo'lda o'rnatish [inglizcha README](RE
 ### 🔑 SSH va maxfiy fayllar
 - Parol bilan kirish (root uchun ham) va parolsiz akkauntlar.
 - Nginx saytlaringiz hammaga berib yuborayotgan `/.env`, `/.git` va zaxira nusxalar.
+
+### 💾 Sayt to'xtab qolmasidan oldin
+- To'lib qolayotgan disk: joyi ham, fayllar soni ham. Ko'p gigabayti bo'sh katta disk bekorga bezovta qilmaydi.
+- Nginx saytingizning vaqtida yangilanmagan sertifikati.
 
 ### 💬 Tushunarli xabarlar
 - O'zbekcha yoki inglizcha. 🔴 bugun, 🟡 shu hafta, ⚪ shoshilmasa bo'ladi.
@@ -208,6 +218,7 @@ U siz ishlaydigan manzillarni so'raydi, ularni keyin bloklab bo'lmaydi. Shundan 
 | npm, PyPI, Packagist | yangilash kerak bo'lgan paketning nomi, PyPI'ga yangi versiyasi ham |
 | EPSS (first.org) | CVE raqamlari |
 | RIPEstat (ripe.net) | IP manzil: siz tugmasini bossangiz, `/ip` yozsangiz yoki u SSH parolini terayotgan bo'lsa |
+| Shodan InternetDB (shodan.io) | o'sha IP manzil, faqat sozlamaning `[lookup]` bo'limida `shodan = true` qilsangiz; notijorat foydalanish uchun bepul |
 | CISA KEV, endoflife.date, GitHub | hech narsa, tayyor ro'yxat yuklab olinadi |
 
 Ichki paketlaringiz nomi hech qayerga ketmasligi uchun sozlamada `private_scopes` bor. Xabar va so'rovlarga parol, fayl mazmuni va server manzili yozilmaydi. Lekin har qanday sayt kabi, bu xizmatlar ham so'rov qaysi manzildan kelganini ko'radi. Loyiha papkasi domeningiz nomi bilan atalgan bo'lsa, u nom Telegram'ingizga boradi.

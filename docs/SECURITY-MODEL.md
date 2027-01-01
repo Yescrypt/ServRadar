@@ -74,6 +74,7 @@ HTTPS, and follows a redirect only on the same host.
 | EPSS | CVE numbers |
 | CISA KEV, endoflife.date | nothing |
 | RIPEstat (stat.ripe.net) | the address whose button the owner pressed or who is guessing SSH passwords (at most 3 a day), never one of an inside network |
+| Shodan InternetDB (internetdb.shodan.io) | the same address, only with `shodan = true` under `[lookup]`; off at first, because it is free only for non-commercial use |
 | GitHub (releases of ServerQalqon, once a day) | nothing; `new_version = false` turns it off |
 
 Names that match `private_scopes`, and versions that are not plain versions (they can hold a git
@@ -201,12 +202,40 @@ an address outside. `logins = false` under `[checks]` turns both off.
   by mistake.
 - The country and the city of an address are a guess of a public database. With a VPN they
   are those of the VPN.
+- Password guessing is told at once only when it is news: at least 30 wrong passwords from one
+  address, or 100 from at least 10 addresses, and the last one a few minutes ago. After 3 days
+  the middle day of the last 7 is "usual", and only three times as much is told. So somebody who
+  guesses a little more every day gets no message of his own. **A login is always judged for
+  itself**, whatever is usual. The collector reads at most 10,000 failed lines a day.
+- A login with a key is never called a guessed password. Wrong passwords before it are mentioned
+  when the place is new.
+- When sshd surely takes no passwords (no `Match` block, no unread settings), guessing is not told.
 - The command line of a shell is not read: it can contain a password.
 - Each user has a limit of 5 messages a day, and 5 red ones. What is over it comes in one message
   with the number for each user, so a guest cannot hide a login of root.
 - When the journal cannot be read or has too much, the owner is told: silence would look like
   nobody came.
 - An address of the server's own network cards is shown as "this server itself".
+
+## New users, services and cron files
+
+Every two minutes the bot reads `/etc/passwd`, `/etc/group`, `/etc/ld.so.preload`,
+`/etc/systemd/system` and `/etc/cron.*`, which everybody may read, so the collector has no part in
+it. What was there at the first look is known. `logins = false` turns this off, too.
+
+- Not seen: SSH keys, `sudoers` files and the crontabs of users (only root may read them), changes
+  inside a known file, users of LDAP, system users below 1000 without admin rights, and links.
+- A file that belongs to a package is not told. dpkg answers that, and root could lie to it.
+- Somebody who is root can also change the database of the bot. This finds what scripts and
+  careless people leave, not an attacker who knows ServerQalqon.
+
+## Disks and certificates
+
+- Full disks are read with `statfs`. A `/home` on a disk of its own is hidden from the bot by
+  systemd and is not checked.
+- Certificates are read by connecting to the sites of Nginx on this server. Those of Apache, Caddy
+  and containers, self-signed ones, and those for another name are not judged. Telegram gets the
+  date, not the domain.
 
 ## Blocking addresses
 
