@@ -138,7 +138,7 @@ show_plan() {
 		cat <<'PLAN'
   /usr/bin/servradar          dastur
   /usr/lib/systemd/system/    3 ta servis fayli (servradar-*)
-  /etc/servradar/             sozlama va bot tokeni (tokenni faqat root o'qiydi)
+  /etc/servradar/             sozlama va bot tokeni (token faylini faqat root o'qiydi)
   /var/lib/servradar/         baza
   /run/servradar/             ikki qism orasidagi aloqa
 
@@ -152,7 +152,7 @@ PLAN
 		cat <<'PLAN'
   /usr/bin/servradar          the program
   /usr/lib/systemd/system/    3 service files (servradar-*)
-  /etc/servradar/             settings and the bot token (only root reads the token)
+  /etc/servradar/             settings and the bot token (only root can read its file)
   /var/lib/servradar/         database
   /run/servradar/             how the two parts talk
 
@@ -192,7 +192,8 @@ download_and_check() {
 
 	download SHA256SUMS
 	download SHA256SUMS.sig
-	printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$PUBLIC_KEY" >"$WORK/pub.pem"
+	PEM=$(printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----' "$PUBLIC_KEY")
+	printf '%s\n' "$PEM" >"$WORK/pub.pem"
 	openssl pkeyutl -verify -pubin -inkey "$WORK/pub.pem" -rawin \
 		-in "$WORK/SHA256SUMS" -sigfile "$WORK/SHA256SUMS.sig" >/dev/null 2>&1 ||
 		die "SHA256SUMS imzosi noto'g'ri. Fayllar almashtirilgan bo'lishi mumkin." 'the signature of SHA256SUMS is wrong. Somebody may have changed the files.'
@@ -208,21 +209,28 @@ download_and_check() {
 	ok "$PACKAGE: hash to'g'ri" "$PACKAGE: the hash is correct"
 }
 
-# as_root runs its text as root, with the package, its name and its hash.
-# The user's folder can be changed by every program of that user, so root makes
-# its own copy, checks that copy and installs nothing else. The folder is open
-# for reading because apt reads the file as the user _apt.
+# Root trusts nothing from the folder of the user: every program of that user can
+# change it after our check. So root copies the three files, checks the signature
+# and the hash of its own copies and installs only those. The key and the name come
+# as arguments. The package is opened for reading at the very end, because apt
+# reads it as the user _apt.
 # needrestart is switched off, or it may restart other services of the server.
 # shellcheck disable=SC2016 # the inner shell expands the variables
 AS_ROOT='
 set -eu
-umask 022
+umask 077
 copy=$(mktemp -d /tmp/servradar-root.XXXXXXXXXX)
 trap "rm -rf \"$copy\"" EXIT
 trap "exit 130" INT TERM HUP
+for file in SHA256SUMS SHA256SUMS.sig "$2"; do cp -- "$1/$file" "$copy/$file"; done
+cd "$copy"
+printf "%s\n" "$3" >pub.pem
+openssl pkeyutl -verify -pubin -inkey pub.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig >/dev/null 2>&1 || exit 42
+awk -v name="$2" "\$2 == name" SHA256SUMS >wanted
+[ "$(wc -l <wanted)" -eq 1 ] || exit 42
+sha256sum -c --status wanted || exit 42
+chmod 0644 "$2"
 chmod 0755 "$copy"
-cp -- "$1" "$copy/$2"
-printf "%s  %s\n" "$3" "$copy/$2" | sha256sum -c --status || exit 42
 DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y -o DPkg::Lock::Timeout=300 "$copy/$2" </dev/null
 '
 
@@ -233,10 +241,10 @@ install_package() {
 			'      sudo may ask for your password now: root is needed to install the package and start the services.'
 	fi
 	status=0
-	$SUDO sh -c "$AS_ROOT" sh "$WORK/$PACKAGE" "$PACKAGE" "$HASH" </dev/null || status=$?
+	$SUDO sh -c "$AS_ROOT" sh "$WORK" "$PACKAGE" "$PEM" </dev/null || status=$?
 	case $status in
 	0) ;;
-	42) die "$PACKAGE tekshiruvdan keyin almashtirilgan. U o'rnatilmadi." "$PACKAGE was changed after the check. It was not installed." ;;
+	42) die "fayllar tekshiruvdan keyin almashtirilgan." 'the files were changed after the check.' ;;
 	*) die "apt paketni o'rnatmadi, sababi yuqorida." 'apt did not install the package, the reason is above.' ;;
 	esac
 	ok "ServRadar $VERSION o'rnatildi" "ServRadar $VERSION is installed"
@@ -244,14 +252,26 @@ install_package() {
 
 set_up() {
 	if is_set_up; then
-		step 3 'Sozlama saqlandi, servislar yangi versiyada' 'The settings were kept, the services run the new version'
+		step 3 "Sozlama saqlandi, hech narsa so'ralmaydi" 'The settings were kept, there is nothing to ask'
 		return
 	fi
 	step 3 'Sozlash' 'Setting up'
-	$SUDO servradar setup --lang "$UI" </dev/tty || {
-		printf '\n%s%s%s sudo servradar setup\n\n' "$RED" "$(t "Dastur o'rnatildi, lekin sozlanmadi. Davom ettirish:" 'The program is installed but not set up. To go on:')" "$RESET" >&2
-		exit 1
-	}
+	$SUDO servradar setup --lang "$UI" </dev/tty ||
+		unfinished "Dastur o'rnatildi, lekin sozlanmadi. Davom ettirish:" 'The program is installed but not set up. To go on:' 'sudo servradar setup'
+}
+
+unfinished() {
+	printf '\n%s%s%s %s\n\n' "$RED" "$(t "$1" "$2")" "$RESET" "$3" >&2
+	exit 1
+}
+
+# "Ready" would be a lie if the bot does not run: nobody would watch the server.
+check_running() {
+	sleep 3 # a bot that fails does it at once
+	for unit in servradar-bot.service servradar-collector.socket; do
+		systemctl is-active --quiet "$unit" || unfinished "ServRadar o'rnatildi, lekin ishlamayapti. Yoqish:" 'ServRadar is installed but does not run. Start it:' \
+			'sudo systemctl restart servradar-collector.socket servradar-bot; systemctl status servradar-bot'
+	done
 }
 
 finish() {
@@ -282,12 +302,15 @@ main() {
 	# A subshell: in some shells a failed redirection ends the whole script.
 	(: </dev/tty) 2>/dev/null || die "terminal topilmadi, savol berib bo'lmaydi." 'there is no terminal to ask questions in.'
 	choose_language
-	[ -n "$VERSION" ] && [ -n "$PUBLIC_KEY" ] || die "birinchi reliz hali chiqmagan." 'there is no release yet.'
+	if [ -z "$VERSION" ] || [ -z "$PUBLIC_KEY" ]; then
+		die "birinchi reliz hali chiqmagan." 'there is no release yet.'
+	fi
 	check_system
 	show_plan
 	download_and_check
 	install_package
 	set_up
+	check_running
 	finish
 }
 

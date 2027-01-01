@@ -189,9 +189,17 @@ def test_refusals():
     good_release()
 
     # The package is swapped at the last moment: when sudo is called.
-    swap = f"#!/bin/sh\\nfor f in /tmp/servradar-install.*/*.deb; do echo bad >>$f; done\\nexec {WORK}/sudo \"$@\"\\n"
-    refused("a package swapped after the check", "was changed after the check", YES,
-            before=f"touch {WORK}/sudo && mount --bind /usr/bin/sudo {WORK}/sudo && " + instead("/usr/bin/sudo", swap))
+    def at_sudo(what, command):
+        fake = f"#!/bin/sh\\ncd /tmp/servradar-install.*\\n{command}\\ncd /\\nexec {WORK}/sudo \"$@\"\\n"
+        refused(what, "changed after the check", YES,
+                before=f"touch {WORK}/sudo && mount --bind /usr/bin/sudo {WORK}/sudo && " + instead("/usr/bin/sudo", fake))
+
+    at_sudo("a package swapped after the check", "echo bad >>" + NAME)
+    at_sudo("a package and its list swapped after the check", f"echo bad >>{NAME}; sha256sum {NAME} >SHA256SUMS")
+    # The attacker signs with a key of their own and swaps the key file too.
+    at_sudo("everything swapped after the check", f"echo bad >>{NAME}; sha256sum {NAME} >SHA256SUMS; "
+            f"openssl pkeyutl -sign -rawin -inkey {WORK}/other.key -in SHA256SUMS -out SHA256SUMS.sig; "
+            f"openssl pkey -in {WORK}/other.key -pubout >pub.pem")
 
 
 def watch_token(stop, found):
@@ -229,6 +237,7 @@ def test_install(user):
     check("the token is in no argument or environment", not found, str(found))
     check("the token is not in the journal", TOKEN not in run("journalctl", "-b", "--no-pager").stdout)
     check("the bot runs", run("systemctl", "is-active", "servradar-bot", ok=False).stdout.strip() == "active")
+    check("apt reads the package as _apt", "unsandboxed" not in shown, shown)
     check("no temporary files", not glob.glob("/tmp/servradar-*"))
 
     kept = ["/etc/servradar/config.toml", "/etc/servradar/token", "/etc/servradar/claim"]
@@ -238,6 +247,10 @@ def test_install(user):
     check("settings, token and database are kept",
           old == [read(p) for p in kept] and database == os.stat("/var/lib/servradar/servradar.db").st_ino)
     check("the bot runs again", run("systemctl", "is-active", "servradar-bot", ok=False).stdout.strip() == "active")
+
+    run("systemctl", "stop", "servradar-bot")
+    status, shown = install(YES, user=user, before=before)
+    check("a bot that does not run is not called ready", status == 1 and "does not run" in shown and "is ready" not in shown, shown)
 
     run("apt-get", "purge", "-y", "servradar", stdin=subprocess.DEVNULL)
     check("purge leaves nothing", nothing_left())
@@ -282,6 +295,7 @@ os.chdir(WORK)
 try:
     for key in ("sign.key", "other.key"):
         run("openssl", "genpkey", "-algorithm", "ed25519", "-out", key)
+        os.chmod(key, 0o644)  # the swap test signs as the user
     public = run("openssl", "pkey", "-in", "sign.key", "-pubout").stdout.splitlines()[1]
     # Only the two values of a release are filled in, everything else is the real script.
     script, n = re.subn(r"(?m)^\tVERSION='.*'$", f"\tVERSION='{VERSION}'", script)

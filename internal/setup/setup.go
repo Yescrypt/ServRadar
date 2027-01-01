@@ -128,15 +128,13 @@ func (r *runner) install(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := r.systemctl(ctx, "enable", socketUnit, botUnit); err != nil {
-		return err
-	}
 	if err := r.systemctl(ctx, "restart", socketUnit, botUnit); err != nil {
 		return err
 	}
 	r.print("setup.bot", "bot", username)
 	r.showCode(code)
-	return nil
+	// Last, because install.sh takes an enabled bot for a finished setup.
+	return r.systemctl(ctx, "enable", socketUnit, botUnit)
 }
 
 // redo handles --new-token and --new-code on an installed server.

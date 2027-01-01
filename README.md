@@ -62,17 +62,17 @@ openssl pkeyutl -verify -pubin -inkey servradar-release.pub -rawin \
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-Go on only if both say it is fine:
+Go on only if both say it is fine. Write the exact name that got the "OK":
 
 ```sh
-sudo apt install ./servradar_*.deb
+sudo apt install ./servradar_VERSION_ARCH.deb
 sudo servradar setup
 ```
 
 ## Update
 
-Run the one line again, or download the new version, check it the same way and run
-`sudo apt install ./servradar_*.deb`. Settings, token and data are kept.
+Run the one line again, or download the new version, check it the same way and
+install it with apt. Settings, token and data are kept.
 
 ## Removal
 

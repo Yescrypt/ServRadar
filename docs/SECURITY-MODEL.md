@@ -137,7 +137,8 @@ the services that need a restart come from the collector.
   hash of the package. Root makes its own copy and checks it again, so the file cannot be swapped
   in between. The version is fixed in the script: an old release with a correct signature is refused.
 - The key that checks the signature is in the same repository as the script. Somebody who takes over
-  the repository can change both. Who does not want to trust that installs by hand.
+  the repository can change both. Installing by hand has the same limit, unless you have kept the
+  key from an earlier time.
 - ServRadar never updates itself. It only tells that there is a new version.
 - A release is built twice, by CI and by the maintainer, and is signed only if both files are the
   same. The key is not in CI. See [RELEASE.md](RELEASE.md).

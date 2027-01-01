@@ -187,7 +187,7 @@ func TestInstall(t *testing.T) {
 	if err != nil || cfg.ServerName != "server-1" {
 		t.Errorf("config: %q %v", cfg.ServerName, err)
 	}
-	want := []string{"enable " + socketUnit + " " + botUnit, "restart " + socketUnit + " " + botUnit}
+	want := []string{"restart " + socketUnit + " " + botUnit, "enable " + socketUnit + " " + botUnit}
 	if !slices.Equal(f.commands, want) {
 		t.Errorf("commands %v", f.commands)
 	}
@@ -481,7 +481,12 @@ func TestNewCodeAndToken(t *testing.T) {
 func TestSystemctlFailureThenAgain(t *testing.T) {
 	f := newFake(t)
 	good := f.sys.Systemctl
-	f.sys.Systemctl = func(context.Context, ...string) error { return errors.New("no unit") }
+	f.sys.Systemctl = func(_ context.Context, args ...string) error {
+		if args[0] == "enable" { // install.sh would skip the setup next time
+			t.Error("enabled before the services run and the code is shown")
+		}
+		return errors.New("no unit")
+	}
 	if f.run("\n", Options{Lang: "en"}) == nil {
 		t.Fatal("error lost")
 	}
