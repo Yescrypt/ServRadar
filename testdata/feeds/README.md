@@ -18,3 +18,6 @@ Real answers, fetched on 2026-12-31, made smaller by hand:
 - `github-releases-cli.json`: the 2 newest releases of cli/cli, fetched on 2027-01-01; most fields and
   the assets are removed, the texts are cut. It shows the format, ours has the same.
 - `github-releases-serverqalqon.json`: complete answer for our own repository on 2027-01-01, still empty.
+- `ripe-*.json`: complete answers of stat.ripe.net on 2027-01-01 about 193.0.6.139, an address of the
+  RIPE NCC itself. `ripe-geo.json` is about its IPv6 address, because that one has a city, and
+  `ripe-geo-unknown.json` about 1.1.1.1, whose country is "?".

@@ -42,6 +42,7 @@ var allowedHosts = map[string]bool{
 	"registry.npmjs.org": true,
 	"pypi.org":           true,
 	"repo.packagist.org": true,
+	"stat.ripe.net":      true,
 }
 
 var (
