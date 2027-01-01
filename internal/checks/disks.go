@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/Yescrypt/serverqalqon/internal/assess"
 	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
@@ -39,14 +40,15 @@ func Disks() Check {
 		if err != nil {
 			return Result{}, err
 		}
-		return judgeDisks(readDisks(mounts, syscall.Statfs)), nil
+		disks, hidden := readDisks(mounts, syscall.Statfs)
+		return judgeDisks(disks, hidden), nil
 	}}
 }
 
 // readDisks leaves out a disk that is mounted a second time, as systemd does it
-// for the private folders of a service.
-func readDisks(mountinfo []byte, ask func(string, *syscall.Statfs_t) error) []disk {
-	disks, seen := []disk{}, map[string]bool{}
+// for the private folders of a service. hidden are those that gave no answer.
+func readDisks(mountinfo []byte, ask func(string, *syscall.Statfs_t) error) (disks []disk, hidden []string) {
+	seen := map[string]bool{}
 	for line := range bytes.Lines(mountinfo) { // "35 2 259:2 / / rw shared:1 - ext4 /dev/sda1 rw"
 		before, after, found := strings.Cut(string(line), " - ")
 		place, kind := strings.Fields(before), strings.Fields(after)
@@ -63,6 +65,7 @@ func readDisks(mountinfo []byte, ask func(string, *syscall.Statfs_t) error) []di
 		}
 		var s syscall.Statfs_t
 		if ask(mount, &s) != nil || s.Blocks == 0 || s.Bfree > s.Blocks {
+			hidden = append(hidden, mount)
 			continue
 		}
 		seen[id] = true
@@ -74,7 +77,7 @@ func readDisks(mountinfo []byte, ask func(string, *syscall.Statfs_t) error) []di
 		}
 		disks = append(disks, d)
 	}
-	return disks
+	return disks, hidden
 }
 
 // unescapeMount: the kernel writes a space as \040.
@@ -113,8 +116,11 @@ func size(bytes uint64) string {
 	return fmt.Sprintf("%.1f GB", float64(bytes)/gigabyte)
 }
 
-func judgeDisks(disks []disk) Result {
+func judgeDisks(disks []disk, hidden []string) Result {
 	result := Result{}
+	for _, mount := range hidden {
+		result.Notes = append(result.Notes, assess.Note{Code: "disk_unknown", Params: map[string]string{"folder": disk{mount: mount}.name()}})
+	}
 	for _, d := range disks {
 		level := d.level(90, 20)
 		if level == "" {
@@ -127,11 +133,21 @@ func judgeDisks(disks []disk) Result {
 		}
 		// Around the limit it must not be solved and found again every hour.
 		f.Unsure = level == model.Yellow && d.level(88, 24) == model.Red
-		result.Findings = append(result.Findings, f)
+		// Two names can look the same after name().
+		if i := slices.IndexFunc(result.Findings, func(other model.Finding) bool { return other.Fingerprint == f.Fingerprint }); i < 0 {
+			result.Findings = append(result.Findings, f)
+		} else if f.Severity.Rank() > result.Findings[i].Severity.Rank() {
+			result.Findings[i] = f
+		}
 	}
 	result.Covers = func(f model.Finding) bool {
-		i := slices.IndexFunc(disks, func(d disk) bool { return d.name() == f.Subject })
-		return i < 0 && len(disks) > 0 || i >= 0 && disks[i].level(85, 25) == ""
+		for _, d := range disks {
+			if d.name() == f.Subject && d.level(85, 25) != "" {
+				return false
+			}
+		}
+		// One that is not there any more is no problem, one that we cannot see may be.
+		return len(disks) > 0 && !slices.ContainsFunc(hidden, func(mount string) bool { return disk{mount: mount}.name() == f.Subject })
 	}
 	return result
 }

@@ -5,6 +5,9 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"math/rand/v2"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/Yescrypt/serverqalqon/internal/assess"
@@ -39,20 +42,31 @@ func (c secretCheck) certificates(now func() time.Time) Check {
 		limited, cancel := context.WithTimeout(ctx, secretTotalTime)
 		defer cancel()
 		asked := map[string]bool{}
-		for _, domain := range scan.domains[:min(len(scan.domains), maxSecretDomains)] {
-			// The first site is the one on port 443, if there is any with HTTPS.
-			if len(domain.sites) == 0 || !domain.sites[0].tls || domain.sites[0].inside {
+		missed := config.dropped
+		// As in secretScan.all: the sites of one owner must not always use up the time.
+		rand.Shuffle(len(scan.domains), func(i, j int) { scan.domains[i], scan.domains[j] = scan.domains[j], scan.domains[i] })
+		for i, domain := range scan.domains {
+			if i >= maxSecretDomains || limited.Err() != nil {
+				missed++
+				continue
+			}
+			site := slices.IndexFunc(domain.sites, func(s secretSite) bool { return s.tls && !s.inside }) // port 443 first
+			if site < 0 {
 				asked[domain.name] = true
 				continue
 			}
-			certificate := scan.certificate(limited, domain)
+			certificate := scan.certificate(limited, domain.sites[site], domain.name)
 			if certificate == nil {
+				missed++
 				continue
 			}
 			asked[domain.name] = true
 			if f, bad := judgeCertificate(certificate, domain.name, now()); bad {
 				result.Findings = append(result.Findings, f)
 			}
+		}
+		if missed > 0 || config.problem != "" {
+			result.Notes = append(result.Notes, assess.Note{Code: "certificates_missed", Params: map[string]string{"count": strconv.Itoa(missed)}})
 		}
 		known := map[string]bool{}
 		for _, domain := range scan.domains {
@@ -65,10 +79,10 @@ func (c secretCheck) certificates(now func() time.Time) Check {
 }
 
 // certificate is nil when the site did not answer.
-func (s *secretScan) certificate(ctx context.Context, domain *secretDomain) *x509.Certificate {
+func (s *secretScan) certificate(ctx context.Context, site secretSite, name string) *x509.Certificate {
 	ctx, cancel := context.WithTimeout(ctx, s.requestTime)
 	defer cancel()
-	conn, err := s.connect(ctx, domain.sites[0], domain.name)
+	conn, err := s.connect(ctx, site, name)
 	if err != nil {
 		return nil
 	}

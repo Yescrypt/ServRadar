@@ -32,6 +32,7 @@ const (
 	whoPerUser   = 4
 	failedShown  = 50 // the collector sends no more
 	shellsShown  = 10
+	roamsFrom    = 5 // large networks
 	shellsMost   = 5 // for each user of each service in a day
 	ipTime       = time.Minute
 )
@@ -182,7 +183,7 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 	}
 	failed := map[string]int{}
 	for _, f := range logins.Failed {
-		failed[model.Network(f.IP)] = f.Passwords
+		failed[model.Network(f.IP)] += f.Passwords // all own addresses are one
 	}
 	p.Sent = slices.DeleteFunc(p.Sent, func(s loginSent) bool { return now.Sub(s.At) < 0 || now.Sub(s.At) >= day })
 	// Each user has his own limit: a guest who logs in again and again must not
@@ -212,6 +213,10 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 		}
 		who, count := place(l), failed[model.Network(l.IP)]
 		_, known := p.Known[who]
+		near, roams := p.placesOf(l)
+		// A key from where passwords were guessed is news in any case, and so is
+		// a line that may not be from sshd.
+		quiet := !guessable(l) && !l.Unverified && count <= failedDanger
 		p.Known[who] = l.At
 		told, warned := p.Danger[who]
 		var err error
@@ -227,6 +232,11 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 				err = b.addLogin(ctx, "bot.login_danger", urgent, l, count, note)
 			}
 		case first, known && l.IP != "":
+		case near && quiet: // the same provider gave him another address
+		case roams && quiet:
+			if !slices.ContainsFunc(p.Sent, func(s loginSent) bool { return s.User == l.User && !s.Red }) && allowed(l, false) {
+				err = b.addLogin(ctx, "bot.login_new", news, l, 0, b.t("bot.login_roams", nil))
+			}
 		case allowed(l, false):
 			err = b.addLogin(ctx, "bot.login_new", news, l, 0, b.newLoginNote(l, count, logins.Guesses, uncounted))
 		}
@@ -252,6 +262,33 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 	b.plan.Logins = p
 	b.savePlan(ctx)
 	return nil
+}
+
+// placesOf looks where a user came from before. near: from the same large network.
+// roams: from so many that one more is no news, such as a program that deploys
+// from the cloud or a phone. Both only matter for a login with a key.
+func (p *loginPlan) placesOf(l model.Login) (near, roams bool) {
+	here, networks := wide(l.IP), map[string]bool{}
+	for who := range p.Known {
+		if user, network, _ := strings.Cut(who, " "); user == l.User {
+			networks[wide(strings.TrimSuffix(network, "/64"))] = true
+		}
+	}
+	return here != "" && networks[here], len(networks) >= roamsFrom
+}
+
+// wide is the large network around an address, or "" for none.
+func wide(address string) string {
+	ip, err := netip.ParseAddr(address)
+	if err != nil {
+		return ""
+	}
+	bits := 16
+	if ip.Is6() {
+		bits = 32
+	}
+	network, _ := ip.Prefix(bits)
+	return network.String()
 }
 
 // guessable: wrong passwords say nothing about somebody who has the right key.

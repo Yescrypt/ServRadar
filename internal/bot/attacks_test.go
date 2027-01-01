@@ -161,3 +161,41 @@ func TestDeviceIsShown(t *testing.T) {
 	w.write(owner, "/ip 192.0.2.1")
 	w.contains(w.telegram.last(), "Shodan has not seen it", "does not answer")
 }
+
+// An address that changes every day, or a program in the cloud, with a key.
+func TestKeyFromManyPlaces(t *testing.T) {
+	w := linked(t, "en")
+	come := func(ip, method string) []string {
+		w.login("root", ip)
+		w.server.logins.Accepted[0].Method = method
+		return w.told()
+	}
+	come("198.51.1.1", "publickey")
+	if told := come("198.51.200.7", "publickey"); len(told) != 0 {
+		t.Errorf("the same provider: %q", told)
+	}
+	if told := come("198.51.200.8", "password"); len(told) != 1 {
+		t.Errorf("with a password it is always news: %q", told)
+	}
+	w.now = w.now.Add(day)
+	for i := range roamsFrom - 1 {
+		if told := come([]string{"100.1.0.1", "101.1.0.1", "102.1.0.1", "103.1.0.1"}[i], "publickey"); len(told) != 1 {
+			t.Errorf("place %d: %q", i, told)
+		}
+	}
+	w.now = w.now.Add(day)
+	if told := come("104.1.0.1", "publickey"); having(told, "first new one") != 1 {
+		t.Errorf("the first of the day: %q", told)
+	}
+	if told := come("105.1.0.1", "publickey"); len(told) != 0 {
+		t.Errorf("the second of the day: %q", told)
+	}
+	if told := come("106.1.0.1", "password"); len(told) != 1 {
+		t.Errorf("a password from a new place: %q", told)
+	}
+	w.login("root", "106.1.200.1")
+	w.server.logins.Accepted[0].Method, w.server.logins.Accepted[0].Unverified = "publickey", true
+	if told := w.told(); len(told) != 1 {
+		t.Errorf("not sure that it is from sshd: %q", told)
+	}
+}

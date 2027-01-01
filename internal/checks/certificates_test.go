@@ -77,7 +77,8 @@ func TestCertificates(t *testing.T) {
 		return &c, nil
 	}
 	root := t.TempDir()
-	conf := "http {"
+	// A block for this server alone must not hide the one for everybody.
+	conf := "http { server { listen 127.0.0.1:443 ssl; server_name old.example; }"
 	for _, name := range []string{"old.example", "new.example"} {
 		conf += fmt.Sprintf(" server { listen %s ssl; server_name %s; }", s.port(), name)
 	}
@@ -88,6 +89,9 @@ func TestCertificates(t *testing.T) {
 	result, err := testCheck(t, root).certificates(time.Now).Run(t.Context())
 	if err != nil || len(result.Findings) != 1 || result.Findings[0].Subject != "old.example" {
 		t.Fatalf("%+v %v", result.Findings, err)
+	}
+	if len(result.Notes) != 1 || result.Notes[0].Params["count"] != "1" {
+		t.Errorf("one gave no answer: %+v", result.Notes)
 	}
 	for name, want := range map[string]bool{"new.example": true, "gone.example": true, "silent.example": false} {
 		if result.Covers(model.Finding{Subject: name}) != want {

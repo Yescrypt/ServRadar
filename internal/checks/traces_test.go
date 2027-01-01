@@ -21,7 +21,7 @@ func TestTraces(t *testing.T) {
 	}
 	write("etc/passwd", "root:x:0:0:root:/root:/bin/bash\nann:x:1000:1000::/home/ann:/bin/bash\nbob:x:1001:27::/home/bob:/bin/sh\n"+
 		"postgres:x:110:110::/var/lib/postgresql:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\ngamer:x:1002:1002::/:/bin/false\n"+
-		"runner:x:120:120::/:/usr/sbin/nologin\ntoor:x:0:0::/root:/bin/sh\nnobody:x:65534:65534::/:/bin/sh\nbroken line\n")
+		"runner:x:120:120::/:/usr/sbin/nologin\nroot\u200b:x:0:0::/root:/bin/sh\nnobody:x:65534:65534::/:/bin/sh\nbroken line\n")
 	write("etc/group", "root:x:0:\nsudo:x:27:\ndocker:x:999:runner\nann:x:1000:\nvideo:x:44:ann\n")
 	write("etc/systemd/system/miner.service", "")
 	write("etc/systemd/system/snap-core.service", "")
@@ -46,9 +46,12 @@ func TestTraces(t *testing.T) {
 		slices.Sort(keys)
 		return strings.Join(keys, "|")
 	}
-	const want = "admin bob|admin runner|cron /etc/cron.d/job|root toor|unit /etc/systemd/system/miner.service|user ann|user bob"
+	const want = "admin bob|admin runner|cron /etc/cron.d/job|root root\u200b|unit /etc/systemd/system/miner.service|user ann|user bob"
 	if got := read(); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if shown := (Trace{TraceRoot, "root\u200b"}).Shown(); shown != `"root\u200b"` {
+		t.Error("it looks like the real one:", shown)
 	}
 	write("etc/ld.so.preload", "/tmp/x.so\n")
 	if got := read(); !strings.Contains(got, "preload /etc/ld.so.preload") {

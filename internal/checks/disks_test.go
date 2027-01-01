@@ -20,7 +20,7 @@ func TestReadDisks(t *testing.T) {
 65 35 8:2 / /gone rw - ext4 /dev/sdb1 rw
 broken
 `
-	got := readDisks([]byte(mounts), func(path string, s *syscall.Statfs_t) error {
+	got, hidden := readDisks([]byte(mounts), func(path string, s *syscall.Statfs_t) error {
 		if path == "/gone" {
 			return errors.New("x")
 		}
@@ -33,6 +33,9 @@ broken
 	}
 	if len(names) != 3 || names[0] != "/" || names[1] != "/mnt/my data" || names[2] != "/tank/a" {
 		t.Fatalf("%q", names)
+	}
+	if len(hidden) != 1 || hidden[0] != "/gone" {
+		t.Errorf("hidden: %q", hidden)
 	}
 	if d := got[0]; d.free != 50*4096 || int(d.full*10) != 947 || d.filesInUse != 75 {
 		t.Errorf("%+v", d)
@@ -54,7 +57,7 @@ func TestJudgeDisks(t *testing.T) {
 		{"no files left", disk{"/", 100 * gigabyte, 40, 99}, model.Red, false},
 		{"few files left", disk{"/", 100 * gigabyte, 40, 92}, model.Yellow, false},
 	} {
-		result, got := judgeDisks([]disk{c.disk}), model.Severity("")
+		result, got := judgeDisks([]disk{c.disk}, nil), model.Severity("")
 		if len(result.Findings) > 0 {
 			got = result.Findings[0].Severity
 		}
@@ -62,13 +65,20 @@ func TestJudgeDisks(t *testing.T) {
 			t.Errorf("%s: %q, over: %v", c.name, got, !c.solve)
 		}
 	}
-	if f := judgeDisks([]disk{{"/", gigabyte, 96, 0}}).Findings[0]; !f.Unsure || f.Current != "96%, 1.0 GB" {
+	if f := judgeDisks([]disk{{"/", gigabyte, 96, 0}}, nil).Findings[0]; !f.Unsure || f.Current != "96%, 1.0 GB" {
 		t.Errorf("a red one would fall and rise every hour: %+v", f)
 	}
-	if f := judgeDisks([]disk{{"/mnt/a b;$(x)", 5 << 20, 99, 0}}).Findings[0]; f.Subject != "/mnt/a?b???x?" || f.Current != "99%, 5 MB" {
+	if f := judgeDisks([]disk{{"/mnt/a b;$(x)", 5 << 20, 99, 0}}, nil).Findings[0]; f.Subject != "/mnt/a?b???x?" || f.Current != "99%, 5 MB" {
 		t.Errorf("%+v", f)
 	}
-	if judgeDisks(nil).Covers(model.Finding{Subject: "/"}) {
+	if judgeDisks(nil, nil).Covers(model.Finding{Subject: "/"}) {
 		t.Error("no disk was read, and that solved it")
+	}
+	// Something else is mounted over a full disk, and that solves nothing.
+	if r := judgeDisks([]disk{{"/", 100 * gigabyte, 50, 10}}, []string{"/data"}); r.Covers(model.Finding{Subject: "/data"}) || len(r.Notes) != 1 {
+		t.Error("a hidden disk counts as solved")
+	}
+	if r := judgeDisks([]disk{{"/mnt/ы", gigabyte, 92, 0}, {"/mnt/я", gigabyte / 9, 99, 0}}, nil); len(r.Findings) != 1 || r.Findings[0].Severity != model.Red {
+		t.Errorf("two with the same name: %+v", r.Findings)
 	}
 }

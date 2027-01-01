@@ -16,6 +16,7 @@ const (
 	tracesEvery = 2 * time.Minute
 	tracesTime  = time.Minute
 	tracesShown = 15
+	tracesAsked = 50 // questions to dpkg in one look
 )
 
 // startTraces tells about a new user, admin, service or cron file. Only root can
@@ -33,13 +34,11 @@ func (b *Bot) startTraces(ctx context.Context) {
 		all, blind, err := b.Server.Traces()
 		if err != nil {
 			slog.Warn("the users and services are not known", "error", err)
-			return func() {}
+			return func() { b.tracesUnknown(ctx) }
 		}
 		fresh, waiting := b.freshTraces(limited, all, known, seen)
 		return func() {
-			if limited.Err() != nil { // what belongs to a package is not known then
-				return
-			}
+			b.tracesFailed = 0
 			if b.tracesSeen = waiting; len(fresh) > 0 {
 				if err := b.addTraces(ctx, fresh); err != nil {
 					slog.Error("save a message", "error", err)
@@ -66,11 +65,32 @@ func (b *Bot) startTraces(ctx context.Context) {
 	})
 }
 
+// tracesUnknown tells it once a week: silence would look like nothing is new.
+func (b *Bot) tracesUnknown(ctx context.Context) {
+	const key = "bot.traces_blind"
+	if b.tracesFailed++; b.tracesFailed < loginsBlind {
+		return
+	}
+	if age := b.Now().Sub(b.plan.Warned[key]); age >= 0 && age < week {
+		return
+	}
+	if b.notify(ctx, key, b.t(key, nil)+"\n\n🖥 "+html.EscapeString(b.Config.ServerName)) != nil {
+		return
+	}
+	if b.plan.Warned == nil {
+		b.plan.Warned = map[string]time.Time{}
+	}
+	b.plan.Warned[key] = b.Now()
+	b.savePlan(ctx)
+	b.flush(ctx)
+}
+
 // freshTraces leaves out what the first look finds, but for what no healthy
 // server has. A new file waits for the second look: while a package is being
 // installed, nobody knows yet that the file belongs to it.
 func (b *Bot) freshTraces(ctx context.Context, all []checks.Trace, known []string, seen map[string]bool) (fresh []checks.Trace, waiting map[string]bool) {
 	waiting = map[string]bool{}
+	asked := 0
 	for _, trace := range all {
 		key := trace.Key()
 		never := trace.Kind == checks.TraceRoot || trace.Kind == checks.TracePreload
@@ -82,7 +102,9 @@ func (b *Bot) freshTraces(ctx context.Context, all []checks.Trace, known []strin
 				waiting[key] = true
 				continue
 			}
-			if b.Server.Packaged(ctx, trace.Name) {
+			// When there is no time left, a file counts as one that no package has:
+			// a hundred new files must not hold up the news of a new admin.
+			if asked++; asked <= tracesAsked && b.Server.Packaged(ctx, trace.Name) {
 				continue
 			}
 		}
@@ -105,7 +127,7 @@ func (b *Bot) addTraces(ctx context.Context, fresh []checks.Trace) error {
 			look = append(look, text)
 		}
 		if i < tracesShown {
-			lines = append(lines, b.t("bot.trace_"+trace.Kind, map[string]string{"name": model.CleanName(trace.Name)}))
+			lines = append(lines, b.t("bot.trace_"+trace.Kind, map[string]string{"name": model.CleanName(trace.Shown())}))
 		}
 	}
 	if left := len(fresh) - tracesShown; left > 0 {
@@ -132,7 +154,7 @@ func (b *Bot) admins() string {
 			names = append(names, "...")
 			break
 		}
-		names = append(names, "<code>"+html.EscapeString(trace.Name)+"</code>")
+		names = append(names, "<code>"+html.EscapeString(model.CleanName(trace.Shown()))+"</code>")
 	}
 	shown := strings.Join(names, ", ")
 	if len(names) == 0 {

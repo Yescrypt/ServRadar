@@ -13,8 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // The kinds of traces.
@@ -35,6 +33,15 @@ type Trace struct {
 	Kind, Name string // the name of a user, or a path
 }
 
+// Shown is the name for a message. One with a hidden character must not look
+// like another, as "root" and "root\u200b" do.
+func (t Trace) Shown() string {
+	if ascii := strconv.QuoteToASCII(t.Name); ascii != `"`+t.Name+`"` {
+		return ascii
+	}
+	return t.Name
+}
+
 // Key is how it is remembered. It is not for showing.
 func (t Trace) Key() string { return t.Kind + " " + t.Name }
 
@@ -52,7 +59,7 @@ var traceFolders = []struct{ kind, path string }{
 func ReadTraces() (all []Trace, blind []string, err error) { return thisMachine.readTraces() }
 
 func (m machine) readTraces() (all []Trace, blind []string, err error) {
-	if all, err = m.readAccounts(); err != nil {
+	if all, blind, err = m.readAccounts(); err != nil {
 		return nil, nil, err
 	}
 	switch preload, err := m.readFile("etc/ld.so.preload"); {
@@ -101,15 +108,16 @@ func (m machine) startFiles(kind, folder string) ([]string, error) {
 	return names, nil
 }
 
-// readAccounts returns users who can log in, and those who can become root.
-func (m machine) readAccounts() ([]Trace, error) {
+// readAccounts returns users who can log in, and those who can become root. It
+// is blind for lines that it does not understand, and for users of NIS ("+").
+func (m machine) readAccounts() (all []Trace, blind []string, err error) {
 	passwd, err := m.readFile("etc/passwd")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	groups, err := m.readFile("etc/group")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	admins, adminIDs := map[string]bool{}, map[string]bool{}
 	for line := range strings.Lines(string(groups)) { // "sudo:x:27:ann,bob"
@@ -122,15 +130,16 @@ func (m machine) readAccounts() ([]Trace, error) {
 			admins[name] = true
 		}
 	}
-	all, root := []Trace{}, false
+	root := false
 	for line := range strings.Lines(string(passwd)) { // "ann:x:1000:1000:Ann:/home/ann:/bin/bash"
 		fields := strings.Split(strings.TrimSpace(line), ":")
 		if len(fields) != 7 || fields[0] == "" {
 			continue
 		}
-		name := model.CleanName(fields[0])
+		name := fields[0]
 		uid, err := strconv.ParseUint(fields[2], 10, 32)
 		if err != nil {
+			blind = []string{TraceUser, TraceAdmin, TraceRoot}
 			continue
 		}
 		if name == "root" {
@@ -142,7 +151,7 @@ func (m machine) readAccounts() ([]Trace, error) {
 			continue
 		}
 		canLogin := !slices.Contains([]string{"nologin", "false", "sync"}, filepath.Base(fields[6]))
-		if admins[fields[0]] || canLogin && adminIDs[fields[3]] {
+		if admins[name] || canLogin && adminIDs[fields[3]] {
 			all = append(all, Trace{TraceAdmin, name})
 		}
 		// Packages make system users of their own, below 1000.
@@ -151,9 +160,9 @@ func (m machine) readAccounts() ([]Trace, error) {
 		}
 	}
 	if !root { // half a file would make everybody look new later
-		return nil, errors.New("/etc/passwd has no root")
+		return nil, nil, errors.New("/etc/passwd has no root")
 	}
-	return all, nil
+	return all, blind, nil
 }
 
 // Packaged tells whether a file belongs to an installed package. When that is

@@ -79,3 +79,24 @@ func TestFirstUserIsTold(t *testing.T) {
 		t.Errorf("%q", told)
 	}
 }
+
+func TestUnknownTracesAreTold(t *testing.T) {
+	w := linked(t, "en")
+	w.server.tracesErr = errors.New("x")
+	if told := append(w.told(), w.told()...); having(told, "I may miss a new one") != 1 {
+		t.Errorf("%q", told)
+	}
+}
+
+// Many new files, which no package has, do not hold up a new admin.
+func TestManyNewFiles(t *testing.T) {
+	w := linked(t, "en")
+	w.told()
+	for i := range 3 * tracesAsked {
+		w.server.traces = append(w.server.traces, checks.Trace{Kind: checks.TraceCron, Name: "/etc/cron.d/x" + number(i)})
+	}
+	w.server.traces = append(w.server.traces, checks.Trace{Kind: checks.TraceAdmin, Name: "bob"})
+	if told := w.told(); len(told) != 2 || having(told, "<code>bob</code>") != 1 || having(told, "and 135 more") != 1 {
+		t.Errorf("%q", told)
+	}
+}

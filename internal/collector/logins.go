@@ -44,9 +44,12 @@ const (
 // successful login, which is a real account, has no spaces.
 var (
 	loginAccepted = regexp.MustCompile(`^Accepted ([a-z/-]+) for (\S+) from (\S+) port \d+(?: ssh2)?(?:: .*)?$`)
-	loginFailed   = regexp.MustCompile(`^Failed (\S+) for .* from (\S+) port (\d+) ssh2$`)
-	loginClosed   = regexp.MustCompile(`^()(?:Connection (?:closed|reset) by|Disconnected from) (?:authenticating|invalid) user .* (\S+) port (\d+) \[preauth\]$`)
+	loginFailed   = regexp.MustCompile(`^Failed \S+ for .* from (\S+) port (\d+) ssh2$`)
+	loginClosed   = regexp.MustCompile(`^(?:Connection (?:closed|reset) by|Disconnected from) (?:authenticating|invalid) user .* (\S+) port (\d+) \[preauth\]$`)
 )
+
+// loginPAM is a wrong password where sshd asks with "keyboard-interactive".
+var loginPAM = regexp.MustCompile(`^error: PAM: .* for .* from (\S+)$`)
 
 // Everybody can write "sshd" into the journal, but the journal itself adds the
 // UID and the program of the writer.
@@ -57,6 +60,9 @@ var (
 
 // What the journal is asked for, the exact patterns are above.
 const failedLines = "^(Failed |Connection (closed|reset) by (authenticating|invalid) user |Disconnected from (authenticating|invalid) user )"
+
+// passwordLines are only those about a wrong password.
+const passwordLines = "^(Failed password |Failed keyboard-interactive|error: PAM: )"
 
 type journalLine struct {
 	message    string
@@ -122,24 +128,27 @@ func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([
 		lines, others := journalLines(output)
 		return lines, err == nil && len(lines)+others < failedMost
 	}
-	lines, complete := failures(failedLines)
-	if !complete {
+	// Passwords are asked for apart: anybody can open thousands of connections
+	// without trying one, and that must not push the guesses out.
+	tries, allTries := failures(failedLines)
+	passwords, allPasswords := failures(passwordLines)
+	if !allTries || !allPasswords {
+		warnings = append(warnings, WarnFailedCut)
+	}
+	if addresses := acceptedAddresses(logins.Accepted); !allPasswords && len(addresses) > 0 {
 		// The noise of others must not hide that somebody guessed a password, so
 		// those who got in are counted once more, alone.
-		warnings = append(warnings, WarnFailedCut)
-		if addresses := acceptedAddresses(logins.Accepted); len(addresses) > 0 {
-			theirs, complete := failures(failedLines + ".*(" + strings.Join(addresses, "|") + ")[0-9a-f:]* port ")
-			if !complete {
-				warnings = append(warnings, WarnFailedUnknown)
-			}
-			known := map[journalLine]bool{}
-			for _, line := range theirs {
-				known[line] = true
-			}
-			lines = append(theirs, slices.DeleteFunc(lines, func(l journalLine) bool { return known[l] })...)
+		theirs, complete := failures(passwordLines + ".*(" + strings.Join(addresses, "|") + ")[0-9a-f:]*( port |$)")
+		if !complete {
+			warnings = append(warnings, WarnFailedUnknown)
 		}
+		known := map[journalLine]bool{}
+		for _, line := range theirs {
+			known[line] = true
+		}
+		passwords = append(theirs, slices.DeleteFunc(passwords, func(l journalLine) bool { return known[l] })...)
 	}
-	countFailed(&logins, lines)
+	countFailed(&logins, tries, passwords)
 
 	output, err = journal(ctx, "--since=-1d", "-n", "100", "_TRANSPORT=driver", "MESSAGE_ID=a596d6fe7bfa4994828e72309e95d61e")
 	if err != nil || bytes.Contains(output, []byte("messages from ssh")) {
@@ -254,11 +263,17 @@ func plainIP(text string) string {
 }
 
 // countFailed keeps the most active addresses, and every one that got in.
-func countFailed(logins *model.Logins, lines []journalLine) {
+func countFailed(logins *model.Logins, lines, passwordLines []journalLine) {
 	type connection struct{ ip, port string }
 	tries := map[connection]int{}
-	passwords := map[string]int{}           // by network
 	last := map[string]model.FailedLogins{} // by network
+	see := func(ip string, at time.Time) string {
+		network := model.Network(ip)
+		if at.After(last[network].Last) {
+			last[network] = model.FailedLogins{IP: ip, Last: at}
+		}
+		return network
+	}
 	for _, line := range lines {
 		found, wrong := loginFailed.FindStringSubmatch(line.message), 1
 		if found == nil {
@@ -266,24 +281,45 @@ func countFailed(logins *model.Logins, lines []journalLine) {
 			// this one comes as well and counts nothing.
 			found, wrong = loginClosed.FindStringSubmatch(line.message), 0
 		}
-		if found == nil || plainIP(found[2]) == "" {
+		if found == nil || plainIP(found[1]) == "" {
 			continue
 		}
-		ip := plainIP(found[2])
-		network := model.Network(ip)
-		tries[connection{ip, found[3]}] += wrong
-		if found[1] == "password" || strings.HasPrefix(found[1], "keyboard-interactive") {
-			passwords[network]++
-			logins.Guesses++
+		ip := plainIP(found[1])
+		tries[connection{ip, found[2]}] += wrong
+		see(ip, line.at)
+	}
+	passwords, asked, askedFailed := map[string]int{}, map[string]int{}, map[string]int{}
+	for _, line := range passwordLines {
+		if found := loginPAM.FindStringSubmatch(line.message); found != nil && plainIP(found[1]) != "" {
+			asked[see(plainIP(found[1]), line.at)]++
+			continue
 		}
-		if line.at.After(last[network].Last) {
-			last[network] = model.FailedLogins{IP: ip, Last: line.at}
+		found := loginFailed.FindStringSubmatch(line.message)
+		if found == nil || plainIP(found[1]) == "" {
+			continue
 		}
+		switch {
+		case strings.HasPrefix(line.message, "Failed password "):
+			passwords[see(plainIP(found[1]), line.at)]++
+		case strings.HasPrefix(line.message, "Failed keyboard-interactive"):
+			askedFailed[see(plainIP(found[1]), line.at)]++
+		}
+	}
+	// One wrong answer to PAM has one line of PAM, and another one of sshd only
+	// after the third in a connection.
+	for network := range last {
+		if count := max(asked[network], askedFailed[network]); count > 0 {
+			passwords[network] += count
+		}
+		logins.Guesses += passwords[network]
 	}
 	logins.Guessers = len(passwords)
 	counts := map[string]int{}
 	for c, count := range tries {
 		counts[model.Network(c.ip)] += max(count, 1)
+	}
+	for network, count := range passwords {
+		counts[network] = max(counts[network], count)
 	}
 	all := []model.FailedLogins{}
 	for network, count := range counts {

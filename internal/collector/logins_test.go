@@ -147,6 +147,38 @@ func TestLoginsPasswordsApart(t *testing.T) {
 	}
 }
 
+// The lines are real ones of OpenSSH 10.0. With two tries in each connection sshd
+// itself writes nothing about them for a user that exists.
+func TestLoginsCountsPAM(t *testing.T) {
+	all := journalOf(loginsExe, "error: PAM: Authentication failure for root from 192.0.2.1", "error: PAM: Authentication failure for root from 192.0.2.1",
+		"Connection closed by authenticating user root 192.0.2.1 port 46700 [preauth]",
+		"error: PAM: Authentication failure for illegal user x from 8.8.8.8 from 192.0.2.2",
+		"Failed keyboard-interactive/pam for invalid user x from 8.8.8.8 from 192.0.2.2 port 46714 ssh2")
+	got, _ := loginsOf(t, nil, all, nil, "INFO")
+	if got.Guesses != 3 || got.Guessers != 2 || len(got.Failed) != 2 || got.Failed[0].IP != "192.0.2.1" || got.Failed[0].Passwords != 2 || got.Failed[0].Count != 2 {
+		t.Errorf("%+v", got)
+	}
+}
+
+// Connections without a password must not push the guesses out.
+func TestLoginsNoiseWithoutPasswords(t *testing.T) {
+	noise := slices.Repeat([]string{"Connection closed by authenticating user root 198.51.100.1 port 1 [preauth]"}, failedMost)
+	logins, _, err := loginsFrom(t.Context(), func(_ context.Context, args ...string) ([]byte, error) {
+		switch {
+		case slices.Contains(args, "--grep=^Accepted "):
+			return journalOf(loginsExe, "Accepted password for root from 192.0.2.1 port 9 ssh2"), nil
+		case slices.Contains(args, "--grep="+failedLines):
+			return journalOf(loginsExe, noise...), nil
+		case slices.Contains(args, "--grep="+passwordLines):
+			return journalOf(loginsExe, slices.Repeat([]string{"Failed password for root from 192.0.2.1 port 7 ssh2"}, 9)...), nil
+		}
+		return nil, nil
+	}, nil)
+	if err != nil || len(logins.Failed) != 2 || logins.Failed[0].Passwords != 9 {
+		t.Errorf("%+v %v", logins.Failed, err)
+	}
+}
+
 // Others fill the log with their tries while somebody guesses a password.
 func TestLoginsCountsWhoGotInApart(t *testing.T) {
 	noise := slices.Repeat([]string{"Failed password for root from 198.51.100.1 port 1 ssh2"}, failedMost)
@@ -156,7 +188,7 @@ func TestLoginsCountsWhoGotInApart(t *testing.T) {
 		switch {
 		case slices.Contains(args, "--grep=^Accepted "):
 			return journalOf(loginsExe, "Accepted password for root from 2001:db8::1 port 9 ssh2"), nil
-		case slices.Contains(args, "--grep="+failedLines):
+		case slices.Contains(args, "--grep="+failedLines), slices.Contains(args, "--grep="+passwordLines):
 			return journalOf(loginsExe, noise...), errJournalCut
 		case slices.Contains(args, "_TRANSPORT=driver"):
 			return nil, nil
@@ -164,7 +196,7 @@ func TestLoginsCountsWhoGotInApart(t *testing.T) {
 		asked = args[1]
 		return journalOf(loginsExe, guessed...), nil
 	}, nil)
-	if err != nil || !slices.Equal(warnings, []string{WarnFailedCut}) || asked != "--grep="+failedLines+".*(2001:)[0-9a-f:]* port " {
+	if err != nil || !slices.Equal(warnings, []string{WarnFailedCut}) || asked != "--grep="+passwordLines+".*(2001:)[0-9a-f:]*( port |$)" {
 		t.Fatalf("%v %q %q", err, warnings, asked)
 	}
 	if len(logins.Failed) != 2 || logins.Failed[1].IP != "2001:db8::5" || logins.Failed[1].Count != 9 {

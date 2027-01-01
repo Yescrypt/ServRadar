@@ -89,6 +89,7 @@ type Bot struct {
 	attackBusy         bool
 	tracesBusy         bool
 	tracesNext         time.Time
+	tracesFailed       int             // one after another
 	tracesSeen         map[string]bool // files that were new at the last look
 	passwordsOff       time.Time       // when sshd said the last time that it takes no passwords
 	loginsNext         time.Time
