@@ -33,10 +33,10 @@ func (b *Bot) checkBlocker(ctx context.Context) {
 	if wait := b.blockerNext.Sub(b.Now()); b.state.step != stepDone || wait > 0 && wait <= blockerCheck {
 		return
 	}
+	b.blockerNext = b.Now().Add(blockerCheck)
 	b.start(ctx, &b.blockerBusy, blockerTime, func(limited context.Context) func() {
 		_, err := b.askBlocker(limited, blocker.Request{Op: blocker.OpList})
 		return func() {
-			b.blockerNext = b.Now().Add(blockerCheck)
 			if err == nil || errors.Is(err, blocker.ErrOff) {
 				b.blockerFailed = 0
 				return
