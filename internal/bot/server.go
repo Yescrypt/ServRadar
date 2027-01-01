@@ -100,6 +100,12 @@ func hideOwn(logins *model.Logins, own []net.Addr) {
 	}
 }
 
+// PasswordsOff is true only when sshd surely lets nobody in with a password.
+func (l *Local) PasswordsOff(ctx context.Context) bool {
+	c, _, err := collectclient.SSHConfig(ctx, l.Socket)
+	return err == nil && checks.PasswordsOff(c)
+}
+
 // IPInfo asks the internet about an address.
 func (l *Local) IPInfo(ctx context.Context, ip netip.Addr) (feeds.IPInfo, error) {
 	return l.Data.IPInfo(ctx, ip)

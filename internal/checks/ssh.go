@@ -62,6 +62,11 @@ func judgeSSH(c model.SSHConfig) Result {
 	return result
 }
 
+// PasswordsOff is true only when that is sure for every user.
+func PasswordsOff(c model.SSHConfig) bool {
+	return c.Installed && c.Known && !c.HasMatch && !c.ReloadPending && len(passwordReasons(c)) == 0
+}
+
 // passwordReasons is empty when nobody can log in with a password.
 func passwordReasons(c model.SSHConfig) []string {
 	reasons := []string{}

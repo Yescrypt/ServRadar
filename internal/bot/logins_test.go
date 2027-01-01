@@ -72,7 +72,7 @@ func TestLoginAfterManyTries(t *testing.T) {
 	}
 	w.write(owner, "/who")
 	w.contains(w.telegram.last(), "192.0.2.77", "192.0.2.1<")
-	w.server.logins.Failed = []model.FailedLogins{{IP: "192.0.2.1", Count: failedDanger + 1}}
+	w.server.logins.Failed = []model.FailedLogins{{IP: "192.0.2.1", Count: failedDanger + 1, Passwords: failedDanger + 1}}
 	w.login("root", "192.0.2.1")
 	if told := w.told(); len(told) != 1 || having(told, "🔴") != 1 || having(told, "failed <b>6 times</b>") != 1 {
 		t.Errorf("danger: %q", told)
@@ -90,7 +90,7 @@ func TestManyRedLogins(t *testing.T) {
 	w.told()
 	for i := range 8 {
 		ip := fmt.Sprintf("2001:db8:0:%d::1", i)
-		w.server.logins.Failed = append(w.server.logins.Failed, model.FailedLogins{IP: ip + "2", Count: failedDanger + 1}) // the same /64
+		w.server.logins.Failed = append(w.server.logins.Failed, model.FailedLogins{IP: ip + "2", Count: failedDanger + 1, Passwords: failedDanger + 1}) // the same /64
 		w.login("guest", ip)
 	}
 	told := w.told()

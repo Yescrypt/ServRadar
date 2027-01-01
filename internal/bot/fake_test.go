@@ -159,6 +159,7 @@ type fakeServer struct {
 
 	logins        model.Logins
 	loginWarnings []string
+	passwordsOff  bool
 	ipInfo        feeds.IPInfo
 	ipErr         error
 	askedIPs      []string
@@ -200,6 +201,8 @@ func (s *fakeServer) Recheck(ctx context.Context, f model.Finding) (*scan.Checke
 func (s *fakeServer) Logins(context.Context) (model.Logins, []string, error) {
 	return s.logins, s.loginWarnings, s.err
 }
+
+func (s *fakeServer) PasswordsOff(context.Context) bool { return s.passwordsOff }
 
 func (s *fakeServer) IPInfo(_ context.Context, ip netip.Addr) (feeds.IPInfo, error) {
 	s.askedIPs = append(s.askedIPs, ip.String())

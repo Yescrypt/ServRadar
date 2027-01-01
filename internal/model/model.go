@@ -195,7 +195,11 @@ type SSHConfig struct {
 type Logins struct {
 	Accepted []Login        `json:"accepted"` // the newest first
 	Failed   []FailedLogins `json:"failed"`   // the most active first
-	Shells   []RemoteShell  `json:"shells"`
+	// Guesses and Guessers count the wrong passwords of the last day and the
+	// networks they came from, also of those that are too many for Failed.
+	Guesses  int           `json:"guesses"`
+	Guessers int           `json:"guessers"`
+	Shells   []RemoteShell `json:"shells"`
 }
 
 // RemoteShell is a shell that somebody outside types into, past sshd. The
@@ -243,9 +247,12 @@ type Login struct {
 // FailedLogins counts the tries from one address in the last day. The names
 // are left out: people type their password there by mistake.
 type FailedLogins struct {
-	IP    string    `json:"ip"` // of IPv6 the last one, the others in its /64 count as well
-	Count int       `json:"count"`
-	Last  time.Time `json:"last"`
+	IP    string `json:"ip"` // of IPv6 the last one, the others in its /64 count as well
+	Count int    `json:"count"`
+	// Passwords are only the wrong passwords: a program with an old key also
+	// fails again and again, and guesses nothing.
+	Passwords int       `json:"passwords"`
+	Last      time.Time `json:"last"`
 }
 
 // Container is one Docker container.

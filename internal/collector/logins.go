@@ -44,8 +44,8 @@ const (
 // successful login, which is a real account, has no spaces.
 var (
 	loginAccepted = regexp.MustCompile(`^Accepted ([a-z/-]+) for (\S+) from (\S+) port \d+(?: ssh2)?(?:: .*)?$`)
-	loginFailed   = regexp.MustCompile(`^Failed \S+ for .* from (\S+) port (\d+) ssh2$`)
-	loginClosed   = regexp.MustCompile(`^(?:Connection (?:closed|reset) by|Disconnected from) (?:authenticating|invalid) user .* (\S+) port (\d+) \[preauth\]$`)
+	loginFailed   = regexp.MustCompile(`^Failed (\S+) for .* from (\S+) port (\d+) ssh2$`)
+	loginClosed   = regexp.MustCompile(`^()(?:Connection (?:closed|reset) by|Disconnected from) (?:authenticating|invalid) user .* (\S+) port (\d+) \[preauth\]$`)
 )
 
 // Everybody can write "sshd" into the journal, but the journal itself adds the
@@ -139,7 +139,7 @@ func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([
 			lines = append(theirs, slices.DeleteFunc(lines, func(l journalLine) bool { return known[l] })...)
 		}
 	}
-	logins.Failed = countFailed(lines, logins.Accepted)
+	countFailed(&logins, lines)
 
 	output, err = journal(ctx, "--since=-1d", "-n", "100", "_TRANSPORT=driver", "MESSAGE_ID=a596d6fe7bfa4994828e72309e95d61e")
 	if err != nil || bytes.Contains(output, []byte("messages from ssh")) {
@@ -254,9 +254,10 @@ func plainIP(text string) string {
 }
 
 // countFailed keeps the most active addresses, and every one that got in.
-func countFailed(lines []journalLine, accepted []model.Login) []model.FailedLogins {
+func countFailed(logins *model.Logins, lines []journalLine) {
 	type connection struct{ ip, port string }
 	tries := map[connection]int{}
+	passwords := map[string]int{}           // by network
 	last := map[string]model.FailedLogins{} // by network
 	for _, line := range lines {
 		found, wrong := loginFailed.FindStringSubmatch(line.message), 1
@@ -265,31 +266,35 @@ func countFailed(lines []journalLine, accepted []model.Login) []model.FailedLogi
 			// this one comes as well and counts nothing.
 			found, wrong = loginClosed.FindStringSubmatch(line.message), 0
 		}
-		if found == nil || plainIP(found[1]) == "" {
+		if found == nil || plainIP(found[2]) == "" {
 			continue
 		}
-		ip := plainIP(found[1])
-		tries[connection{ip, found[2]}] += wrong
-		if network := model.Network(ip); line.at.After(last[network].Last) {
+		ip := plainIP(found[2])
+		network := model.Network(ip)
+		tries[connection{ip, found[3]}] += wrong
+		if found[1] == "password" || strings.HasPrefix(found[1], "keyboard-interactive") {
+			passwords[network]++
+			logins.Guesses++
+		}
+		if line.at.After(last[network].Last) {
 			last[network] = model.FailedLogins{IP: ip, Last: line.at}
 		}
 	}
+	logins.Guessers = len(passwords)
 	counts := map[string]int{}
 	for c, count := range tries {
 		counts[model.Network(c.ip)] += max(count, 1)
 	}
 	all := []model.FailedLogins{}
 	for network, count := range counts {
-		all = append(all, model.FailedLogins{IP: last[network].IP, Count: count, Last: last[network].Last})
+		all = append(all, model.FailedLogins{IP: last[network].IP, Count: count, Passwords: passwords[network], Last: last[network].Last})
 	}
 	slices.SortFunc(all, func(a, b model.FailedLogins) int { return cmp.Or(b.Count-a.Count, cmp.Compare(a.IP, b.IP)) })
-	kept := []model.FailedLogins{}
 	for i, f := range all {
-		if i < failedIPs || slices.ContainsFunc(accepted, func(l model.Login) bool { return model.Network(l.IP) == model.Network(f.IP) }) {
-			kept = append(kept, f)
+		if i < failedIPs || slices.ContainsFunc(logins.Accepted, func(l model.Login) bool { return model.Network(l.IP) == model.Network(f.IP) }) {
+			logins.Failed = append(logins.Failed, f)
 		}
 	}
-	return kept
 }
 
 // sshdIsQuiet: below INFO there is no line about a login.

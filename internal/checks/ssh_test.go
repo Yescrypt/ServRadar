@@ -58,3 +58,20 @@ func TestSSH(t *testing.T) {
 		t.Errorf("collector failed: %+v, %v", report, err)
 	}
 }
+
+func TestPasswordsOff(t *testing.T) {
+	off := model.SSHConfig{Installed: true, Known: true, PasswordAuthentication: "no", KbdInteractiveAuthentication: "no"}
+	if !PasswordsOff(off) {
+		t.Error("keys only")
+	}
+	for name, change := range map[string]func(*model.SSHConfig){"unknown": func(c *model.SSHConfig) { c.Known = false }, "match": func(c *model.SSHConfig) { c.HasMatch = true },
+		"not loaded": func(c *model.SSHConfig) { c.ReloadPending = true }, "keyboard": func(c *model.SSHConfig) { c.KbdInteractiveAuthentication = "yes" },
+		"another sshd": func(c *model.SSHConfig) { c.Installed = false }} {
+		if c := off; true {
+			change(&c)
+			if PasswordsOff(c) {
+				t.Errorf("%s: passwords count as off", name)
+			}
+		}
+	}
+}

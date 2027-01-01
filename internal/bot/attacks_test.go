@@ -15,7 +15,8 @@ func TestAttackIsTold(t *testing.T) {
 	w := linked(t, "en")
 	w.server.ipInfo = feeds.IPInfo{Country: "NL", City: "Amsterdam", Point: "52.37,4.89", Provider: "X"}
 	attack := func(ip string, count int, age time.Duration) []string {
-		w.server.logins.Failed = []model.FailedLogins{{IP: ip, Count: count, Last: w.now.Add(-age)}}
+		w.server.logins.Failed = []model.FailedLogins{{IP: ip, Count: count, Passwords: count, Last: w.now.Add(-age)}}
+		w.server.logins.Guesses, w.server.logins.Guessers = count, 1
 		return w.told()
 	}
 	if told := attack("192.0.2.9", attackTries-1, 0); len(told) != 0 {
@@ -63,5 +64,83 @@ func TestAttackIsTold(t *testing.T) {
 	w.server.blockErr = blocker.ErrOff
 	if told := attack("192.0.2.11", 500, 0); having(told, "guessing") != 1 || having(told, "Nobody has got in") != 0 || having(told, "Blocking is off") != 1 {
 		t.Errorf("the next day, not all logins are known: %q", told)
+	}
+}
+
+// What happens every day is no news, but more than that is.
+func TestUsualAttacksAreQuiet(t *testing.T) {
+	w := linked(t, "en")
+	attack := func(ip string, guesses, guessers int) int {
+		w.server.logins.Failed = []model.FailedLogins{{IP: ip, Count: 100, Passwords: 100, Last: w.now}}
+		w.server.logins.Guesses, w.server.logins.Guessers = guesses, guessers
+		return having(w.told(), "guessing SSH passwords")
+	}
+	for i := range usualDays - 1 { // with the third day it is usual
+		if told := attack("192.0.2.9", 2000, 40); told != 1 { // all of them in one message
+			t.Errorf("day %d: told %d times", i, told)
+		}
+		if told := attack("192.0.2.8", 2000, 40); told != 0 {
+			t.Errorf("day %d: another one of the crowd was told", i)
+		}
+		w.now = w.now.Add(day)
+	}
+	w.restarted()
+	if attack("192.0.2.7", 2500, 50) != 0 {
+		t.Error("a usual day was told")
+	}
+	if attack("192.0.2.7", 2500, 200) != 1 {
+		t.Error("far more addresses were not told")
+	}
+	w.now = w.now.Add(day)
+	if attack("192.0.2.6", 9000, 50) != 1 {
+		t.Error("far more tries were not told")
+	}
+	letter, err := w.writeWeekly(t.Context())
+	if err != nil || !strings.Contains(letter.text, "up to 50 addresses") {
+		t.Errorf("weekly: %+v %v", letter, err)
+	}
+	w.server.logins.Failed = make([]model.FailedLogins, 7)
+	w.write(owner, "/who")
+	w.contains(w.telegram.last(), "9000 wrong passwords from 50 addresses")
+}
+
+func TestHarmlessTriesAreNotTold(t *testing.T) {
+	w := linked(t, "en")
+	w.server.logins.Failed = []model.FailedLogins{{IP: "192.0.2.9", Count: 500, Last: w.now}} // a program with an old key
+	if told := w.told(); len(told) != 0 {
+		t.Errorf("no password was tried: %q", told)
+	}
+	w.server.passwordsOff = true
+	w.server.logins.Failed[0].Passwords, w.server.logins.Failed[0].Last = 500, w.now
+	if told := w.told(); len(told) != 0 {
+		t.Errorf("no password is let in: %q", told)
+	}
+	w.server.passwordsOff = false
+	w.now = w.now.Add(askOffEach)
+	w.server.logins.Failed[0].Last = w.now
+	if told := w.told(); having(told, "guessing") != 1 {
+		t.Errorf("passwords were switched on again: %q", told)
+	}
+}
+
+// Somebody with the right key has not guessed a password.
+func TestLoginNotes(t *testing.T) {
+	w := linked(t, "en")
+	w.login("root", "192.0.2.1")
+	w.told()
+	w.server.logins.Failed = []model.FailedLogins{{IP: "192.0.2.2", Count: 9, Passwords: 9}, {IP: "10.0.2.2", Count: 9, Passwords: 9}}
+	w.login("root", "192.0.2.2")
+	w.server.logins.Accepted[0].Method = "publickey"
+	if told := w.told(); len(told) != 1 || having(told, "🔴") != 0 || having(told, "9 wrong passwords today, but") != 1 {
+		t.Errorf("a key: %q", told)
+	}
+	w.login("root", "10.0.2.2")
+	if told := w.told(); len(told) != 1 || having(told, "🔴") != 1 || having(told, "inner network") != 1 {
+		t.Errorf("inside: %q", told)
+	}
+	w.server.logins.Guesses = 700
+	w.login("root", "192.0.2.3")
+	if told := w.told(); len(told) != 1 || having(told, "tried 700 times") != 1 {
+		t.Errorf("guessed from many addresses: %q", told)
 	}
 }

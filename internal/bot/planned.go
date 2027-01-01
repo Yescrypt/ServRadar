@@ -117,6 +117,9 @@ func (b *Bot) writeWeekly(ctx context.Context) (*letter, error) {
 	if unknown != "" {
 		parts = append(parts, unknown)
 	}
+	if attacks := b.weeklyAttacks(); attacks != "" && b.Config.Checks.Logins {
+		parts = append(parts, attacks)
+	}
 	if solved > 0 {
 		parts = append(parts, b.t("bot.weekly_solved", map[string]string{"count": number(solved)}))
 	}

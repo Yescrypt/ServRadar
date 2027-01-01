@@ -58,6 +58,7 @@ type Server interface {
 	Recheck(ctx context.Context, f model.Finding) (*scan.Checked, error)
 	Ports(ctx context.Context) (open []checks.OpenPort, complete bool, err error)
 	Logins(ctx context.Context) (model.Logins, []string, error)
+	PasswordsOff(ctx context.Context) bool
 	IPInfo(ctx context.Context, ip netip.Addr) (feeds.IPInfo, error)
 	Blocker(ctx context.Context, r blocker.Request) (blocker.Lists, error)
 }
@@ -84,6 +85,7 @@ type Bot struct {
 	portsBusy          bool // the check of the ports runs, it waits for nothing else
 	loginsBusy, ipBusy bool
 	attackBusy         bool
+	passwordsOff       time.Time // when sshd said the last time that it takes no passwords
 	loginsNext         time.Time
 	loginsFailed       int // one after another
 	blockerBusy        bool

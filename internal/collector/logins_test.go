@@ -71,7 +71,8 @@ func TestLogins(t *testing.T) {
 	at := func(second int64) time.Time { return time.Unix(second, 0).UTC() }
 	want := model.Logins{Accepted: []model.Login{{At: at(1000), User: "debian", IP: "10.0.2.2", Method: "publickey"},
 		{At: at(999), User: "root", IP: "2001:db8::1", Method: "password"}, {At: at(998)}},
-		Failed: []model.FailedLogins{{IP: "127.0.0.1", Count: 3, Last: at(996)}, {IP: "192.0.2.7", Count: 2, Last: at(1000)}, {IP: "192.0.2.9", Count: 1, Last: at(992)}}, Shells: []model.RemoteShell{}}
+		Failed:  []model.FailedLogins{{IP: "127.0.0.1", Count: 3, Passwords: 3, Last: at(996)}, {IP: "192.0.2.7", Count: 2, Last: at(1000)}, {IP: "192.0.2.9", Count: 1, Last: at(992)}},
+		Guesses: 3, Guessers: 1, Shells: []model.RemoteShell{}}
 	if !reflect.DeepEqual(got, want) || len(warnings) != 0 {
 		t.Errorf("got  %+v %q\nwant %+v", got, warnings, want)
 	}
@@ -128,6 +129,21 @@ func TestLoginsKeepsWhoGotIn(t *testing.T) {
 	got, _ := loginsOf(t, journalOf(loginsExe, "Accepted password for root from 192.0.2.1 port 9 ssh2"), journalOf(loginsExe, lines...), nil, "INFO")
 	if len(got.Failed) != failedIPs+1 || got.Failed[failedIPs].IP != "192.0.2.1" {
 		t.Errorf("%d: %+v", len(got.Failed), got.Failed)
+	}
+}
+
+// A program with an old key fails all day, but it guesses nothing.
+func TestLoginsPasswordsApart(t *testing.T) {
+	all := journalOf(loginsExe, "Failed publickey for root from 192.0.2.1 port 1 ssh2: ED25519 SHA256:abc", "Failed publickey for root from 192.0.2.1 port 1 ssh2",
+		"Failed none for invalid user x from 192.0.2.1 port 2 ssh2", "Failed keyboard-interactive/pam for root from 192.0.2.2 port 3 ssh2",
+		"Failed password for root from 192.0.2.2 port 3 ssh2", "Failed password for root from 2001:db8::1 port 3 ssh2", "Failed password for root from 2001:db8::2 port 3 ssh2")
+	got, _ := loginsOf(t, nil, all, nil, "INFO")
+	passwords := map[string]int{}
+	for _, f := range got.Failed {
+		passwords[f.IP] = f.Passwords
+	}
+	if got.Guesses != 4 || got.Guessers != 2 || passwords["192.0.2.1"] != 0 || passwords["192.0.2.2"] != 2 || passwords["2001:db8::1"] != 2 {
+		t.Errorf("%+v", got)
 	}
 }
 

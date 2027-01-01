@@ -182,7 +182,7 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 	}
 	failed := map[string]int{}
 	for _, f := range logins.Failed {
-		failed[model.Network(f.IP)] = f.Count
+		failed[model.Network(f.IP)] = f.Passwords
 	}
 	p.Sent = slices.DeleteFunc(p.Sent, func(s loginSent) bool { return now.Sub(s.At) < 0 || now.Sub(s.At) >= day })
 	// Each user has his own limit: a guest who logs in again and again must not
@@ -216,15 +216,19 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 		told, warned := p.Danger[who]
 		var err error
 		switch {
-		case count > failedDanger && (!warned || l.At.Sub(told) >= day):
+		case count > failedDanger && guessable(l) && (!warned || l.At.Sub(told) >= day):
 			// Also for a known one: his password may be the guessed one.
 			p.Danger[who] = l.At
 			if allowed(l, true) {
-				err = b.addLogin(ctx, "bot.login_danger", urgent, l, count, false)
+				note := ""
+				if ip, err := netip.ParseAddr(l.IP); err == nil && !model.Outside(ip) {
+					note = b.t("bot.login_inside", nil)
+				}
+				err = b.addLogin(ctx, "bot.login_danger", urgent, l, count, note)
 			}
 		case first, known && l.IP != "":
 		case allowed(l, false):
-			err = b.addLogin(ctx, "bot.login_new", news, l, 0, uncounted)
+			err = b.addLogin(ctx, "bot.login_new", news, l, 0, b.newLoginNote(l, count, logins.Guesses, uncounted))
 		}
 		if err != nil {
 			return err // the next time all of them come again
@@ -248,6 +252,25 @@ func (b *Bot) newLogins(ctx context.Context, logins model.Logins, uncounted bool
 	b.plan.Logins = p
 	b.savePlan(ctx)
 	return nil
+}
+
+// guessable: wrong passwords say nothing about somebody who has the right key.
+func guessable(l model.Login) bool { return l.Method != "publickey" }
+
+// newLoginNote is what makes a login from a new place more or less suspicious.
+// Who guesses from many addresses has few tries on the one that got in.
+func (b *Bot) newLoginNote(l model.Login, count, guesses int, uncounted bool) string {
+	switch {
+	case !guessable(l) && count > failedDanger:
+		return b.t("bot.login_key", map[string]string{"count": number(count)})
+	case !guessable(l):
+		return ""
+	case guesses >= attackTries:
+		return b.t("bot.login_guessed", map[string]string{"count": number(guesses)})
+	case uncounted:
+		return b.t("bot.login_uncounted", nil)
+	}
+	return ""
 }
 
 // addWaiting tells about the logins over the limit together, once an hour.
@@ -301,13 +324,13 @@ func forgetOld(p *loginPlan, now time.Time) {
 	}
 }
 
-func (b *Bot) addLogin(ctx context.Context, key string, priority int, l model.Login, failed int, uncounted bool) error {
+func (b *Bot) addLogin(ctx context.Context, key string, priority int, l model.Login, failed int, note string) error {
 	text := b.t(key, b.loginParams(l, failed))
 	if l.Unverified {
 		text += "\n\n" + b.t("bot.login_unverified", nil)
 	}
-	if uncounted {
-		text += "\n\n" + b.t("bot.login_uncounted", nil)
+	if note != "" {
+		text += "\n\n" + note
 	}
 	w := waiting{About: aboutText, Text: text, Rows: b.ipButtons(ctx, model.Logins{Accepted: []model.Login{l}}, 0)}
 	return b.add(ctx, "login "+l.At.Format(time.RFC3339Nano)+" "+place(l), priority, w)
@@ -485,6 +508,9 @@ func (b *Bot) who(ctx context.Context) {
 	}
 	for _, f := range logins.Failed[:min(whoFailed, len(logins.Failed))] {
 		lines = append(lines, b.t("bot.who_failed_line", map[string]string{"ip": b.address(f.IP), "count": number(f.Count)}))
+	}
+	if logins.Guessers > whoFailed {
+		lines = append(lines, b.t("bot.who_failed_all", map[string]string{"guesses": number(logins.Guesses), "guessers": number(logins.Guessers)}))
 	}
 	for _, key := range warningTexts(warnings) {
 		lines = append(lines, "", b.t(key, nil))
