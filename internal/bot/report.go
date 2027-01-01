@@ -3,12 +3,14 @@ package bot
 import (
 	"context"
 	"errors"
+	"html"
 	"log/slog"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
 	"github.com/Yescrypt/serverqalqon/internal/model"
 	"github.com/Yescrypt/serverqalqon/internal/store"
 	"github.com/Yescrypt/serverqalqon/internal/telegram"
@@ -19,6 +21,7 @@ const (
 	redsMost    = 50
 	separateMax = 3 // findings that get an own message at once
 	notesMost   = 8
+	buttonMost  = 40 // characters of a name on a button
 	sendAgain   = 10 * time.Minute
 )
 
@@ -263,12 +266,9 @@ func (b *Bot) listButtons(ctx context.Context, shown []store.StoredFinding, offs
 	rows := [][]telegram.Button{}
 	row := []telegram.Button{}
 	for i, f := range shown {
-		label := number(offset + i + 1)
-		if i == 0 {
-			label = b.t("bot.show_job", map[string]string{"number": label})
-		}
+		label := number(offset+i+1) + ". " + b.short(f.Finding)
 		row = append(row, slices.Concat(b.buttons(ctx, f.Fingerprint, []choice{{label, "open"}})...)...)
-		if i == 0 || len(row) == 5 || i == len(shown)-1 {
+		if len(row) == 2 || i == len(shown)-1 {
 			rows = append(rows, row)
 			row = nil
 		}
@@ -277,6 +277,25 @@ func (b *Bot) listButtons(ctx context.Context, shown []store.StoredFinding, offs
 		rows = append(rows, b.buttons(ctx, "", []choice{{b.t("bot.show_more", map[string]string{"count": number(all - next)}), "list " + number(next)}})...)
 	}
 	return rows
+}
+
+// short is the name of a finding on a button, which shows no tags. A number
+// alone made people open the wrong one.
+func (b *Bot) short(f model.Finding) string {
+	params := b.params(f)
+	text := params["subject"]
+	switch f.Kind {
+	case model.KindPackage, checks.KindEOL, checks.KindPort, checks.KindSecretFile:
+		if f.ProjectName != "" {
+			text = f.ProjectName + ": " + text
+		}
+	default: // the subject of the others is a code
+		text = html.UnescapeString(b.title(f))
+	}
+	if name := []rune(text); len(name) > buttonMost {
+		text = string(name[:buttonMost-1]) + "…"
+	}
+	return text
 }
 
 func (b *Bot) list(ctx context.Context, offset int) error {

@@ -300,8 +300,8 @@ func TestManyFindings(t *testing.T) {
 	w.count(5) // started, report, three cards
 	report := w.message(2)
 	w.contains(report, "<b>12</b>", "🔴 6. ", "🟡 10. ", "2 more", "Not urgent: 13")
-	w.tap(report, "Show job 1")
-	w.tap(report, "10")
+	w.tap(report, "1. shop-api: pkg00")
+	w.tap(report, "10. shop-api: pkg09")
 	w.contains(w.telegram.last(), "pkg09")
 	w.tap(report, "More (15)")
 	w.contains(w.telegram.last(), "🟡 11. ", "⚪ 20. ")
@@ -310,6 +310,24 @@ func TestManyFindings(t *testing.T) {
 	before := len(w.telegram.messages)
 	w.write(owner, "/status")
 	w.count(before + 1) // nothing is told as new again
+}
+
+func TestButtonNames(t *testing.T) {
+	w := linked(t, "en")
+	long := pack(strings.Repeat("ы", 100), model.Red)
+	for want, f := range map[string]model.Finding{
+		"shop-api: next": pack("next", model.Red),
+		"/.env":          {Kind: "secret_file", Subject: "shop.example/.env"}, // Telegram must not learn the domain
+		"redis 6379/tcp": {Kind: "port", Subject: "redis 6379/tcp", Port: 6379},
+		"shop-api: " + strings.Repeat("ы", buttonMost-11) + "…": long,
+	} {
+		if got := w.short(f); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	if got := w.short(model.Finding{Kind: "auto_update", Subject: "off"}); strings.ContainsAny(got, "<&_") || len(got) < 10 {
+		t.Errorf("got %q", got)
+	}
 }
 
 func TestScanLimitAndCommands(t *testing.T) {
