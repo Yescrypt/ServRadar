@@ -159,6 +159,33 @@ func TestNodeInstalled(t *testing.T) {
 }
 
 // An install script can leave a list that hides what is really there.
+func TestNodeModuleMarker(t *testing.T) {
+	const marker = `{"type": "commonjs"}`
+	if found := readNode(t.Context(), testFolder(t, map[string]string{"package.json": marker})); found != nil {
+		t.Errorf("a folder of a build is a project: %+v", found)
+	}
+	// Anything that can hold packages must not disappear silently.
+	for name, files := range map[string]map[string]string{
+		"more fields":  {"package.json": `{"type":"module","dependencies":{"next":"1"}}`},
+		"no type":      {"package.json": "{}"},
+		"broken":       {"package.json": `{"type":`},
+		"broken lock":  {"package.json": marker, "yarn.lock": "x"},
+		"node_modules": {"package.json": marker, "node_modules/next/package.json": `{"name":"next","version":"15.0.4"}`},
+	} {
+		if readNode(t.Context(), testFolder(t, files)) == nil {
+			t.Errorf("%s: not a project", name)
+		}
+	}
+	// A link whose target is missing or outside is strange, so it is told.
+	dir := testFolder(t, map[string]string{"package.json": marker})
+	if err := os.Symlink("/nowhere", filepath.Join(dir.Name(), "package-lock.json")); err != nil {
+		t.Fatal(err)
+	}
+	if readNode(t.Context(), dir) == nil {
+		t.Error("a linked lock file: not a project")
+	}
+}
+
 func TestNodeWrongList(t *testing.T) {
 	const differs = "does not match npm's own list"
 	const one = `{"packages":{"node_modules/a":{"version":"1.0.0"}}}`
