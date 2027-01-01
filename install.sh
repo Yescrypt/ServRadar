@@ -1,6 +1,6 @@
 #!/bin/sh
 # ServerQalqon: https://github.com/Yescrypt/ServerQalqon
-# Copyright (c) 2026/2027 Omadbek Xusanboyev. Apache License 2.0.
+# Copyright (c) 2026/2027 Omadbek Xusanboyev (oultris). MIT License.
 #
 # One-line installer for Ubuntu 22.04+ and Debian 12+:
 #
@@ -39,6 +39,7 @@ step() { printf '\n%s[%s/3]%s %s\n' "$CYAN" "$1" "$RESET" "$(t "$2" "$3")"; }
 ok() { printf '      %s✓%s %s\n' "$GREEN" "$RESET" "$(t "$1" "$2")"; }
 
 die() {
+	spin_stop
 	printf '\n%s%s%s %s\n\n' "$RED" "$(t "ServerQalqon o'rnatilmadi:" 'ServerQalqon was NOT installed:')" "$RESET" "$(t "$1" "$2")" >&2
 	exit 1
 }
@@ -56,21 +57,71 @@ colors() {
 }
 
 banner() {
-	printf '\n%s' "$CYAN"
-	cat <<'ART'
- ____  _____ ______     ______      _    ____    _    ____
-/ ___|| ____|  _ \ \   / /  _ \    / \  |  _ \  / \  |  _ \
-\___ \|  _| | |_) \ \ / /| |_) |  / _ \ | | | |/ _ \ | |_) |
- ___) | |___|  _ < \ V / |  _ <  / ___ \| |_| / ___ \|  _ <
-|____/|_____|_| \_\ \_/  |_| \_\/_/   \_\____/_/   \_\_| \_\
+	# Without UTF-8 the blocks would be a mess.
+	case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
+	*[Uu][Tt][Ff]*)
+		printf '\n%s' "$CYAN"
+		cat <<'ART'
+  ███████╗███████╗██████╗ ██╗   ██╗███████╗██████╗
+  ██╔════╝██╔════╝██╔══██╗██║   ██║██╔════╝██╔══██╗
+  ███████╗█████╗  ██████╔╝██║   ██║█████╗  ██████╔╝
+  ╚════██║██╔══╝  ██╔══██╗╚██╗ ██╔╝██╔══╝  ██╔══██╗
+  ███████║███████╗██║  ██║ ╚████╔╝ ███████╗██║  ██║
+  ╚══════╝╚══════╝╚═╝  ╚═╝  ╚═══╝  ╚══════╝╚═╝  ╚═╝
 ART
-	printf '%s\n  by Omadbek Xusanboyev (@yescrypt)\n  https://github.com/%s\n\n' "$RESET" "$REPO"
+		printf '%s' "$GREEN"
+		cat <<'ART'
+   ██████╗  █████╗ ██╗      ██████╗  ██████╗ ███╗   ██╗
+  ██╔═══██╗██╔══██╗██║     ██╔═══██╗██╔═══██╗████╗  ██║
+  ██║   ██║███████║██║     ██║   ██║██║   ██║██╔██╗ ██║
+  ██║▄▄ ██║██╔══██║██║     ██║▄▄ ██║██║   ██║██║╚██╗██║
+  ╚██████╔╝██║  ██║███████╗╚██████╔╝╚██████╔╝██║ ╚████║
+   ╚══▀▀═╝ ╚═╝  ╚═╝╚══════╝ ╚══▀▀═╝  ╚═════╝ ╚═╝  ╚═══╝
+ART
+		;;
+	*) printf '\n  %s=== ServerQalqon ===\n' "$CYAN" ;;
+	esac
+	printf '%s\n  %s%s%s\n' "$RESET" "$BOLD" 'Serveringiz qalqoni / A shield for your server' "$RESET"
+	printf '  %sby Omadbek Xusanboyev (oultris) | MIT | https://github.com/%s%s\n\n' "$DIM" "$REPO" "$RESET"
 }
 
 # With "curl | sh" the standard input is the script, so answers come from the terminal.
 ask() {
-	printf '%s ' "$1"
+	printf '%s\n%sSQ>%s ' "$1" "$CYAN" "$RESET"
 	IFS= read -r ANSWER </dev/tty || ANSWER=''
+}
+
+# A command runs in front and the sign that it runs turns behind it, so Ctrl+C
+# still reaches the command.
+spin() {
+	[ -n "$CYAN" ] || {
+		printf '      %s\n' "$(t "$1" "$2")"
+		return 0
+	}
+	text=$(t "$1" "$2")
+	(
+		trap 'exit 0' TERM
+		while kill -0 $$ 2>/dev/null; do
+			for sign in "|" "/" "-" "\\"; do
+				printf '\r      %s%s%s %s' "$CYAN" "$sign" "$RESET" "$text"
+				sleep 0.1
+			done
+		done
+	) &
+	SPIN=$!
+}
+
+spin_stop() {
+	[ -n "$SPIN" ] || return 0
+	kill "$SPIN" 2>/dev/null || :
+	wait "$SPIN" 2>/dev/null || :
+	SPIN=''
+	printf '\r\033[K'
+}
+
+clean_up() {
+	spin_stop
+	[ -z "$WORK" ] || rm -rf "$WORK"
 }
 
 choose_language() {
@@ -78,7 +129,7 @@ choose_language() {
 	while [ -z "$UI" ]; do
 		[ "$tries" -lt 5 ] || die "juda ko'p xato javob." 'too many wrong answers.'
 		tries=$((tries + 1))
-		printf "Tilni tanlang / Choose a language:\n  1) O'zbekcha\n  2) English\n"
+		printf "%sTilni tanlang / Choose a language%s\n  1) O'zbekcha\n  2) English\n" "$BOLD" "$RESET"
 		ask '1 yoki/or 2:'
 		case $ANSWER in
 		1) UI=uz ;;
@@ -136,30 +187,32 @@ show_plan() {
 	printf '\n%s%s %s (%s, %s)%s\n\n' "$BOLD" "$(t "O'rnatiladi: ServerQalqon" 'To be installed: ServerQalqon')" "$VERSION" "$os" "$ARCH" "$RESET"
 	if [ "$UI" = uz ]; then
 		cat <<'PLAN'
-  /usr/bin/serverqalqon          dastur
-  /usr/lib/systemd/system/    3 ta servis fayli (serverqalqon-*)
-  /etc/serverqalqon/             sozlama va bot tokeni (token faylini faqat root o'qiydi)
-  /var/lib/serverqalqon/         baza
-  /run/serverqalqon/             ikki qism orasidagi aloqa
+  /usr/bin/serverqalqon        dastur
+  /usr/lib/systemd/system/     5 ta servis fayli (serverqalqon-*)
+  /etc/serverqalqon/           sozlama va bot tokeni (token faylini faqat root o'qiydi)
+  /var/lib/serverqalqon/       baza
+  /run/serverqalqon/           ikki qism orasidagi aloqa
 
   Internetga chiqadigan qism root emas: unga "serverqalqon" degan alohida,
   parolsiz user ochiladi. Kichik ikkinchi qism root bo'lib ishlaydi, faqat
   o'qiydi va internetga chiqmaydi.
-  Serveringizdagi boshqa dastur va sozlamalar o'zgarmaydi.
+  Serveringizdagi boshqa dastur va sozlamalar o'zgarmaydi. IP bloklash o'chiq
+  turadi, uni keyin faqat o'zingiz yoqasiz.
 
 PLAN
 	else
 		cat <<'PLAN'
-  /usr/bin/serverqalqon          the program
-  /usr/lib/systemd/system/    3 service files (serverqalqon-*)
-  /etc/serverqalqon/             settings and the bot token (only root can read its file)
-  /var/lib/serverqalqon/         database
-  /run/serverqalqon/             how the two parts talk
+  /usr/bin/serverqalqon        the program
+  /usr/lib/systemd/system/     5 service files (serverqalqon-*)
+  /etc/serverqalqon/           settings and the bot token (only root can read its file)
+  /var/lib/serverqalqon/       database
+  /run/serverqalqon/           how the two parts talk
 
   The part that uses the internet is not root: it gets a user of its own,
   "serverqalqon", without a password. A small second part runs as root, only reads
   and does not use the internet.
-  Other programs and settings of your server stay as they are.
+  Other programs and settings of your server stay as they are. Blocking of IP
+  addresses is off, only you can switch it on later.
 
 PLAN
 	fi
@@ -187,11 +240,10 @@ download_and_check() {
 	step 1 'Yuklab olish va tekshirish' 'Downloading and checking'
 	PACKAGE=serverqalqon_${VERSION}_$ARCH.deb
 	WORK=$(mktemp -d "${TMPDIR:-/tmp}/serverqalqon-install.XXXXXXXXXX")
-	trap 'rm -rf "$WORK"' EXIT
-	trap 'exit 130' INT TERM HUP
-
+	spin 'Imzo yuklanmoqda...' 'Downloading the signature...'
 	download SHA256SUMS
 	download SHA256SUMS.sig
+	spin_stop
 	PEM=$(printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----' "$PUBLIC_KEY")
 	printf '%s\n' "$PEM" >"$WORK/pub.pem"
 	openssl pkeyutl -verify -pubin -inkey "$WORK/pub.pem" -rawin \
@@ -203,7 +255,9 @@ download_and_check() {
 	case $HASH in
 	'' | *[!0-9a-f]*) die "imzolangan ro'yxatda $PACKAGE yo'q." "the signed list does not have $PACKAGE." ;;
 	esac
+	spin 'Paket yuklanmoqda...' 'Downloading the package...'
 	download "$PACKAGE"
+	spin_stop
 	printf '%s  %s\n' "$HASH" "$WORK/$PACKAGE" | sha256sum -c --status ||
 		die "$PACKAGE fayli buzilgan yoki almashtirilgan." "$PACKAGE is damaged or was changed."
 	ok "$PACKAGE: hash to'g'ri" "$PACKAGE: the hash is correct"
@@ -240,8 +294,22 @@ install_package() {
 		say "      Endi sudo parol so'rashi mumkin: paketni o'rnatish va servislarni yoqish uchun root kerak." \
 			'      sudo may ask for your password now: root is needed to install the package and start the services.'
 	fi
+	# The password is asked before the sign turns. Where sudo asks every time,
+	# nothing turns, or its question could not be read.
+	hidden=yes
+	if [ -n "$SUDO" ] && ! sudo -n true 2>/dev/null; then
+		sudo -v || die "sudo ruxsat bermadi." 'sudo did not allow it.'
+		sudo -n true 2>/dev/null || hidden=''
+	fi
 	status=0
-	$SUDO sh -c "$AS_ROOT" sh "$WORK" "$PACKAGE" "$PEM" </dev/null || status=$?
+	if [ -n "$hidden" ]; then
+		spin "Paket o'rnatilmoqda, bir daqiqacha..." 'Installing the package, about a minute...'
+		$SUDO sh -c "$AS_ROOT" sh "$WORK" "$PACKAGE" "$PEM" </dev/null >"$WORK/log" 2>&1 || status=$?
+		spin_stop
+		[ "$status" = 0 ] || tail -n 40 "$WORK/log" >&2
+	else
+		$SUDO sh -c "$AS_ROOT" sh "$WORK" "$PACKAGE" "$PEM" </dev/null || status=$?
+	fi
 	case $status in
 	0) ;;
 	42) die "fayllar tekshiruvdan keyin almashtirilgan." 'the files were changed after the check.' ;;
@@ -267,7 +335,9 @@ unfinished() {
 
 # "Ready" would be a lie if the bot does not run: nobody would watch the server.
 check_running() {
+	spin 'Bot tekshirilmoqda...' 'Checking that the bot runs...'
 	sleep 3 # a bot that fails does it at once
+	spin_stop
 	for unit in serverqalqon-bot.service serverqalqon-collector.socket; do
 		systemctl is-active --quiet "$unit" || unfinished "ServerQalqon o'rnatildi, lekin ishlamayapti. Yoqish:" 'ServerQalqon is installed but does not run. Start it:' \
 			'sudo systemctl restart serverqalqon-collector.socket serverqalqon-bot; systemctl status serverqalqon-bot'
@@ -277,16 +347,18 @@ check_running() {
 finish() {
 	line="${DIM}────────────────────────────────────────────────────────────${RESET}"
 	printf '\n%s\n  %s✔ %s%s\n\n' "$line" "$GREEN" "$(t 'ServerQalqon tayyor.' 'ServerQalqon is ready.')" "$RESET"
+	row 'Telegram:' 'Telegram:' "$(t "/yordam - hamma buyruqlar" '/help - all commands')"
 	row 'Holat:' 'Status:' 'systemctl status serverqalqon-bot'
 	row 'Loglar:' 'Logs:' 'sudo journalctl -u serverqalqon-bot'
 	row 'Yangi kod:' 'New code:' 'sudo serverqalqon setup --new-code'
+	row 'IP bloklash:' 'Block IPs:' 'sudo serverqalqon setup --blocking on'
 	row 'Yangilash:' 'Update:' "$(t "shu o'rnatish buyrug'ini qayta ishga tushiring" 'run the same install command again')"
 	row "O'chirish:" 'Remove:' 'sudo apt purge serverqalqon'
 	printf '\n  %s\n%s\n\n' "$(t "O'chirgandan keyin @BotFather'da /revoke qiling: token Telegram'da ishlayveradi." \
 		'After removing, use /revoke in @BotFather: the token still works in Telegram.')" "$line"
 }
 
-row() { printf '  %s%-11s%s %s\n' "$BOLD" "$(t "$1" "$2")" "$RESET" "$3"; }
+row() { printf '  %s%-12s%s %s\n' "$BOLD" "$(t "$1" "$2")" "$RESET" "$3"; }
 
 main() {
 	# After "su" the path of root has no sbin. And no program of ours may come
@@ -295,7 +367,9 @@ main() {
 	export PATH
 	umask 077
 	REPO=Yescrypt/ServerQalqon
-	UI=''
+	UI='' WORK='' SPIN=''
+	trap clean_up EXIT
+	trap 'exit 130' INT TERM HUP
 	colors
 	release
 	banner

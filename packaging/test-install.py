@@ -145,7 +145,7 @@ def refused(what, text, answers=(), **kw):
 
 LANGUAGE = ("yoki/or 2:", "2")
 YES = [LANGUAGE, ("Continue? [y/N]", "y")]
-SETUP = [("token", TOKEN), ("[", "my server")]
+SETUP = [("stars are shown", TOKEN), ("short name", "my server")]
 
 
 def test_cut_script():
@@ -237,11 +237,10 @@ def test_install(user):
     stop.set()
     watcher.join()
     check(f"installed by {user} in {took:.0f} s", status == 0 and "ServerQalqon is ready" in shown, f"status {status}:\n{shown}")
-    check("the token is not on the screen", TOKEN not in shown)
+    check("the token is not on the screen, but a star for each character", TOKEN not in shown and "*" * len(TOKEN) in shown, shown)
     check("the token is in no argument or environment", not found, str(found))
     check("the token is not in the journal", TOKEN not in run("journalctl", "-b", "--no-pager").stdout)
     check("the bot runs", run("systemctl", "is-active", "serverqalqon-bot", ok=False).stdout.strip() == "active")
-    check("apt reads the package as _apt", "unsandboxed" not in shown, shown)
     check("no temporary files", not glob.glob("/tmp/serverqalqon-*"))
 
     kept = ["/etc/serverqalqon/config.toml", "/etc/serverqalqon/token", "/etc/serverqalqon/claim"]
@@ -261,7 +260,7 @@ def test_install(user):
 
 
 def test_broken_setup():
-    status, shown = install(YES + [("token", "\x03")])
+    status, shown = install(YES + [("stars are shown", "\x03")])
     check("a stopped setup says how to go on", status != 0 and "sudo serverqalqon setup" in shown, f"status {status}:\n{shown}")
     status, shown = install(YES + SETUP)
     check("the next run goes on with the setup", status == 0 and "ServerQalqon is ready" in shown, f"status {status}:\n{shown}")

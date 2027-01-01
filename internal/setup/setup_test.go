@@ -631,3 +631,36 @@ func TestProductionParts(t *testing.T) {
 		t.Error("read a secret from a plain file")
 	}
 }
+
+func TestReadStars(t *testing.T) {
+	for _, test := range []struct{ typed, want, shown string }{
+		{"abc\r", "abc", "***"},
+		{"abc\n", "abc", "***"},
+		{"ax\x7fb\r", "ab", "**\b \b*"},
+		{"\x7fab\r", "ab", "**"},
+		{"no\x15ok\r", "ok", "**\b \b\b \b**"},
+		{"\x1b[200~ab c\x1b[201~\x1b[A\x1bOB\r", "abc", "***"}, // a paste with marks, arrows
+	} {
+		in, out := strings.NewReader(test.typed+"rest"), &bytes.Buffer{}
+		got, err := readStars(in, out)
+		if err != nil || got != test.want || out.String() != test.shown {
+			t.Errorf("%q: %q, %v, shown %q", test.typed, got, err, out)
+		}
+		if in.Len() != len("rest") {
+			t.Errorf("%q: something of the next answer was read", test.typed)
+		}
+	}
+	for typed, want := range map[string]error{"a\x03": context.Canceled, "\x04": io.EOF, "ab": io.EOF} {
+		if got, err := readStars(strings.NewReader(typed), io.Discard); !errors.Is(err, want) || got != "" {
+			t.Errorf("%q: %q, %v", typed, got, err)
+		}
+	}
+}
+
+func TestSpinner(t *testing.T) {
+	var out bytes.Buffer
+	Spinner(&out)("working")()
+	if !strings.Contains(out.String(), "working") || !strings.HasSuffix(out.String(), "\r\033[K") {
+		t.Errorf("%q", out.String())
+	}
+}

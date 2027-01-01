@@ -22,6 +22,7 @@ import (
 	"github.com/Yescrypt/serverqalqon/internal/setup"
 	"github.com/Yescrypt/serverqalqon/internal/store"
 	"github.com/Yescrypt/serverqalqon/internal/telegram"
+	"golang.org/x/term"
 )
 
 // bot serves the owner until systemd asks it to stop.
@@ -81,7 +82,7 @@ func wait(ctx context.Context, pause time.Duration) error {
 }
 
 // setup asks its questions at the terminal of root.
-func (t terminal) setup(rest []string, stdout, stderr io.Writer) int {
+func (t terminal) setup(rest []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	flags := flag.NewFlagSet("setup", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // see withConfig
 	options := setup.Options{}
@@ -113,12 +114,22 @@ func (t terminal) setup(rest []string, stdout, stderr io.Writer) int {
 	system := setup.System{Root: "/", In: os.Stdin, Out: stdout, ReadSecret: setup.SecretReader(ctx, os.Stdin),
 		GetMe: botName, ErrToken: telegram.ErrToken, Systemctl: setup.Systemctl, Now: time.Now, GroupID: group,
 		CheckBlocking: checkBlocking, RemoveBlocks: func(ctx context.Context) error { return blocker.Remove(ctx, true) }}
+	system.Prompt = "SQ> "
+	if isTerminal(stdout) && getenv("NO_COLOR") == "" {
+		system.Prompt = "\033[1;96mSQ>\033[0m "
+		system.Wait = setup.Spinner(stdout)
+	}
 	setLang := func(lang string) { t.lang = lang }
 	// It explains every failure itself.
 	if setup.Run(ctx, system, func(key string, params map[string]string) string { return t.text(key, params) }, setLang, options) != nil {
 		return exitError
 	}
 	return exitOK
+}
+
+func isTerminal(w io.Writer) bool {
+	file, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(file.Fd()))
 }
 
 func botName(ctx context.Context, token string) (string, error) {

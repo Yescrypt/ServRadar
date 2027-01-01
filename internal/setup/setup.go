@@ -47,13 +47,17 @@ type System struct {
 	In   io.Reader
 	Out  io.Writer
 	// ReadSecret is hidden typing, see SecretReader. It must return when the
-	// user presses Ctrl+C, because only it can switch the echo back on.
+	// user presses Ctrl+C, because only it can set the terminal right again.
 	ReadSecret func() (string, error)
-	GetMe      func(ctx context.Context, token string) (username string, err error)
-	ErrToken   error // GetMe returns it for a token that Telegram does not know
-	Systemctl  func(ctx context.Context, args ...string) error
-	Now        func() time.Time
-	GroupID    int // group serverqalqon
+	// Prompt stands before every answer.
+	Prompt string
+	// Wait shows that something is being done, see Spinner. Nil shows nothing.
+	Wait      func(text string) (stop func())
+	GetMe     func(ctx context.Context, token string) (username string, err error)
+	ErrToken  error // GetMe returns it for a token that Telegram does not know
+	Systemctl func(ctx context.Context, args ...string) error
+	Now       func() time.Time
+	GroupID   int // group serverqalqon
 	// CheckBlocking asks the blocker whether its rules work here.
 	CheckBlocking func(ctx context.Context) error
 	// RemoveBlocks opens the server for everybody. The blocker is stopped.
@@ -74,7 +78,7 @@ func Run(ctx context.Context, sys System, say func(key string, params map[string
 	err := r.run(ctx, o)
 	switch {
 	case err == nil || errors.Is(err, errStop):
-	case ctx.Err() != nil || errors.Is(err, io.EOF):
+	case ctx.Err() != nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled):
 		r.print("setup.stopped")
 	default:
 		// No error that reaches this line can hold the token, see checkToken.
@@ -229,13 +233,14 @@ func (r *runner) checkSystem() error {
 func (r *runner) askToken(ctx context.Context) (token, username string, err error) {
 	for try := 0; try < maxTries; try++ {
 		r.print("setup.token")
+		fmt.Fprint(r.Out, r.Prompt)
 		token, err = r.ReadSecret()
 		fmt.Fprintln(r.Out) // the hidden Enter was not echoed
 		if ctx.Err() != nil {
 			return "", "", ctx.Err()
 		}
 		if err != nil {
-			return "", "", err
+			return "", "", err // context.Canceled is Ctrl+C
 		}
 		token = strings.TrimSpace(token)
 		if !tokenForm.MatchString(token) {
@@ -260,7 +265,9 @@ func (r *runner) askToken(ctx context.Context) (token, username string, err erro
 func (r *runner) checkToken(ctx context.Context, token string) (string, error) {
 	for {
 		limited, cancel := context.WithTimeout(ctx, getMeTimeout)
+		stop := r.wait("setup.wait_telegram")
 		username, err := r.GetMe(limited, token)
+		stop()
 		cancel()
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -322,10 +329,18 @@ func validAlias(alias string) bool {
 }
 
 func (r *runner) systemctl(ctx context.Context, args ...string) error {
+	defer r.wait("setup.wait_services")()
 	if err := r.Systemctl(ctx, args...); err != nil {
 		return fmt.Errorf("systemctl %s: %w", strings.Join(args, " "), err)
 	}
 	return nil
+}
+
+func (r *runner) wait(key string) (stop func()) {
+	if r.Wait == nil {
+		return func() {}
+	}
+	return r.Wait(r.say(key, nil))
 }
 
 func (r *runner) showCode(code string) {
@@ -365,6 +380,7 @@ func (r *runner) configProblems(err error) error {
 // readLine reads one byte at a time: a buffered reader could swallow the
 // token, which ReadSecret reads from the same terminal.
 func (r *runner) readLine(ctx context.Context) (string, error) {
+	fmt.Fprint(r.Out, r.Prompt)
 	type result struct {
 		line string
 		err  error

@@ -59,7 +59,10 @@ func (r *runner) blocking(ctx context.Context, on bool) error {
 		}
 	}
 	// It tries its rules before it answers.
-	if err := r.CheckBlocking(ctx); err != nil {
+	stop := r.wait("setup.wait_rules")
+	err = r.CheckBlocking(ctx)
+	stop()
+	if err != nil {
 		r.print("setup.blocking_broken", "error", err.Error())
 		return errors.Join(errStop, r.stopBlocking(ctx))
 	}

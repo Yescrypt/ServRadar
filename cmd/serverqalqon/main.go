@@ -66,7 +66,7 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	case "version":
 		return term.version(rest, stdout, stderr)
 	case "setup":
-		return term.setup(rest, stdout, stderr)
+		return term.setup(rest, stdout, stderr, getenv)
 	case "blocking":
 		return term.blocking(rest, stdout, stderr)
 	case "blocker":

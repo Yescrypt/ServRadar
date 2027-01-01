@@ -7,18 +7,17 @@ This plan may change. Later versions depend on feedback from users.
 - Finds outdated packages in your projects and on the system.
 - Finds software that is no longer supported.
 - Finds open ports, unsafe SSH settings and secret files that others can read.
+- Tells about SSH logins from new places, logins after many wrong tries, and reverse shells.
+- Shows the country, provider and whois data of an address, and can block it when the owner has switched that on.
 - Explains each problem in Telegram, in Uzbek or English.
 - You fix the problem, press "done", and ServerQalqon checks again.
-- Changes nothing on your server. No telemetry, no open port, no Telegram commands run.
+- Changes nothing else on your server. No telemetry, no open port, no Telegram commands run.
 
 ## Planned
 
-### v0.2: Logins and server health
+### v0.2: Server health
 
-- Report successful SSH logins, with user, IP and method. Quiet for known IPs.
-- `/kim` command: who is logged in now.
 - Daily summary of failed login attempts.
-- Alert when one IP fails many times and then logs in.
 - FTP checks (vsftpd first, then proftpd).
 - Report new users, SSH keys, cron jobs, systemd services and `sudo` use.
 - Heartbeat: an outside service is told the server is alive.
@@ -39,7 +38,6 @@ This plan may change. Later versions depend on feedback from users.
 ### v0.4: Signs of attack
 
 - Web shell: a web user starts a shell.
-- Reverse shell: a shell connects to an outside IP.
 - Processes started from `/tmp` or `/dev/shm`.
 - Web or database user connects to a new outside address.
 - New `.php` files in upload folders.
@@ -49,7 +47,7 @@ This plan may change. Later versions depend on feedback from users.
 
 - Automatic updates.
 - Running commands from Telegram.
-- Blocking IP addresses. fail2ban does that.
+- Blocking IP addresses by itself. fail2ban does that.
 - Our own IDS or IPS engine.
 - A web panel.
 - Managing fail2ban or Suricata.

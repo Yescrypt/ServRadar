@@ -1,0 +1,13 @@
+# Changelog
+
+## Unreleased: v0.1.0
+
+The first release. What it can do:
+
+- Checks packages of Node.js, PHP and Python projects, also in Docker containers.
+- Checks system updates, programs without support, open ports, SSH settings and secret files.
+- Tells about SSH logins from new places, logins after many wrong tries, and shells that are
+  connected to an address outside.
+- Shows who an address belongs to, and can block it. Blocking is off until the owner switches
+  it on at the server.
+- Talks in Uzbek and English. Installs with one line, and updates the same way.

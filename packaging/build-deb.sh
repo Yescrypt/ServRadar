@@ -72,8 +72,8 @@ Upstream-Name: ServerQalqon
 Source: https://github.com/Yescrypt/ServerQalqon
 
 Files: *
-Copyright: Yescrypt and ServerQalqon contributors
-License: Apache-2.0
+Copyright: 2026/2027 Omadbek Xusanboyev (oultris) and ServerQalqon contributors
+License: Expat
 END
 	sed 's/^[[:space:]]*$/./; s/^/ /' LICENSE
 } >"$doc/copyright"
