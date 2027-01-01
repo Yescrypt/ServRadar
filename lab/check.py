@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Runs "servradar scan --json" in the lab and compares it with the table of
-phase 9. Prints every row, also the ones that went wrong. Run as root."""
+"""Runs "servradar scan --json" in the lab and compares it with the table in
+docs/PENTEST-v0.1.md. Prints every row, also the ones that went wrong. Run as root."""
 import json
 import subprocess
 import sys

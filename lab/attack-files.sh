@@ -1,5 +1,5 @@
 #!/bin/bash
-# Plants the hostile files of phase 9.2 (attacks 4 to 8) in the lab, as the
+# Plants the hostile files of attacks 4 to 8 (HUJUM.md) in the lab, as the
 # ordinary user "stranger". Run as root, after lab/setup.sh.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }

@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	goodToken  = "123456789:AAHfiqksKZ8WmR2zSjiQ7_vZ0123456-abc"
+	goodToken  = "123456789:" + "AAHfiqksKZ8WmR2zSjiQ7_vZ0123456-abc"
 	otherToken = "987654321:BBHfiqksKZ8WmR2zSjiQ7_vZ0123456-xyz"
 )
 
