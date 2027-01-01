@@ -80,6 +80,8 @@ func (b *Bot) act(ctx context.Context, c telegram.Callback) error {
 			return err
 		}
 		return b.list(ctx, offset)
+	case "ip":
+		return b.aboutIP(ctx, value)
 	}
 	if action == "done" && b.busy {
 		return errBusy // it can be pressed again

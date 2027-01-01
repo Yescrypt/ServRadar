@@ -21,7 +21,7 @@ const (
 
 // commands: both names always work, the menu shows those of one language.
 var commands = []struct{ uz, en string }{
-	{"holat", "status"}, {"tekshir", "scan"}, {"port", "ports"},
+	{"holat", "status"}, {"tekshir", "scan"}, {"port", "ports"}, {"kim", "who"},
 	{"yashirin", "hidden"}, {"til", "language"}, {"yordam", "help"},
 }
 
@@ -53,6 +53,8 @@ func (b *Bot) command(ctx context.Context, text string) {
 		b.scanNow(ctx)
 	case "/port", "/ports":
 		b.ports(ctx)
+	case "/kim", "/who":
+		b.who(ctx)
 	case "/yashirin", "/hidden":
 		b.hidden(ctx, 0)
 	case "/til", "/language":

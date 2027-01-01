@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"net/netip"
 	"runtime/debug"
 	"slices"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/Yescrypt/serverqalqon/internal/collectclient"
 	"github.com/Yescrypt/serverqalqon/internal/collector"
 	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
 	"github.com/Yescrypt/serverqalqon/internal/model"
 	"github.com/Yescrypt/serverqalqon/internal/scan"
 	"github.com/Yescrypt/serverqalqon/internal/store"
@@ -20,7 +22,7 @@ type Local struct {
 	Config config.Config
 	Socket string // of the collector
 	Saved  *store.Store
-	Data   scan.Databases
+	Data   *feeds.Feeds
 	// Version of this program.
 	Version string
 
@@ -54,6 +56,16 @@ func (l *Local) Scan(ctx context.Context, some config.Checks, known bool) (*scan
 func (l *Local) Recheck(ctx context.Context, f model.Finding) (*scan.Checked, error) {
 	l.known = nil // the owner has changed something: the old list would bring it back
 	return scan.Recheck(ctx, l.input(), f)
+}
+
+// Logins tells who logged in with SSH, and who tried.
+func (l *Local) Logins(ctx context.Context) (model.Logins, []string, error) {
+	return collectclient.Logins(ctx, l.Socket)
+}
+
+// IPInfo asks the internet about an address.
+func (l *Local) IPInfo(ctx context.Context, ip netip.Addr) (feeds.IPInfo, error) {
+	return l.Data.IPInfo(ctx, ip)
 }
 
 // Ports lists the open ports. complete is false when some may be missing.

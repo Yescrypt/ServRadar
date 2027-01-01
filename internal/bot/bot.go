@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/Yescrypt/serverqalqon/internal/checks"
 	"github.com/Yescrypt/serverqalqon/internal/config"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
 	"github.com/Yescrypt/serverqalqon/internal/i18n"
 	"github.com/Yescrypt/serverqalqon/internal/model"
 	"github.com/Yescrypt/serverqalqon/internal/scan"
@@ -52,6 +54,8 @@ type Server interface {
 	Scan(ctx context.Context, some config.Checks, known bool) (*scan.Result, error)
 	Recheck(ctx context.Context, f model.Finding) (*scan.Checked, error)
 	Ports(ctx context.Context) (open []checks.OpenPort, complete bool, err error)
+	Logins(ctx context.Context) (model.Logins, []string, error)
+	IPInfo(ctx context.Context, ip netip.Addr) (feeds.IPInfo, error)
 }
 
 // Bot is one running bot.
@@ -66,21 +70,23 @@ type Bot struct {
 	Now      func() time.Time
 	Wait     func(ctx context.Context, pause time.Duration) error
 
-	mu        sync.Mutex // held while something is told or a press is handled
-	state     state
-	plan      plan
-	started   time.Time
-	diedAt    time.Time // the last trace of an earlier run that ended without a goodbye
-	work      sync.WaitGroup
-	busy      bool           // a scan or recheck runs
-	portsBusy bool           // the check of the ports runs, it waits for nothing else
-	sent      map[int64]bool // messages that are sent but could not be deleted from the queue
-	toldFull  time.Time      // when the owner was told that nothing can be saved
-	nextTry   time.Time      // after old messages could not be changed
-	failures  int            // of getUpdates, one after another
-	strange   map[int64]time.Time
-	conflict  time.Time // the last one
-	told409   time.Time // when the owner was told about it
+	mu                 sync.Mutex // held while something is told or a press is handled
+	state              state
+	plan               plan
+	started            time.Time
+	diedAt             time.Time // the last trace of an earlier run that ended without a goodbye
+	work               sync.WaitGroup
+	busy               bool // a scan or recheck runs
+	portsBusy          bool // the check of the ports runs, it waits for nothing else
+	loginsBusy, ipBusy bool
+	loginsNext         time.Time
+	sent               map[int64]bool // messages that are sent but could not be deleted from the queue
+	toldFull           time.Time      // when the owner was told that nothing can be saved
+	nextTry            time.Time      // after old messages could not be changed
+	failures           int            // of getUpdates, one after another
+	strange            map[int64]time.Time
+	conflict           time.Time // the last one
+	told409            time.Time // when the owner was told about it
 }
 
 // Run works until ctx ends. It returns an error only when the database cannot be
@@ -141,6 +147,7 @@ func (b *Bot) turn(ctx context.Context) {
 	b.markAlive(ctx)
 	b.deliver(ctx)
 	b.startDue(ctx)
+	b.startLogins(ctx)
 }
 
 func (b *Bot) locked(do func()) {

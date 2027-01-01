@@ -1,7 +1,6 @@
 package collector
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -34,7 +33,6 @@ const (
 // These errors carry no detail on purpose: paths and lines come from the
 // configuration, and its content must not reach a log or an answer.
 var (
-	errSSHOutput = errors.New("sshd output is too large")
 	errSSHUnsure = errors.New("sshd configuration could not be read completely")
 )
 
@@ -111,7 +109,7 @@ func sshRunTest(ctx context.Context, program string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, sshdTimeout)
 	defer cancel()
 
-	output := &sshLimitedOutput{}
+	output := &limitedOutput{most: sshdMaxOutput}
 	command := exec.CommandContext(ctx, program, "-T")
 	command.Env = []string{"LC_ALL=C"}
 	command.Dir = "/"
@@ -136,18 +134,6 @@ func sshHideDescriptors() error {
 		}
 	}
 	return nil
-}
-
-// sshLimitedOutput refuses to grow over sshdMaxOutput.
-type sshLimitedOutput struct {
-	data bytes.Buffer
-}
-
-func (o *sshLimitedOutput) Write(p []byte) (int, error) {
-	if o.data.Len()+len(p) > sshdMaxOutput {
-		return 0, errSSHOutput
-	}
-	return o.data.Write(p)
 }
 
 // sshParseOutput picks the six settings we need and names those not found.

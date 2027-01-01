@@ -1,0 +1,146 @@
+package bot
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Yescrypt/serverqalqon/internal/collector"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
+	"github.com/Yescrypt/serverqalqon/internal/model"
+)
+
+func (w *world) login(user, ip string) {
+	l := model.Login{At: w.now, User: user, IP: ip, Method: "password"}
+	w.server.logins.Accepted = slices.Insert(w.server.logins.Accepted, 0, l) // the newest first
+}
+
+// told lets ten minutes go by and returns what was sent.
+func (w *world) told() []string {
+	count := len(w.telegram.messages)
+	w.pass(10*time.Minute, time.Minute)
+	return w.after(count)
+}
+
+func TestLoginsAreTold(t *testing.T) {
+	w := linked(t, "uz")
+	w.login("root", "192.0.2.1")
+	w.login("root", "192.0.2.1")
+	if told := w.told(); len(told) != 1 || having(told, "Tanimaganingiz bormi") != 1 || having(told, "2 marta") != 1 {
+		t.Fatalf("first: %q", told)
+	}
+	w.login("root", "192.0.2.1")
+	if told := w.told(); len(told) != 0 {
+		t.Errorf("a known one: %q", told)
+	}
+	w.login("root", "192.0.2.2")
+	if told := w.told(); len(told) != 1 || having(told, "yangi joydan") != 1 || having(told, "192.0.2.2") != 1 {
+		t.Errorf("a new one: %q", told)
+	}
+	w.restarted()
+	if told := w.told(); having(told, "yangi joydan") != 0 || having(told, "Tanimaganingiz") != 0 {
+		t.Errorf("after a restart: %q", told)
+	}
+	w.login("root", "2001:db8::1")
+	w.told()
+	w.login("root", "2001:db8::2")
+	if told := w.told(); len(told) != 0 {
+		t.Errorf("the same network: %q", told)
+	}
+	w.login("", "")
+	if told := w.told(); having(told, "IP: <code>noma&#39;lum</code>") != 1 {
+		t.Errorf("an unreadable one: %q", told)
+	}
+}
+
+// A guessed password is told for a known place too, and however much else there is.
+func TestLoginAfterManyTries(t *testing.T) {
+	w := linked(t, "en")
+	w.login("root", "192.0.2.1")
+	w.told()
+	for i := range 30 {
+		w.login("root", fmt.Sprintf("198.51.100.%d", i))
+	}
+	told := w.told()
+	if having(told, "from a new place\n") != loginsMost || having(told, "20 more logins") != 1 {
+		t.Errorf("many: %q", told)
+	}
+	w.server.logins.Failed = []model.FailedLogins{{IP: "192.0.2.1", Count: failedDanger + 1}}
+	w.login("root", "192.0.2.1")
+	if told := w.told(); len(told) != 1 || having(told, "🔴") != 1 || having(told, "failed 6 times") != 1 {
+		t.Errorf("danger: %q", told)
+	}
+	w.login("root", "192.0.2.1")
+	if told := w.told(); len(told) != 0 {
+		t.Errorf("danger twice: %q", told)
+	}
+}
+
+func TestLoginsUnknownAreNotNobody(t *testing.T) {
+	w := linked(t, "en")
+	w.server.loginWarnings = []string{collector.WarnLoginsUnknown}
+	w.told()
+	if w.plan.Logins != nil {
+		t.Fatal("an unreadable journal counted as the first look")
+	}
+	w.server.loginWarnings = nil
+	w.login("root", "192.0.2.1")
+	if told := w.told(); having(told, "last 3 days") != 1 {
+		t.Errorf("%q", told)
+	}
+}
+
+func TestLoginsOff(t *testing.T) {
+	w := linked(t, "en")
+	w.Config.Checks.Logins = false
+	w.login("root", "192.0.2.1")
+	if told := w.told(); len(told) != 0 {
+		t.Errorf("%q", told)
+	}
+	w.write(owner, "/who")
+	w.contains(w.telegram.last(), "switched off")
+}
+
+func TestWhoAndAddress(t *testing.T) {
+	w := linked(t, "uz")
+	w.login("root", "192.0.2.1")
+	w.server.logins.Failed = []model.FailedLogins{{IP: "192.0.2.9", Count: 7}}
+	w.server.loginWarnings = []string{collector.WarnLoginsCut}
+	w.write(owner, "/kim")
+	w.contains(w.telegram.last(), "<code>root</code>", "192.0.2.9", "7 marta", "juda ko'p", "faqat SSH")
+
+	w.server.ipInfo = feeds.IPInfo{Country: "NL", Provider: "<b>x</b> evil.com", Network: "NET", Range: "192.0.2.0/24", Abuse: "abuse@example.com"}
+	list := w.telegram.last()
+	for range 2 { // it can be pressed again
+		w.tap(list, "192.0.2.9")
+		w.work.Wait()
+		card := w.telegram.last()
+		w.contains(card, "🇳🇱 NL", "&lt;b&gt;x&lt;/b&gt; <code>evil.com</code>", "NET (", "<code>abuse@example.com</code>", "7 marta xato", "VPN")
+		if strings.Contains(card.text, "Shahar") {
+			t.Errorf("an unknown city is shown: %s", card.text)
+		}
+	}
+	w.server.ipInfo, w.server.ipErr = feeds.IPInfo{}, feeds.ErrNotPublic
+	w.tap(list, "192.0.2.1")
+	w.work.Wait()
+	w.contains(w.telegram.last(), "ichki tarmoq", "1 marta kirgan")
+	w.server.ipErr = errors.New("x")
+	w.tap(list, "192.0.2.1")
+	w.work.Wait()
+	w.contains(w.telegram.last(), "javob bermadi")
+}
+
+func TestForgetOldLogins(t *testing.T) {
+	now := time.Unix(1e9, 0)
+	p := &loginPlan{Known: map[string]time.Time{"old": now.Add(-knownAge - 1)}, Danger: map[string]time.Time{"old": now.Add(-day)}}
+	for i := range knownMost + 5 {
+		p.Known[fmt.Sprint(i)] = now.Add(-time.Duration(i) * time.Second)
+	}
+	forgetOld(p, now)
+	if _, newest := p.Known["0"]; len(p.Known) != knownMost || !newest || len(p.Danger) != 0 {
+		t.Errorf("%d known, %d danger", len(p.Known), len(p.Danger))
+	}
+}

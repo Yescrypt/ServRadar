@@ -57,7 +57,8 @@ func (t terminal) scan(configPath string, asJSON bool, stdout, stderr io.Writer)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	t.say(stderr, "scan.started", nil)
-	result, err := scanOnce(ctx, cfg, collectclient.DefaultSocket, store.DefaultPath, newFeeds)
+	result, err := scanOnce(ctx, cfg, collectclient.DefaultSocket, store.DefaultPath,
+		func(saved *store.Store, cfg config.Config) scan.Databases { return newFeeds(saved, cfg) })
 	switch {
 	case ctx.Err() != nil:
 		t.say(stderr, "scan.stopped", nil)
@@ -198,7 +199,7 @@ func credentialOf(name string) (*syscall.Credential, error) {
 	return &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}, nil
 }
 
-func newFeeds(saved *store.Store, cfg config.Config) scan.Databases {
+func newFeeds(saved *store.Store, cfg config.Config) *feeds.Feeds {
 	return feeds.New(saved, version, cfg.Projects.PrivateScopes)
 }
 

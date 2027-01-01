@@ -1,0 +1,136 @@
+package collector
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Yescrypt/serverqalqon/internal/model"
+)
+
+const loginsExe = "/usr/lib/openssh/sshd-session"
+
+// journalOf encodes messages as journalctl does, one second between them.
+func journalOf(exe string, messages ...string) []byte {
+	lines := []string{}
+	for i, message := range messages {
+		entry := map[string]any{"MESSAGE": message, "__REALTIME_TIMESTAMP": fmt.Sprint(int64(1000-i) * 1e6)}
+		if exe != "" {
+			entry["_EXE"] = exe
+		}
+		line, _ := json.Marshal(entry)
+		lines = append(lines, string(line))
+	}
+	return []byte(strings.Join(lines, "\n") + "\n")
+}
+
+// loginsOf runs the reader with a journal that gives these answers.
+func loginsOf(t *testing.T, accepted, all, dropped []byte, loglevel string) (model.Logins, []string) {
+	t.Helper()
+	logins, warnings, err := loginsFrom(t.Context(), func(_ context.Context, args ...string) ([]byte, error) {
+		switch {
+		case slices.Contains(args, "_TRANSPORT=driver"):
+			return dropped, nil
+		case slices.Contains(args, "--grep=^Accepted "):
+			return accepted, nil
+		}
+		return all, nil
+	}, func(context.Context) ([]byte, error) { return []byte("port 22\nloglevel " + loglevel + "\n"), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return logins, warnings
+}
+
+// The lines are real ones of OpenSSH 10.0 on Debian 13. Somebody logged in with
+// the user name "x from 8.8.8.8 port 1 ssh2": that address did nothing.
+func TestLogins(t *testing.T) {
+	accepted := journalOf(loginsExe, "Accepted publickey for debian from 10.0.2.2 port 58798 ssh2: ED25519 SHA256:abc",
+		"Accepted password for root from 2001:db8::1 port 1 ssh2", "Accepted password for a b from 192.0.2.1 port 1 ssh2")
+	all := journalOf(loginsExe,
+		"Connection closed by authenticating user root 192.0.2.7 port 46092 [preauth]",
+		"Invalid user nobody2 from 192.0.2.7 port 46098",
+		"Connection closed by invalid user nobody2 192.0.2.7 port 46098 [preauth]",
+		"Invalid user x from 8.8.8.8 port 1 ssh2 from 127.0.0.1 port 47862",
+		"Failed password for invalid user x from 8.8.8.8 port 1 ssh2 from 127.0.0.1 port 47862 ssh2",
+		"Failed password for invalid user x from 8.8.8.8 port 1 ssh2 from 127.0.0.1 port 47862 ssh2",
+		"Failed password for invalid user x from 8.8.8.8 port 1 ssh2 from 127.0.0.1 port 47862 ssh2",
+		"Connection closed by invalid user x from 8.8.8.8 port 1 ssh2 127.0.0.1 port 47862 [preauth]",
+		"Connection closed by invalid user  192.0.2.9 port 5 [preauth]")
+	got, warnings := loginsOf(t, accepted, all, nil, "INFO")
+	at := func(second int64) time.Time { return time.Unix(second, 0).UTC() }
+	want := model.Logins{Accepted: []model.Login{{At: at(1000), User: "debian", IP: "10.0.2.2", Method: "publickey"},
+		{At: at(999), User: "root", IP: "2001:db8::1", Method: "password"}, {At: at(998)}},
+		Failed: []model.FailedLogins{{IP: "127.0.0.1", Count: 3, Last: at(996)}, {IP: "192.0.2.7", Count: 2, Last: at(1000)}, {IP: "192.0.2.9", Count: 1, Last: at(992)}}}
+	if !reflect.DeepEqual(got, want) || len(warnings) != 0 {
+		t.Errorf("got  %+v %q\nwant %+v", got, warnings, want)
+	}
+	if text := fmt.Sprintf("%+v", got); strings.Contains(text, "nobody2") || strings.Contains(text, "8.8.8.8") {
+		t.Errorf("a failed name got out: %s", text)
+	}
+}
+
+func TestLoginsOnlyOfSSHD(t *testing.T) {
+	line := "Accepted password for root from 192.0.2.1 port 1 ssh2"
+	for exe, want := range map[string]int{loginsExe: 1, "/usr/sbin/sshd (deleted)": 1, "/usr/bin/logger": 0, "": 1} {
+		got, _ := loginsOf(t, journalOf(exe, line), nil, nil, "INFO")
+		if len(got.Accepted) != want || want == 1 && got.Accepted[0].Unverified != (exe == "") {
+			t.Errorf("%q: %+v", exe, got.Accepted)
+		}
+	}
+}
+
+func TestLoginsUnknown(t *testing.T) {
+	if _, warnings := loginsOf(t, nil, nil, nil, "INFO"); len(warnings) != 0 {
+		t.Errorf("nobody logged in: %q", warnings)
+	}
+	if _, warnings := loginsOf(t, nil, nil, nil, "ERROR"); !slices.Equal(warnings, []string{WarnLoginsQuiet}) {
+		t.Errorf("quiet: %q", warnings)
+	}
+	many := slices.Repeat([]string{"Accepted password for root from 192.0.2.1 port 1 ssh2"}, loginsMost)
+	_, warnings := loginsOf(t, journalOf(loginsExe, many...), nil, journalOf("", "Suppressed 5 messages from ssh.service"), "INFO")
+	if !slices.Equal(warnings, []string{WarnLoginsCut, WarnLoginsDropped}) {
+		t.Errorf("cut: %q", warnings)
+	}
+	broken := func(context.Context, ...string) ([]byte, error) { return nil, errors.New("x") }
+	if _, warnings, err := loginsFrom(t.Context(), broken, nil); err != nil || !slices.Equal(warnings, []string{WarnLoginsUnknown}) {
+		t.Errorf("broken: %q %v", warnings, err)
+	}
+}
+
+// Many others try more often, but the one that got in must be in the list.
+func TestLoginsKeepsWhoGotIn(t *testing.T) {
+	lines := []string{"Failed password for root from 192.0.2.1 port 1 ssh2"}
+	for i := range 90 {
+		for port := range 2 {
+			lines = append(lines, fmt.Sprintf("Failed password for root from 198.51.100.%d port %d ssh2", i, port))
+		}
+	}
+	got, _ := loginsOf(t, journalOf(loginsExe, "Accepted password for root from 192.0.2.1 port 9 ssh2"), journalOf(loginsExe, lines...), nil, "INFO")
+	if len(got.Failed) != failedIPs+1 || got.Failed[failedIPs].IP != "192.0.2.1" {
+		t.Errorf("%d: %+v", len(got.Failed), got.Failed)
+	}
+}
+
+func TestRunJournal(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "journalctl")
+	for script, want := range map[string]bool{"exit 1": true, "echo x; exit 1": false, "kill -9 $$": false, "echo x": true} {
+		if err := os.WriteFile(program, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runJournal(t.Context(), program, "--grep=x"); (err == nil) != want {
+			t.Errorf("%s: %v", script, err)
+		}
+	}
+	if _, err := runJournal(t.Context(), program+"-missing"); err == nil {
+		t.Error("no journalctl, no error")
+	}
+}

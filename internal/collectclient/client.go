@@ -58,6 +58,13 @@ func Services(ctx context.Context, socket string) ([]model.Service, []string, er
 	return services, answer.Warnings, err
 }
 
+// Logins returns who logged in with SSH, and from where others tried to.
+func Logins(ctx context.Context, socket string) (model.Logins, []string, error) {
+	var logins model.Logins
+	answer, err := call(ctx, socket, collector.OpLogins, &logins)
+	return logins, answer.Warnings, err
+}
+
 // Projects returns the projects on the host and in running containers, and the
 // places where others may be. The values of unchecked are for comparing with
 // Project.Name and Project.Path, so they are not shortened.

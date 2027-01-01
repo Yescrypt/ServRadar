@@ -184,6 +184,30 @@ type SSHConfig struct {
 	ReloadPending bool `json:"reload_pending"`
 }
 
+// Logins is what sshd wrote about the last days.
+type Logins struct {
+	Accepted []Login        `json:"accepted"` // the newest first
+	Failed   []FailedLogins `json:"failed"`   // the most active first
+}
+
+// Login is one successful login with SSH.
+type Login struct {
+	At     time.Time `json:"at"`
+	User   string    `json:"user"`   // empty when the line was not understood
+	IP     string    `json:"ip"`     // the same
+	Method string    `json:"method"` // "password", "publickey", ...
+	// Unverified: the kernel could not say any more which program wrote it.
+	Unverified bool `json:"unverified"`
+}
+
+// FailedLogins counts the tries from one address in the last day. The names
+// are left out: people type their password there by mistake.
+type FailedLogins struct {
+	IP    string    `json:"ip"`
+	Count int       `json:"count"`
+	Last  time.Time `json:"last"`
+}
+
 // Container is one Docker container.
 type Container struct {
 	ID         string            `json:"id"`

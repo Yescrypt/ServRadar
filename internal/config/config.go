@@ -45,18 +45,20 @@ type Checks struct {
 	SSH         bool `toml:"ssh"`
 	SecretFiles bool `toml:"secret_files"`
 	NewVersion  bool `toml:"new_version"` // of ServerQalqon itself
+	Logins      bool `toml:"logins"`      // tells events, no findings
 }
 
-// NothingOn: a look for a new ServerQalqon says nothing about the server.
+// NothingOn: a look for a new ServerQalqon or for logins finds nothing to solve.
 func (c Checks) NothingOn() bool {
-	c.NewVersion = false
+	c.NewVersion, c.Logins = false, false
 	return c == Checks{}
 }
 
 // And keeps what is on in both.
 func (c Checks) And(other Checks) Checks {
 	return Checks{Packages: c.Packages && other.Packages, OS: c.OS && other.OS, EOL: c.EOL && other.EOL, Ports: c.Ports && other.Ports,
-		SSH: c.SSH && other.SSH, SecretFiles: c.SecretFiles && other.SecretFiles, NewVersion: c.NewVersion && other.NewVersion}
+		SSH: c.SSH && other.SSH, SecretFiles: c.SecretFiles && other.SecretFiles, NewVersion: c.NewVersion && other.NewVersion,
+		Logins: c.Logins && other.Logins}
 }
 
 type Channel struct {
@@ -94,7 +96,7 @@ func defaults() Config {
 		Timezone:   "Asia/Tashkent",
 		WeeklyDay:  "monday",
 		WeeklyTime: "09:00",
-		Checks:     Checks{Packages: true, OS: true, EOL: true, Ports: true, SSH: true, SecretFiles: true, NewVersion: true},
+		Checks:     Checks{Packages: true, OS: true, EOL: true, Ports: true, SSH: true, SecretFiles: true, NewVersion: true, Logins: true},
 		Channels:   defaultChannels(),
 	}
 }

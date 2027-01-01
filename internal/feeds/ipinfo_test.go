@@ -55,7 +55,7 @@ func TestIPInfo(t *testing.T) {
 func TestIPInfoOnlyPublic(t *testing.T) {
 	f := testFeeds(t, func(_ http.ResponseWriter, r *http.Request) { t.Errorf("asked %s", r.URL) })
 	for _, ip := range []string{"127.0.0.1", "10.0.2.2", "192.168.1.5", "172.16.0.1", "100.64.0.1", "169.254.1.1", "::1", "fd00::1", "fe80::1", "0.0.0.0", "224.0.0.1", "::ffff:10.0.0.1"} {
-		if _, err := f.IPInfo(t.Context(), netip.MustParseAddr(ip)); err != errNotPublic {
+		if _, err := f.IPInfo(t.Context(), netip.MustParseAddr(ip)); err != ErrNotPublic {
 			t.Errorf("%s: %v", ip, err)
 		}
 	}

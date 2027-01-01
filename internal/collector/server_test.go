@@ -162,13 +162,13 @@ func TestServerAnswers(t *testing.T) {
 	}
 }
 
-func TestServerOperationsAreTheFiveKnown(t *testing.T) {
+func TestServerOperationsAreTheKnownOnes(t *testing.T) {
 	var names []string
 	for name := range serverOperations("") {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	want := []string{"containers", "ports", "projects", "services", "ssh_config"}
+	want := []string{"containers", "logins", "ports", "projects", "services", "ssh_config"}
 	if !slices.Equal(names, want) {
 		t.Errorf("operations %v, want %v", names, want)
 	}

@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/Yescrypt/serverqalqon/internal/feeds"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -152,6 +154,12 @@ type fakeServer struct {
 
 	collectorErr error
 	newVersion   string
+
+	logins        model.Logins
+	loginWarnings []string
+	ipInfo        feeds.IPInfo
+	ipErr         error
+	askedIPs      []string
 }
 
 func (s *fakeServer) Scan(ctx context.Context, some config.Checks, _ bool) (*scan.Result, error) {
@@ -184,6 +192,15 @@ func (s *fakeServer) Recheck(ctx context.Context, f model.Finding) (*scan.Checke
 	return checked, nil
 }
 
+func (s *fakeServer) Logins(context.Context) (model.Logins, []string, error) {
+	return s.logins, s.loginWarnings, s.err
+}
+
+func (s *fakeServer) IPInfo(_ context.Context, ip netip.Addr) (feeds.IPInfo, error) {
+	s.askedIPs = append(s.askedIPs, ip.String())
+	return s.ipInfo, s.ipErr
+}
+
 func (s *fakeServer) Ports(context.Context) ([]checks.OpenPort, bool, error) {
 	return s.ports, false, s.err
 }
@@ -213,7 +230,7 @@ func newWorld(t *testing.T) *world {
 	w.Bot = &Bot{Telegram: w.telegram, Server: w.server, Store: saved, Texts: texts, Claim: filepath.Join(t.TempDir(), "claim"),
 		Owner: filepath.Join(t.TempDir(), "owner.json"),
 		Config: config.Config{ServerName: "server-1", WeeklyDay: "monday", WeeklyTime: "09:00", Timezone: "UTC",
-			Checks:   config.Checks{Packages: true, OS: true, EOL: true, Ports: true, SSH: true, SecretFiles: true, NewVersion: true},
+			Checks:   config.Checks{Packages: true, OS: true, EOL: true, Ports: true, SSH: true, SecretFiles: true, NewVersion: true, Logins: true},
 			Channels: []config.Channel{{Name: "News", URL: "https://t.me/x"}}},
 		Now:  func() time.Time { return w.now },
 		Wait: func(context.Context, time.Duration) error { return nil }, strange: map[int64]time.Time{}, plan: plan{Parts: map[string]partState{}}}

@@ -65,6 +65,7 @@ type plan struct {
 	RestartTold            time.Time
 	FloodAt                time.Time           // the last message with many urgent findings
 	Ports                  map[string]portTold `json:",omitempty"` // by fingerprint, of the last day
+	Logins                 *loginPlan          `json:",omitempty"` // nil: never read
 }
 
 type portTold struct {

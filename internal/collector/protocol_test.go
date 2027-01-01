@@ -102,12 +102,15 @@ func TestClientGetsWhatTheServerSends(t *testing.T) {
 	projects := []model.Project{{ID: "ab", Name: "shop", Path: "/srv/shop", Stack: "node", Running: "no",
 		Packages: []model.Package{{Ecosystem: "npm", Name: "next", Version: "15.0.0"}}}}
 	unchecked := []model.Unchecked{{Path: "/srv/x"}, {Container: model.EveryContainer, Path: "/"}}
+	logins := model.Logins{Accepted: []model.Login{{At: time.Unix(1, 0).UTC(), User: "root", IP: "192.0.2.1", Method: "password"}},
+		Failed: []model.FailedLogins{{IP: "192.0.2.2", Count: 3, Last: time.Unix(2, 0).UTC()}}}
 	socket := collector.StartServer(t, map[string]collector.Operation{
 		collector.OpProjects:   returns(collector.ProjectsAnswer(projects, unchecked), "one warning"),
 		collector.OpPorts:      returns(ports, "one warning"),
 		collector.OpSSHConfig:  returns(sshConfig),
 		collector.OpContainers: returns(containers),
 		collector.OpServices:   returns(services),
+		collector.OpLogins:     returns(logins),
 	})
 	ctx := context.Background()
 
@@ -121,6 +124,8 @@ func TestClientGetsWhatTheServerSends(t *testing.T) {
 	expect(t, gotContainers, containers, err)
 	gotServices, _, err := collectclient.Services(ctx, socket)
 	expect(t, gotServices, services, err)
+	gotLogins, _, err := collectclient.Logins(ctx, socket)
+	expect(t, gotLogins, logins, err)
 	gotProjects, gotUnchecked, warnings, err := collectclient.Projects(ctx, socket)
 	expect(t, gotProjects, projects, err)
 	expect(t, gotUnchecked, unchecked, nil)

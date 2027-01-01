@@ -32,8 +32,8 @@ type IPInfo struct {
 	Abuse    string // where to complain
 }
 
-// errNotPublic: an address of the own network is nobody else's business.
-var errNotPublic = errors.New("not a public address")
+// ErrNotPublic: an address of the own network is nobody else's business.
+var ErrNotPublic = errors.New("not a public address")
 
 var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
 
@@ -42,7 +42,7 @@ var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
 func (f *Feeds) IPInfo(ctx context.Context, ip netip.Addr) (IPInfo, error) {
 	ip = ip.Unmap().WithZone("")
 	if !ip.IsGlobalUnicast() || ip.IsPrivate() || carrierNAT.Contains(ip) {
-		return IPInfo{}, errNotPublic
+		return IPInfo{}, ErrNotPublic
 	}
 	saved, err := f.savedCopy(ctx, "ip:"+ip.String())
 	if err != nil {
