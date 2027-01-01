@@ -41,6 +41,8 @@ func loginsOf(t *testing.T, accepted, all, dropped []byte, loglevel string) (mod
 			return dropped, nil
 		case slices.Contains(args, "--grep=^Accepted "):
 			return accepted, nil
+		case slices.Contains(args, "--grep=."):
+			return journalOf("/usr/bin/something", "any line"), nil
 		}
 		return all, nil
 	}, func(context.Context) ([]byte, error) { return []byte("port 22\nloglevel " + loglevel + "\n"), nil })
@@ -89,6 +91,12 @@ func TestLoginsOnlyOfSSHD(t *testing.T) {
 }
 
 func TestLoginsUnknown(t *testing.T) {
+	// Nothing is kept in the journal at all, or it cannot be searched.
+	_, empty, err := loginsFrom(t.Context(), func(context.Context, ...string) ([]byte, error) { return nil, nil },
+		func(context.Context) ([]byte, error) { return nil, nil })
+	if err != nil || !slices.Equal(empty, []string{WarnLoginsUnknown}) {
+		t.Errorf("an empty journal: %q, %v", empty, err)
+	}
 	if _, warnings := loginsOf(t, nil, nil, nil, "INFO"); len(warnings) != 0 {
 		t.Errorf("nobody logged in: %q", warnings)
 	}

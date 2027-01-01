@@ -98,7 +98,8 @@ func scanRows(rows *sql.Rows, err error) (map[string]findingRow, error) {
 }
 
 // SyncFindings records the result of one scan. checked tells whether the place
-// of a finding was looked at, so that a failed collector resolves nothing.
+// of a finding was looked at, so that a failed collector resolves nothing. It
+// leaves the snoozed ones asleep: WakeSnoozed tells which to remind of.
 func (s *Store) SyncFindings(ctx context.Context, now time.Time, found []model.Finding, checked func(model.Finding) bool) error {
 	if err := checkUnique(found); err != nil {
 		return err
@@ -109,9 +110,6 @@ func (s *Store) SyncFindings(ctx context.Context, now time.Time, found []model.F
 	}
 	defer tx.Rollback() // does nothing after Commit
 
-	if _, err := wakeSnoozed(ctx, tx, now); err != nil {
-		return err
-	}
 	stored, err := scanRows(tx.QueryContext(ctx, selectFindings+" WHERE status <> 'resolved'"))
 	if err != nil {
 		return err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/Yescrypt/serverqalqon/internal/config"
 	"github.com/Yescrypt/serverqalqon/internal/model"
 	"github.com/Yescrypt/serverqalqon/internal/scan"
+	"github.com/Yescrypt/serverqalqon/internal/store"
 	"github.com/Yescrypt/serverqalqon/internal/telegram"
 )
 
@@ -691,5 +693,32 @@ func TestEveryRedIsNamed(t *testing.T) {
 	}
 	if parts := telegram.Split(w.card(f, "")); len(parts) != 1 {
 		t.Error("one finding fills", len(parts), "messages")
+	}
+}
+
+func TestManyHidden(t *testing.T) {
+	w := linked(t, "en")
+	for i := range pageSize + 3 {
+		w.server.findings = append(w.server.findings, pack(fmt.Sprintf("pkg%02d", i), model.Yellow, "high"))
+	}
+	w.write(owner, "/scan")
+	w.work.Wait()
+	for _, f := range w.server.findings {
+		if err := w.Store.IgnoreFinding(t.Context(), f.Fingerprint); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.write(owner, "/hidden")
+	first := w.telegram.last()
+	w.tap(first, "More (3)")
+	last := w.telegram.last()
+	w.contains(last, number(pageSize+3)+".")
+	w.tap(last, "Bring back "+number(pageSize+3))
+	all, err := w.Store.Findings(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ignored := slices.DeleteFunc(all, func(f store.StoredFinding) bool { return f.Status != "ignored" }); len(ignored) != pageSize+2 {
+		t.Errorf("%d are still hidden", len(ignored))
 	}
 }

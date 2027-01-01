@@ -69,6 +69,18 @@ func (m machine) waitingKernel(system *System) *Installed {
 	return newest
 }
 
+// kernelIsGone: kernels are installed, but the package of the running one is
+// not. Then nobody can say whether an older and dangerous one still runs.
+func (m machine) kernelIsGone(system *System) bool {
+	if _, version := m.runningKernel(system); version != "" {
+		return false
+	}
+	return slices.ContainsFunc(system.Installed, func(p Installed) bool {
+		rest, isKernel := strings.CutPrefix(p.Name, kernelPackage)
+		return isKernel && rest != "" && rest[0] >= '0' && rest[0] <= '9'
+	})
+}
+
 func numbers(text string) []int {
 	list := []int{}
 	for _, part := range digits.FindAllString(text, -1) {

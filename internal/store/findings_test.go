@@ -181,6 +181,10 @@ func TestSyncSnoozed(t *testing.T) {
 				t.Fatal("not snoozed")
 			}
 			scan(t, s, test.day, finding("a", test.severity))
+			woken, err := s.WakeSnoozed(context.Background(), day0.AddDate(0, 0, test.day)) // as the bot does after every scan
+			if must(t, err); (len(woken) == 1) != (test.name == "time passed") {
+				t.Errorf("woken: %v", woken)
+			}
 			expect(t, s, test.status, test.notified)
 			if one(t, s).SnoozedUntil.IsZero() != (test.status == "open") {
 				t.Fatalf("snoozed_until: %v", one(t, s).SnoozedUntil)
@@ -380,8 +384,12 @@ func TestSnoozeEndsWithoutBeingFound(t *testing.T) {
 	if pending, err := s.PendingFindings(ctx); err != nil || len(pending) != 0 {
 		t.Fatalf("too early: %v %v", pending, err)
 	}
+	// A scan that ends just then must not swallow the reminder.
 	if err := s.SyncFindings(ctx, now.Add(time.Hour), nil, unchecked); err != nil {
 		t.Fatal(err)
+	}
+	if woken, err := s.WakeSnoozed(ctx, now.Add(time.Hour)); err != nil || len(woken) != 1 {
+		t.Fatalf("no reminder: %v %v", woken, err)
 	}
 	if pending, err := s.PendingFindings(ctx); err != nil || len(pending) != 1 {
 		t.Errorf("still quiet: %v %v", pending, err)

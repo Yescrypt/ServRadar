@@ -336,7 +336,7 @@ func (b *Bot) unknown(last summary) string {
 
 // hidden shows the findings that the owner does not want to see. message is
 // the list to change, 0 for a new one.
-func (b *Bot) hidden(ctx context.Context, message int64) {
+func (b *Bot) hidden(ctx context.Context, message int64, offset int) {
 	all, err := b.Store.Findings(ctx)
 	if err != nil {
 		slog.Error("read the findings", "error", err)
@@ -346,10 +346,17 @@ func (b *Bot) hidden(ctx context.Context, message int64) {
 	ignored := slices.DeleteFunc(all, func(f store.StoredFinding) bool { return f.Status != "ignored" })
 	text, rows := b.t("bot.hidden_none", nil), [][]telegram.Button(nil)
 	if len(ignored) > 0 {
-		text = b.t("bot.hidden", nil) + "\n\n" + b.jobs(ignored, 0)
-		for i, f := range ignored[:min(len(ignored), pageSize)] {
-			label := b.t("bot.unhide", map[string]string{"number": number(i + 1)})
+		if offset >= len(ignored) { // some are not hidden any more
+			offset = 0
+		}
+		shown := ignored[offset:min(len(ignored), offset+pageSize)]
+		text = b.t("bot.hidden", nil) + "\n\n" + b.jobs(shown, offset)
+		for i, f := range shown {
+			label := b.t("bot.unhide", map[string]string{"number": number(offset + i + 1)})
 			rows = append(rows, b.buttons(ctx, f.Fingerprint, []choice{{label, "unhide"}})...)
+		}
+		if next := offset + len(shown); next < len(ignored) {
+			rows = append(rows, b.buttons(ctx, "", []choice{{b.t("bot.show_more", map[string]string{"count": number(len(ignored) - next)}), "hidden " + number(next)}})...)
 		}
 	}
 	if message != 0 && b.Telegram.Edit(ctx, b.state.owner, message, text, rows) == nil {

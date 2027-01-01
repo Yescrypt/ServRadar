@@ -74,6 +74,13 @@ func (b *Bot) act(ctx context.Context, c telegram.Callback) error {
 		}
 		b.flush(ctx)
 		return nil
+	case "hidden":
+		offset, err := strconv.Atoi(value)
+		if err != nil {
+			return err
+		}
+		b.hidden(ctx, 0, offset)
+		return nil
 	case "list":
 		offset, err := strconv.Atoi(value)
 		if err != nil {
@@ -147,7 +154,7 @@ func (b *Bot) actOn(ctx context.Context, action string, f model.Finding, message
 		if err := b.Store.ShowFinding(ctx, f.Fingerprint); err != nil {
 			return err
 		}
-		b.hidden(ctx, message)
+		b.hidden(ctx, message, 0)
 		return nil
 	}
 	return errors.New("unknown action " + action)

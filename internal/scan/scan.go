@@ -225,7 +225,7 @@ func OffNotes(on config.Checks) []assess.Note {
 		on   bool
 		code string
 	}{{on.Packages, "packages_off"}, {on.OS, "os_off"}, {on.EOL, "eol_off"}, {on.Ports, "ports_off"}, {on.SSH, "ssh_off"},
-		{on.SecretFiles, "secret_files_off"}} {
+		{on.SecretFiles, "secret_files_off"}, {on.Logins, "logins_off"}} {
 		if !part.on {
 			notes = append(notes, assess.Note{Code: part.code})
 		}

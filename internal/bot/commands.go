@@ -61,7 +61,7 @@ func (b *Bot) command(ctx context.Context, text string) {
 	case "/ip":
 		b.askAddress(ctx, rest)
 	case "/yashirin", "/hidden":
-		b.hidden(ctx, 0)
+		b.hidden(ctx, 0, 0)
 	case "/til", "/language":
 		b.askLanguage(ctx)
 	case "/yordam", "/help":

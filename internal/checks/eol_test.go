@@ -332,3 +332,15 @@ func TestEOLCut(t *testing.T) {
 		t.Errorf("%d %+v", len(got.Findings), got.Notes)
 	}
 }
+
+func TestEOLBlind(t *testing.T) {
+	in := eolInput(t)
+	in.Server.ProjectsRead, in.Server.NetworkRead = false, false
+	codes := []string{}
+	for _, n := range eolResult(t, in).Notes {
+		codes = append(codes, n.Code)
+	}
+	if !slices.Contains(codes, "projects_unknown") || !slices.Contains(codes, "network_unknown") {
+		t.Errorf("silent about what was not read: %q", codes)
+	}
+}

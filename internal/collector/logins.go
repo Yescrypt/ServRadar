@@ -105,6 +105,11 @@ func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([
 		warnings = append(warnings, WarnLoginsCut)
 	}
 	if len(accepted)+others == 0 && !cut {
+		// journalctl says the same when nothing fits, when the journal is empty and
+		// when it cannot search. Any line at all shows that it can.
+		if output, err := journal(ctx, "--since=-3d", "--grep=.", "-n", "1"); err != nil || len(output) == 0 {
+			return logins, append(warnings, WarnLoginsUnknown), ctx.Err()
+		}
 		if output, err := settings(ctx); err == nil && sshdIsQuiet(output) {
 			warnings = append(warnings, WarnLoginsQuiet)
 		}

@@ -22,6 +22,7 @@ import (
 const (
 	loginsEvery  = 2 * time.Minute
 	loginsTime   = 3 * time.Minute // it can wait for a search of projects
+	loginsBlind  = 5               // failed checks before the owner is told
 	loginsMost   = 5               // messages in a day for each user, and as many red ones
 	knownMost    = 2000
 	knownAge     = 90 * day
@@ -66,7 +67,12 @@ func (b *Bot) startLogins(ctx context.Context) {
 		logins, warnings, err := b.Server.Logins(limited)
 		return func() {
 			if err == nil {
+				b.loginsFailed = 0
 				err = b.newShells(ctx, logins.Shells)
+			} else if b.loginsFailed++; b.loginsFailed >= loginsBlind {
+				if err := b.newWarnings(ctx, []string{collector.WarnLoginsUnknown, collector.WarnShellsUnknown}); err != nil {
+					slog.Error("save a message", "error", err)
+				}
 			}
 			if err == nil {
 				err = b.newWarnings(ctx, warnings)

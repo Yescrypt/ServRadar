@@ -74,6 +74,9 @@ func TestWaitingKernel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if gone := test.running == "6.17.0-container-host"; gone != (result.Covers != nil && !result.Covers(model.Finding{})) || gone != (len(result.Notes) == 1 && result.Notes[0].Code == "kernel_unknown") {
+			t.Errorf("%s: notes %v", test.running, result.Notes)
+		}
 		got, unsure := model.Severity(""), false
 		for _, f := range result.Findings {
 			got, unsure = f.Severity, f.Unsure

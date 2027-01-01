@@ -41,6 +41,7 @@ server_name = "server-1"
 # ports = true
 # ssh = true
 # secret_files = true
+# logins = true      # SSH logins and shells that are connected outside
 # new_version = true # tell about a new ServerQalqon; it never updates itself
 `
 

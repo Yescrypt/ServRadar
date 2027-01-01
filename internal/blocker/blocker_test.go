@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -369,5 +370,24 @@ func realRules(t *testing.T) {
 	}
 	if !t.Failed() {
 		t.Log("the rules work")
+	}
+}
+
+// A block that a wrong clock made too long is shortened in the file too, even
+// by a request that fails afterwards.
+func TestShortenedIsSaved(t *testing.T) {
+	s := testState(t)
+	if err := s.change(block("192.0.2.1")); err != nil {
+		t.Fatal(err)
+	}
+	for ip := range s.Blocks {
+		s.Blocks[ip] = s.now().AddDate(3, 0, 0)
+	}
+	if err := s.change(Request{Op: OpUnblock, IP: "not an address"}); err == nil {
+		t.Fatal("accepted")
+	}
+	data, err := os.ReadFile(filepath.Join(s.dir, "blocks.json"))
+	if err != nil || strings.Contains(string(data), strconv.Itoa(s.now().Year()+3)) || !strings.Contains(string(data), "192.0.2.1") {
+		t.Errorf("%s %v", data, err)
 	}
 }

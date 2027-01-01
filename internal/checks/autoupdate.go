@@ -150,6 +150,9 @@ func (m machine) reboot(ctx context.Context, data SystemFeeds) (Result, error) {
 	}
 	kernel := m.waitingKernel(system)
 	if fileErr != nil && kernel == nil {
+		if m.kernelIsGone(system) {
+			return Result{Notes: []assess.Note{{Code: "kernel_unknown"}}, Covers: coversNothing}, nil
+		}
 		return Result{}, nil
 	}
 	f := finding(KindReboot, model.Yellow, SubjectReboot, ReasonReboot)

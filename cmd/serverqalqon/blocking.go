@@ -56,10 +56,9 @@ func (t terminal) blocking(rest []string, stdout, stderr io.Writer) int {
 func clearBlocks(ctx context.Context) error {
 	units := []string{"serverqalqon-blocker.socket", "serverqalqon-blocker.service"}
 	isOn := setup.Systemctl(ctx, "is-enabled", "--quiet", units[0]) == nil
-	if err := setup.Systemctl(ctx, append([]string{"stop"}, units...)...); err != nil {
-		slog.Warn("the blocker could not be stopped", "error", err)
-	}
-	err := blocker.Remove(ctx, false)
+	// A blocker that still runs would write its blocks back.
+	err := setup.Systemctl(ctx, append([]string{"stop"}, units...)...)
+	err = errors.Join(err, blocker.Remove(ctx, false))
 	if isOn {
 		err = errors.Join(err, setup.Systemctl(ctx, append([]string{"start"}, units...)...))
 	}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Yescrypt/serverqalqon/internal/blocker"
 )
@@ -71,6 +72,9 @@ func (r *runner) blocking(ctx context.Context, on bool) error {
 }
 
 func (r *runner) stopBlocking(ctx context.Context) error {
+	// Ctrl+C must not leave it half on.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
 	return errors.Join(r.systemctl(ctx, "disable", "--now", blockerSocket, blockerService), r.RemoveBlocks(ctx))
 }
 

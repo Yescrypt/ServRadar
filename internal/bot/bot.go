@@ -34,6 +34,7 @@ const (
 	longestPause  = 5 * time.Minute
 	conflictPause = time.Minute
 	tokenPause    = time.Hour
+	tokenTurn     = time.Minute
 	scanTime      = 3 * time.Hour // more than all checks together may take
 	recheckTime   = 15 * time.Minute
 )
@@ -83,6 +84,7 @@ type Bot struct {
 	portsBusy          bool // the check of the ports runs, it waits for nothing else
 	loginsBusy, ipBusy bool
 	loginsNext         time.Time
+	loginsFailed       int // one after another
 	blockerBusy        bool
 	blockerNext        time.Time
 	blockerFailed      int            // checks, one after another
@@ -193,7 +195,14 @@ func (b *Bot) survive(ctx context.Context, err error) bool {
 		// Ending would make systemd start us again and again. The checks go on, and
 		// "serverqalqon setup --new-token" restarts the bot.
 		slog.Error("Telegram does not accept the token any more, run: sudo serverqalqon setup --new-token")
-		return b.Wait(ctx, tokenPause) == nil
+		// What is checked meanwhile must not wait for the next try.
+		for range tokenPause / tokenTurn {
+			if b.Wait(ctx, tokenTurn) != nil {
+				return false
+			}
+			b.locked(func() { b.turn(ctx) })
+		}
+		return true
 	case errors.Is(err, telegram.ErrConflict):
 		slog.Error("another program uses the token of this bot, it was installed twice or the token was stolen")
 		b.locked(func() { b.tellConflict(ctx) })

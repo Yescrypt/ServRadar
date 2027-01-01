@@ -200,6 +200,9 @@ func (c *eolRun) packages(ctx context.Context, installed []Installed) {
 }
 
 func (c *eolRun) projects() {
+	if !c.in.Server.ProjectsRead {
+		c.note("projects_unknown")
+	}
 	for _, project := range c.in.Server.Projects {
 		for _, p := range project.Packages {
 			for _, framework := range eolFrameworks {
@@ -226,6 +229,9 @@ func (c *eolRun) projectVersion(project model.Project, product, version string) 
 }
 
 func (c *eolRun) containers() {
+	if !c.in.Server.NetworkRead {
+		c.note("network_unknown")
+	}
 	for _, container := range c.in.Server.Containers {
 		if container.State != "running" {
 			continue

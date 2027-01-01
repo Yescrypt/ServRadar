@@ -147,7 +147,11 @@ func (s *state) forget() (shortened bool) {
 
 // change does one operation on the lists.
 func (s *state) change(r Request) error {
-	s.forget()
+	if s.forget() {
+		if err := s.save(); err != nil {
+			return err
+		}
+	}
 	if (r.For != "") != (r.Op == OpBlock) || (r.IP == "") != (r.Op == OpList) {
 		return BadRequest
 	}

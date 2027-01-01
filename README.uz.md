@@ -204,4 +204,4 @@ O'chirilgandan keyin ham token Telegram'da ishlayveradi: @BotFather'da `/revoke`
 
 ---
 
-Muallif: **oultris** · [GitHub](https://github.com/Yescrypt) · [LinkedIn](https://www.linkedin.com/in/oultris) · [Telegram](https://t.me/oultris_agent) · [Telegram kanal](https://t.me/CyberSecurityVakansiya)
+Muallif: **oultris** · [GitHub](https://github.com/Yescrypt) · [LinkedIn](https://www.linkedin.com/in/oultris) · [Telegram](https://t.me/oultris_agent) · [Telegram kanal](https://t.me/CyberVakansiya)

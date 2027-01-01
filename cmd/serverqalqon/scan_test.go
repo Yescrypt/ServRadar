@@ -185,7 +185,7 @@ func TestScanWithoutProjects(t *testing.T) {
 		t.Errorf("got %+v", result)
 	}
 	result, err := scanOnce(context.Background(), config.Config{}, socket, "", openFake)
-	if err != nil || result.Score != nil || len(result.Notes) != 6 {
+	if err != nil || result.Score != nil || len(result.Notes) != 7 {
 		t.Errorf("switched off: %+v, %v", result, err)
 	}
 }

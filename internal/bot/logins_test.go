@@ -220,3 +220,27 @@ func TestShellsAreTold(t *testing.T) {
 	w.contains(w.telegram.last(), "A shell is connected outside", "www-data", "6 more", "could not be read")
 	w.data(w.telegram.last(), "203.0.113.0")
 }
+
+// When the collector is gone, silence must not look like "nobody came".
+func TestBlindCheckIsTold(t *testing.T) {
+	w := linked(t, "en")
+	w.server.err = errors.New("x")
+	count := 0
+	for i := range 2 * loginsBlind {
+		if i == loginsBlind-1 && count != 0 {
+			t.Error("told too early")
+		}
+		w.now = w.now.Add(loginsEvery)
+		w.locked(func() { w.startLogins(t.Context()) })
+		w.work.Wait()
+		count = 0
+		for _, m := range w.telegram.messages {
+			if strings.Contains(m.text, "log of SSH could not be read") {
+				count++
+			}
+		}
+	}
+	if count != 1 {
+		t.Errorf("told %d times", count)
+	}
+}
