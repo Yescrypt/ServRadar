@@ -45,18 +45,25 @@ func TestAttackIsTold(t *testing.T) {
 		t.Errorf("told twice: %q", told)
 	}
 
+	if told := attack("10.0.2.2", 500, 0); len(told) != 0 {
+		t.Errorf("another one just after the first: %q", told)
+	}
+	w.now = w.now.Add(attackApart)
+
 	// From an inner network there is nothing to look up and nothing to block.
 	w.server.ipErr = feeds.ErrNotPublic
 	w.server.ipInfo = feeds.IPInfo{}
 	if told := attack("10.0.2.2", 500, 0); len(told) != 1 || having(told, "inner network") != 1 || len(w.telegram.last().rows) != 0 {
 		t.Errorf("inside: %q", told)
 	}
+	w.now = w.now.Add(attackApart)
 	w.login("root", "192.0.2.10")
 	w.told()
 	w.server.loginWarnings = []string{collector.WarnLoginsCut}
 	if told := attack("192.0.2.10", 500, 0); having(told, "also logged in from this") != 1 || having(told, "not write about this again today") != 1 {
 		t.Errorf("the last of the day, who got in: %q", told)
 	}
+	w.now = w.now.Add(attackApart)
 	if told := attack("192.0.2.11", 500, 0); having(told, "guessing") != 0 {
 		t.Errorf("over the limit: %q", told)
 	}
@@ -64,6 +71,18 @@ func TestAttackIsTold(t *testing.T) {
 	w.server.blockErr = blocker.ErrOff
 	if told := attack("192.0.2.11", 500, 0); having(told, "guessing") != 1 || having(told, "Nobody has got in") != 0 || having(told, "Blocking is off") != 1 {
 		t.Errorf("the next day, not all logins are known: %q", told)
+	}
+}
+
+// A few addresses, each of them below the limit for one, and above it together.
+func TestSmallCrowdIsTold(t *testing.T) {
+	w := linked(t, "en")
+	for _, ip := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4"} {
+		w.server.logins.Failed = append(w.server.logins.Failed, model.FailedLogins{IP: ip, Count: 25, Passwords: 25, Last: w.now})
+	}
+	w.server.logins.Guesses, w.server.logins.Guessers = 100, 4
+	if told := append(w.told(), w.told()...); having(told, "from 4 addresses") != 1 || len(told) != 1 {
+		t.Errorf("%q", told)
 	}
 }
 

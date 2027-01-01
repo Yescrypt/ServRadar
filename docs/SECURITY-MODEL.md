@@ -203,7 +203,8 @@ an address outside. `logins = false` under `[checks]` turns both off.
 - The country and the city of an address are a guess of a public database. With a VPN they
   are those of the VPN.
 - Password guessing is told at once only when it is news: at least 30 wrong passwords from one
-  address, or 100 from at least 10 addresses, and the last one a few minutes ago. After 3 days
+  address, or 100 from at least 4 addresses, and the last one a few minutes ago. Within an hour of
+  such a message another address is only in `/who`. After 3 days
   the middle day of the last 7 is "usual", and only three times as much is told. So somebody who
   guesses a little more every day gets no message of his own. **A login is always judged for
   itself**, whatever is usual. The collector reads at most 10,000 failed lines a day.

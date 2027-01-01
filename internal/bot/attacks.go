@@ -21,10 +21,11 @@ const (
 	attackTries = 30               // wrong passwords in a day; nobody mistypes that often
 	attackFresh = 15 * time.Minute // older ones are only in /who
 	attacksMost = 3                // messages in a day
+	attackApart = time.Hour        // several who begin together must not be several messages
 
 	// Many addresses with a few tries each are one attack, and one message.
 	crowdGuesses = 100
-	crowdSize    = 10
+	crowdSize    = 4       // of three, one has reached attackTries
 	crowd        = "crowd" // stands for all of them where the told ones are kept
 
 	usualDays  = 3 // as many must be known before something can be usual
@@ -78,6 +79,11 @@ func (b *Bot) attacker(logins model.Logins) (f model.FailedLogins, key string, f
 	if _, told := b.plan.Attacks[crowd]; told || len(b.plan.Attacks) >= attacksMost {
 		return f, "", false
 	}
+	for _, at := range b.plan.Attacks {
+		if b.Now().Sub(at) < attackApart {
+			return f, "", false
+		}
+	}
 	many := logins.Guesses >= crowdGuesses && logins.Guessers >= crowdSize
 	i := slices.IndexFunc(logins.Failed, func(f model.FailedLogins) bool {
 		_, told := b.plan.Attacks[model.Network(f.IP)]
@@ -92,8 +98,8 @@ func (b *Bot) attacker(logins model.Logins) (f model.FailedLogins, key string, f
 	return logins.Failed[i], key, true
 }
 
-// newAttack tells who is guessing passwords now, and where from. One at a time:
-// the next one comes with the next check.
+// newAttack tells who is guessing passwords now, and where from. Those who begin
+// at the same time are in /who, and the next one is told after an hour.
 func (b *Bot) newAttack(ctx context.Context, logins model.Logins, warnings []string) {
 	b.noteDay(ctx, logins)
 	maps.DeleteFunc(b.plan.Attacks, func(_ string, at time.Time) bool { age := b.Now().Sub(at); return age < 0 || age >= day })
