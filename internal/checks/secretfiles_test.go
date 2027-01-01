@@ -172,6 +172,10 @@ func TestSecretShapes(t *testing.T) {
 		{"/.env", "A=1\r\nexport B_2 = \"x\"\r\n", true},
 		{"/.env", "\ufeffA=1\nB=2\nC=3", true},
 		{"/.env", "A=1\n", false},
+		{"/.env", "a = 1\n", false},
+		{"/.env", "DATABASE_URL=postgres://u:p@db/app", true},
+		{"/.env", "# main\nexport APP_KEY='x'\n", true},
+		{"/.env", "APP_KEY=\n", false},
 		{"/.env", "A=\nB=\n", false},
 		{"/.env", htmlPage, false},
 		{"/.env", `{"a": "b=c"}`, false},
@@ -366,6 +370,36 @@ func TestSecretFilesHTTPAndHTTPS(t *testing.T) {
 				t.Error("wrong Covers")
 			}
 		})
+	}
+}
+
+// Another user of the server can add the name of a site to a block of his own.
+func TestSecretSiteOrder(t *testing.T) {
+	site := func(port uint16, tls bool) secretSite {
+		return secretSite{netip.AddrPortFrom(netip.IPv6Loopback(), port), tls, false}
+	}
+	domain := secretDomain{}
+	for _, s := range []secretSite{site(8080, false), site(8443, true), site(80, false), site(443, true), site(443, true)} {
+		domain.addSite(s)
+	}
+	if want := []secretSite{site(443, true), site(80, false), site(8443, true), site(8080, false)}; !slices.Equal(domain.sites, want) {
+		t.Errorf("got %v", domain.sites)
+	}
+}
+
+// A redirect on the usual port must not use up the requests of the real site.
+func TestSecretFilesRedirectFirst(t *testing.T) {
+	plain := startSite(t, false, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://"+r.Host+r.URL.Path, http.StatusMovedPermanently)
+	})
+	secure := startSite(t, true, files(map[string]string{"/dump.sql": "INSERT INTO a VALUES (1)"}))
+	result := Result{}
+	scan := secretScan{secretCheck: testCheck(t, t.TempDir()), result: &result, unchecked: map[string]bool{}}
+	address := func(s *site) netip.AddrPort { return netip.MustParseAddrPort("127.0.0.1:" + s.port()) }
+	scan.askDomain(t.Context(), &secretDomain{name: "a.com", sites: []secretSite{{address(plain), false, false}, {address(secure), true, false}}})
+	expect(t, result, "a.com/dump.sql secret_backup", "")
+	if len(plain.requests())+len(secure.requests()) > 10 {
+		t.Errorf("asked %v and %v", plain.requests(), secure.requests())
 	}
 }
 

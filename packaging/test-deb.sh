@@ -43,6 +43,15 @@ groupadd --system servradar
 getent group servradar >/dev/null || die "the foreign group was deleted"
 groupdel servradar
 
+step "a foreign folder stops the installation and survives a purge"
+mkdir /var/lib/servradar
+echo data >/var/lib/servradar/foreign
+! install_deb || die "installed over a foreign folder"
+[ ! -e /usr/bin/servradar ] || die "something was unpacked"
+purge || true
+[ -e /var/lib/servradar/foreign ] || die "the foreign folder was deleted"
+rm -r /var/lib/servradar
+
 step "first installation"
 install_deb
 servradar version

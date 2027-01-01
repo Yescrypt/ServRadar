@@ -4,34 +4,16 @@ set -e
 
 #CHECK_USER#
 
-# Never follows a link: root would change whatever the link points to.
-check_folder() {
-	[ ! -L "$1" ] || refuse "$1 is a symbolic link."
-	[ ! -e "$1" ] || [ -d "$1" ] || refuse "$1 is not a folder."
-}
-
-# The same rule as "servradar setup": owned by root, writable by nobody else.
 make_config_folder() {
 	dir=/etc/servradar
-	check_folder "$dir"
-	if [ -d "$dir" ]; then
-		[ "$(stat -c %u "$dir")" = 0 ] || refuse "$dir does not belong to root."
-		[ -z "$(find "$dir" -maxdepth 0 -perm /022)" ] || refuse "others can write into $dir."
-	else
-		mkdir -m 0750 "$dir"
-	fi
+	[ -d "$dir" ] || mkdir -m 0750 "$dir"
 	chown -h root:servradar "$dir"
 	chmod 0750 "$dir"
 }
 
 make_data_folder() {
 	dir=/var/lib/servradar
-	check_folder "$dir"
-	if [ -d "$dir" ]; then
-		[ "$(stat -c %U "$dir")" = servradar ] || refuse "$dir does not belong to the user 'servradar'."
-	else
-		mkdir -m 0700 "$dir"
-	fi
+	[ -d "$dir" ] || mkdir -m 0700 "$dir"
 	chown -h servradar:servradar "$dir"
 	chmod 0700 "$dir"
 }
@@ -49,6 +31,7 @@ restart_services() {
 [ "$1" = configure ] || exit 0
 
 check_user
+check_folders
 if ! getent passwd servradar >/dev/null; then
 	useradd --system --user-group --no-create-home --home-dir /nonexistent \
 		--shell /usr/sbin/nologin --comment "$comment" servradar

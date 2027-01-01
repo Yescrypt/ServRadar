@@ -2,6 +2,7 @@ package bot
 
 import (
 	"html"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -21,9 +22,24 @@ var icons = map[model.Severity]string{model.Red: "🔴", model.Yellow: "🟡", m
 
 var stacks = map[string]string{"node": "Node.js", "php": "PHP", "python": "Python"}
 
-// line returns a text of the terminal without the space in front of it.
+// Telegram makes links of everything that looks like an address, and anybody can
+// call a folder "fix-it-at.evil.com". Nothing in <code> becomes a link. The marks
+// stand for the tags until the value is escaped; names never have such characters.
+var (
+	linkLike = regexp.MustCompile(`\S*(?://|@|[\pL\pN_-]\.\pL{2})\S*`)
+	codeTags = strings.NewReplacer("\x01", "<code>", "\x02", "</code>")
+)
+
+func markLinks(text string) string { return linkLike.ReplaceAllString(text, "\x01$0\x02") }
+
+// line returns a text of the terminal without the space in front of it. Such a
+// text has no tags, so the values may get their own.
 func (b *Bot) line(key string, params map[string]string) string {
-	return strings.TrimPrefix(strings.TrimSpace(b.t(key, params)), "- ")
+	marked := map[string]string{}
+	for name, value := range params {
+		marked[name] = markLinks(value)
+	}
+	return strings.TrimPrefix(strings.TrimSpace(codeTags.Replace(b.t(key, marked))), "- ")
 }
 
 // params are the values that the texts about a finding may use. Neither a
@@ -147,7 +163,7 @@ func (b *Bot) impact(f model.Finding) string {
 	if len(text) > summaryMost {
 		text = append(text[:summaryMost], '…')
 	}
-	return html.EscapeString(string(text))
+	return codeTags.Replace(html.EscapeString(markLinks(string(text))))
 }
 
 func (b *Bot) serverText(f model.Finding) []string {

@@ -536,3 +536,26 @@ func TestOwnFindingsFirst(t *testing.T) {
 		t.Error(list, err)
 	}
 }
+
+// A user with any number of invented projects, which look worse than every real
+// one, must not keep the findings of another user from being told.
+func TestUsersTakeTurns(t *testing.T) {
+	s := findingStore(t)
+	real := finding("real", model.Red, "critical_remote")
+	real.Owner = "1001"
+	port := model.Finding{Fingerprint: "port", Kind: "port", Severity: model.Red, Subject: "redis", Owner: "1000"}
+	found := []model.Finding{real, port, {Fingerprint: "own", Kind: "port", Severity: model.Red, Subject: "mysql"}}
+	for i := range 200 {
+		f := finding(fmt.Sprintf("fake%03d", i), model.Red, "malicious")
+		f.Owner, f.ProjectID = "1000", fmt.Sprint(i)
+		found = append(found, f)
+	}
+	scan(t, s, 0, found...)
+	all := list(t, s)
+	if all[0].Fingerprint != "own" {
+		t.Errorf("the server's own finding is not first: %s", all[0].Fingerprint)
+	}
+	if at := slices.IndexFunc(all, func(f StoredFinding) bool { return f.Fingerprint == "real" }); at > 2 {
+		t.Errorf("the real finding is number %d", at+1)
+	}
+}

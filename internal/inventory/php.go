@@ -1,7 +1,6 @@
 package inventory
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -124,7 +123,10 @@ func hasUnlisted(ctx context.Context, dir *os.Root, listed map[string]bool) bool
 
 // parseInstalled reads installed.json: an object since Composer 2, a list before.
 func parseInstalled(ctx context.Context, content []byte, set *packageSet) error {
-	dec := json.NewDecoder(bytes.NewReader(content))
+	dec, err := jsonDecoder(content)
+	if err != nil {
+		return err
+	}
 	first, err := dec.Token()
 	if err != nil {
 		return err
@@ -159,11 +161,14 @@ func parseInstalled(ctx context.Context, content []byte, set *packageSet) error 
 
 func readDevNames(ctx context.Context, content []byte) (map[string]bool, error) {
 	names := map[string]bool{}
-	dec := json.NewDecoder(bytes.NewReader(content))
+	dec, err := jsonDecoder(content)
+	if err != nil {
+		return nil, err
+	}
 	if err := openJSON(dec, '{'); err != nil {
 		return nil, err
 	}
-	err := jsonObject(dec, func(key string) error {
+	err = jsonObject(dec, func(key string) error {
 		if key != "dev-package-names" {
 			return skipValue(dec)
 		}
@@ -183,12 +188,15 @@ func readDevNames(ctx context.Context, content []byte) (map[string]bool, error) 
 }
 
 func parseComposerLock(ctx context.Context, content []byte, set *packageSet) error {
-	dec := json.NewDecoder(bytes.NewReader(content))
+	dec, err := jsonDecoder(content)
+	if err != nil {
+		return err
+	}
 	if err := openJSON(dec, '{'); err != nil {
 		return err
 	}
 	listed := false
-	err := jsonObject(dec, func(key string) error {
+	err = jsonObject(dec, func(key string) error {
 		if key != "packages" && key != "packages-dev" {
 			return skipValue(dec)
 		}

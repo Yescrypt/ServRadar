@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/Yescrypt/servradar/internal/inventory"
 	"github.com/Yescrypt/servradar/internal/model"
@@ -230,21 +229,34 @@ func (s *projectSpace) has(dir *os.Root, folder string, names ...string) bool {
 	return false
 }
 
-// read reads the packages of the project in a folder. env is the Python
-// environment of its process, or empty.
-func (s *projectSpace) read(ctx context.Context, folder string, env projectEnv) ([]inventory.Found, error) {
-	// The readers know nothing about mounts, so all that they could touch is
-	// checked for them. They cannot leave the folder, but a symlink can lead to
-	// a mount inside of it.
+// onlyMarksModules finds folders whose package.json describes no project.
+func (s *projectSpace) onlyMarksModules(dir *os.Root, folder string) bool {
+	others := slices.DeleteFunc(slices.Clone(projectMarkers), func(name string) bool { return name == "package.json" })
+	return !s.has(dir, folder, others...) && s.checkReaders(folder) == nil && inventory.OnlyMarksModules(dir)
+}
+
+// checkReaders: the readers know nothing about mounts, so all that they could
+// touch is checked for them. They cannot leave the folder, but a symlink can
+// lead to a mount inside of it.
+func (s *projectSpace) checkReaders(folder string) error {
 	for _, name := range slices.Concat(projectMarkers, projectReaderNames) {
 		name = path.Join(folder, name)
 		if err := s.check(name); err != nil {
-			return nil, err
+			return err
 		}
 		where, err := s.resolve(name)
 		if (errors.Is(err, errProjectUnread) || errors.Is(err, errProjectExcluded)) && projectInside(where, folder) {
-			return nil, err
+			return err
 		}
+	}
+	return nil
+}
+
+// read reads the packages of the project in a folder. env is the Python
+// environment of its process, or empty.
+func (s *projectSpace) read(ctx context.Context, folder string, env projectEnv) ([]inventory.Found, error) {
+	if err := s.checkReaders(folder); err != nil {
+		return nil, err
 	}
 	dir, err := s.open(folder)
 	if err != nil {
@@ -271,7 +283,13 @@ func (s *projectSpace) read(ctx context.Context, folder string, env projectEnv) 
 			}
 		}
 		if inventory.Useful(own) {
+			own.Manager = found.Manager // the lock file tells it, not the environment
 			all[i] = *own
+		}
+	}
+	if owner, ok := projectOwner(dir.Stat(".")); ok {
+		for i := range all {
+			all[i].Owner = strconv.FormatUint(uint64(owner), 10)
 		}
 	}
 	return all, nil
@@ -288,12 +306,8 @@ func (e projectEnv) trusted(project *os.Root) bool {
 	if e.uid == "0" {
 		return true
 	}
-	info, err := project.Stat(".")
-	if err != nil {
-		return false
-	}
-	owner, ok := info.Sys().(*syscall.Stat_t)
-	return ok && e.uid == strconv.FormatUint(uint64(owner.Uid), 10)
+	owner, ok := projectOwner(project.Stat("."))
+	return ok && e.uid == strconv.FormatUint(uint64(owner), 10)
 }
 
 // readEnvironment returns nil when there is no site-packages folder.

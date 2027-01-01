@@ -78,10 +78,14 @@ func (b *Bot) deliver(ctx context.Context) {
 	if b.state.owner == 0 {
 		return
 	}
-	// During the first start and while the owner waits for a report, that one
-	// comes first.
-	if b.state.step == stepDone && b.state.due != dueScan {
-		if err := errors.Join(b.queueNews(ctx, separateMax), b.planMessages(ctx)); err != nil && ctx.Err() == nil {
+	// During the first start the report comes first. Later only the planned
+	// messages wait for a scan that the owner has asked for.
+	if b.state.step == stepDone {
+		err := b.queueNews(ctx, separateMax)
+		if b.state.due != dueScan {
+			err = errors.Join(err, b.planMessages(ctx))
+		}
+		if err != nil && ctx.Err() == nil {
 			slog.Error("not every message could be planned", "error", err)
 		}
 	}
@@ -187,8 +191,12 @@ func (b *Bot) writeReport(ctx context.Context) (*letter, error) {
 	if b.Config.Checks.NothingOn() {
 		title = "bot.report_unrated"
 	}
+	unknown := b.unknown(last)
 	if len(jobs) == 0 {
 		verdict = "bot.report_no_jobs"
+		if unknown != "" {
+			params["icon"] = "⚠️" // not checked is not good
+		}
 	}
 	parts := []string{b.t(title, params), b.t(verdict, params)}
 	shown := jobs[:shownOf(jobs)]
@@ -201,7 +209,7 @@ func (b *Bot) writeReport(ctx context.Context) (*letter, error) {
 	if count[model.Grey] > 0 {
 		parts = append(parts, b.t("bot.report_grey", params))
 	}
-	if unknown := b.unknown(last); unknown != "" {
+	if unknown != "" {
 		parts = append(parts, unknown)
 	}
 	if !last.At.IsZero() {

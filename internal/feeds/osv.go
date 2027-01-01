@@ -262,6 +262,10 @@ type osvQuestion struct {
 type osvPage struct {
 	Vulns         []osvListed `json:"vulns"`
 	NextPageToken string      `json:"next_page_token"`
+	// A package without vulnerabilities is "{}", so an error in its place must
+	// not look like that. These are the fields of every other error of OSV.
+	Code    json.RawMessage `json:"code,omitempty"`
+	Message json.RawMessage `json:"message,omitempty"`
 }
 
 // osvAsk asks one batch. A refused batch is halved until the bad query is
@@ -301,7 +305,7 @@ func (f *Feeds) osvPost(ctx context.Context, questions []osvQuestion) ([]osvPage
 		return nil, err
 	}
 	var reply struct {
-		Results []osvPage `json:"results"`
+		Results []*osvPage `json:"results"`
 	}
 	if _, err := f.client.do(ctx, request{address: osvBatchURL, body: body, read: jsonInto(&reply)}); err != nil {
 		return nil, err
@@ -310,7 +314,14 @@ func (f *Feeds) osvPost(ctx context.Context, questions []osvQuestion) ([]osvPage
 	if len(reply.Results) != len(questions) {
 		return nil, errContent
 	}
-	return reply.Results, nil
+	pages := []osvPage{}
+	for _, page := range reply.Results {
+		if page == nil || page.Code != nil || page.Message != nil {
+			return nil, errContent
+		}
+		pages = append(pages, *page)
+	}
+	return pages, nil
 }
 
 // osvCollect follows the pages of one package. Only a complete list counts: a
@@ -342,12 +353,18 @@ func (f *Feeds) osvCollect(ctx context.Context, q *osvQuery, page osvPage) {
 	q.found, q.online, q.checked = unique, true, f.client.now()
 }
 
+// osvEmptyAfter is how long an empty list must wait until it replaces one with
+// vulnerabilities. They belong to a version, so they hardly ever disappear, but
+// a source that lost its data answers the same: all urgent findings would be
+// told as solved. Longer than two scans.
+const osvEmptyAfter = 30 * time.Hour
+
 // osvLists saves the new lists and takes the saved ones for packages without an
 // answer. It returns false when OSV did not answer for a package.
 func (f *Feeds) osvLists(ctx context.Context, batch []*osvQuery) (bool, error) {
 	keys := []string{}
 	for _, q := range batch {
-		if !q.online {
+		if !q.online || len(q.found) == 0 {
 			keys = append(keys, q.key())
 		}
 	}
@@ -357,6 +374,9 @@ func (f *Feeds) osvLists(ctx context.Context, batch []*osvQuery) (bool, error) {
 	}
 	all, save := true, []store.FeedEntry{}
 	for _, q := range batch {
+		if q.online && len(q.found) == 0 && f.osvTooSoon(saved[q.key()]) {
+			q.online = false
+		}
 		if q.online {
 			body, err := json.Marshal(q.found)
 			if err != nil {
@@ -377,6 +397,16 @@ func (f *Feeds) osvLists(ctx context.Context, batch []*osvQuery) (bool, error) {
 		}
 	}
 	return all, f.store.SaveFeeds(ctx, save...)
+}
+
+// osvTooSoon tells that a saved list is too new to be replaced by an empty one.
+func (f *Feeds) osvTooSoon(saved store.FeedEntry) bool {
+	var found []osvListed
+	if json.Unmarshal(saved.Body, &found) != nil || len(found) == 0 {
+		return false
+	}
+	age := f.client.now().Sub(saved.FetchedAt)
+	return age >= 0 && age < osvEmptyAfter
 }
 
 // osvDetail is what is saved of one record.

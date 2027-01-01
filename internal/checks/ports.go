@@ -47,6 +47,7 @@ type OpenPort struct {
 	Scope     Scope
 	Service   string // "postgresql", ... or "" when it is nothing special
 	Guessed   bool   // only the number tells the service
+	Owner     string // user ID when a user's session opened it, "" for a service
 
 	inside int // port in the container
 }
@@ -130,8 +131,9 @@ func insideNotes(open []OpenPort, addresses []netip.Addr) []assess.Note {
 	return notes
 }
 
-// cutPorts keeps the ports that an ordinary user cannot fake: a port that is
-// taken cannot be opened again, so the usual ones come first.
+// cutPorts keeps the ports that an ordinary user cannot fake: those that his
+// session did not open come first. Then the usual ones: a port that is taken
+// cannot be opened again.
 func cutPorts(result *Result) {
 	result.Findings = joinSame(result.Findings)
 	if len(result.Findings) <= maxPortFindings {
@@ -143,8 +145,14 @@ func cutPorts(result *Result) {
 		}
 		return 1
 	}
+	byUser := func(f model.Finding) int {
+		if f.ByUser() {
+			return 1
+		}
+		return 0
+	}
 	slices.SortStableFunc(result.Findings, func(a, b model.Finding) int {
-		return cmp.Or(usual(a)-usual(b), b.Severity.Rank()-a.Severity.Rank(), a.Port-b.Port)
+		return cmp.Or(byUser(a)-byUser(b), usual(a)-usual(b), b.Severity.Rank()-a.Severity.Rank(), a.Port-b.Port)
 	})
 	result.Notes = append(result.Notes, assess.Note{Code: "ports_cut",
 		Params: map[string]string{"count": strconv.Itoa(len(result.Findings) - maxPortFindings)}})
@@ -190,7 +198,7 @@ func judgePort(p OpenPort) (model.Finding, bool) {
 
 func portFinding(p OpenPort, severity model.Severity, name, reason string) model.Finding {
 	f := finding(KindPort, severity, name+" "+strconv.Itoa(p.Port)+"/"+p.Proto, reason)
-	f.Port, f.Container = p.Port, p.Container
+	f.Port, f.Container, f.Owner = p.Port, p.Container, p.Owner
 	if p.Container != "" {
 		f.Reasons = append(f.Reasons, ReasonPublished)
 	}
@@ -246,6 +254,9 @@ func ListPorts(ports []model.Port, containers []model.Container) []OpenPort {
 	}
 	for _, p := range ports {
 		open := OpenPort{Proto: strings.TrimSuffix(p.Proto, "6"), Port: p.Port, Process: p.Process, Scope: scopeOf(p.Address), inside: p.Port}
+		if user, ok := strings.CutPrefix(p.Unit, "user-"); ok && user != "0.slice" {
+			open.Owner = strings.TrimSuffix(user, ".slice")
+		}
 		if p.Process == "docker-proxy" && published[OpenPort{Proto: open.Proto, Port: open.Port}] {
 			continue // it only passes the port of a container on
 		}
@@ -254,6 +265,7 @@ func ListPorts(ports []model.Port, containers []model.Container) []OpenPort {
 	}
 	slices.SortFunc(list, func(a, b OpenPort) int {
 		return cmp.Or(a.Port-b.Port, cmp.Compare(a.Proto, b.Proto), cmp.Compare(a.Container, b.Container),
+			cmp.Compare(a.Owner, b.Owner), // a service first, it stands for the port then
 			cmp.Compare(a.Process, b.Process), cmp.Compare(a.Scope, b.Scope))
 	})
 	return slices.Compact(list)

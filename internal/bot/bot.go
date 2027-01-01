@@ -83,7 +83,8 @@ type Bot struct {
 	told409   time.Time // when the owner was told about it
 }
 
-// Run works until ctx ends. It returns an error only when the database fails.
+// Run works until ctx ends. It returns an error only when the database cannot be
+// read at the start.
 func (b *Bot) Run(stopped context.Context) error {
 	ctx, cancel := context.WithCancel(stopped)
 	b.strange = map[int64]time.Time{}
@@ -121,10 +122,14 @@ func (b *Bot) Run(stopped context.Context) error {
 		for _, update := range updates {
 			// Before it is handled: a press that breaks the bot must not break
 			// it again after every restart.
-			if err := b.saveOffset(ctx, update.ID+1); err != nil {
-				return err
-			}
-			b.locked(func() { b.handle(ctx, update) })
+			b.locked(func() {
+				// Ending here would bring the same message again after every
+				// restart, and nothing would be checked as long as the disk is full.
+				if err := b.saveOffset(ctx, update.ID+1); err != nil {
+					b.saveFailed(ctx, err)
+				}
+				b.handle(ctx, update)
+			})
 		}
 		b.locked(func() { b.turn(ctx) })
 	}

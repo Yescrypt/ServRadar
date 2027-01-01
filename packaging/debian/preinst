@@ -1,9 +1,13 @@
 #!/bin/sh
-# Refuses a foreign "servradar" account before anything is unpacked.
+# Refuses a foreign "servradar" account or folder before anything is unpacked.
+# Later it would be too late: a purge of the half installed package deletes them.
 set -e
 
 #CHECK_USER#
 
 case $1 in
-install | upgrade) check_user ;;
+install | upgrade)
+	check_user
+	check_folders
+	;;
 esac

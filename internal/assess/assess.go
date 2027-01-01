@@ -252,7 +252,7 @@ func makeFinding(project model.Project, name string, plans []*plan) model.Findin
 	f := model.Finding{
 		Fingerprint: model.Fingerprint(model.KindPackage, project.ID, name),
 		Kind:        model.KindPackage, ProjectID: project.ID, Subject: name,
-		ProjectName: project.Name, Path: project.Path, OnlyRunning: project.OnlyRunning,
+		ProjectName: project.Name, Path: project.Path, OnlyRunning: project.OnlyRunning, Owner: project.Owner,
 		Stack: project.Stack, Manager: project.Manager, Fixes: []model.Fix{},
 	}
 	if project.ContainerID != "" {
@@ -323,6 +323,12 @@ func (a *assessor) noteFeeds() {
 		a.note("kev_unknown")
 	} else if age := a.now.Sub(a.kev.CheckedAt); age > oldAfter {
 		a.note("kev_old", "days", days(age))
+	}
+	for _, probability := range a.epss {
+		if probability.CheckedAt.IsZero() { // never asked with success: a likely attack may look minor
+			a.note("epss_unknown")
+			break
+		}
 	}
 	if !a.server.NetworkRead {
 		a.note("network_unknown")

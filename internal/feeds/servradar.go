@@ -49,6 +49,9 @@ func (f *Feeds) OwnReleases(ctx context.Context) ([]OwnRelease, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(read) == 0 && len(list) > 0 {
+			return nil, errContent // else an urgent update of ServRadar would be "solved"
+		}
 		return json.Marshal(read)
 	})
 	if err == nil && !ok && saved.FetchedAt.IsZero() {

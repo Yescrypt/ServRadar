@@ -78,6 +78,13 @@ func (s *Store) WakeSnoozed(ctx context.Context, now time.Time) ([]string, error
 	return woken, tx.Commit()
 }
 
+// ForgetMessages is for a new bot. It counts its messages anew, so an old number
+// would be another message now, perhaps an open urgent one.
+func (s *Store) ForgetMessages(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE findings SET message_id = NULL")
+	return err
+}
+
 // ForgetTold is for a new owner, who has seen nothing yet. The messages of the
 // old one cannot be changed any more, what they have hidden is shown again, and what still waits was meant for them.
 func (s *Store) ForgetTold(ctx context.Context) error {

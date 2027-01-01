@@ -62,6 +62,7 @@ var secretFiles = []secretFile{
 
 var (
 	envLine     = regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.]*[ \t]*=[ \t]*[^\s]`)
+	envOnlyLine = regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]*[A-Z0-9][ \t]*=[ \t]*[^\s]`)
 	gitHead     = regexp.MustCompile(`^(?:ref: refs/|[0-9a-f]{40}\s*$)`)
 	sqlText     = regexp.MustCompile(`(?im)create table|insert into|^-- .*\bdump\b|\APGDMP`)
 	domainRegex = regexp.MustCompile(`^[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*$`)
@@ -71,8 +72,10 @@ func looksLikeHTML(body []byte) bool {
 	return bytes.HasPrefix(bytes.TrimLeft(body, "\ufeff \t\r\n"), []byte("<"))
 }
 
+// looksLikeEnv wants two settings. One is enough when its name is written the
+// way secrets are, as in a file with nothing but DATABASE_URL.
 func looksLikeEnv(body []byte) bool {
-	return !looksLikeHTML(body) && len(envLine.FindAllIndex(body, 2)) == 2
+	return !looksLikeHTML(body) && (len(envLine.FindAllIndex(body, 2)) == 2 || envOnlyLine.Match(body))
 }
 
 func looksLikeGitHead(body []byte) bool { return gitHead.Match(body) }
@@ -321,11 +324,23 @@ func (d *secretDomain) addSite(site secretSite) {
 	if slices.Contains(d.sites, site) {
 		return
 	}
-	if site.tls { // HTTPS first, that is what visitors get
-		d.sites = slices.Insert(d.sites, 0, site)
-	} else {
-		d.sites = append(d.sites, site)
+	d.sites = append(d.sites, site)
+	slices.SortStableFunc(d.sites, func(a, b secretSite) int { return a.order() - b.order() })
+}
+
+// order puts first what visitors get. Any user of a shared server can add a
+// block with the name of another site on a strange port, and that must not take
+// the requests away from the real site.
+func (s secretSite) order() int {
+	switch {
+	case s.tls && s.target.Port() == 443:
+		return 0
+	case !s.tls && s.target.Port() == 80:
+		return 1
+	case s.tls:
+		return 2
 	}
+	return 3
 }
 
 // bestSite takes one address of a server block, HTTPS if there is one: the same
@@ -367,8 +382,9 @@ func (s *secretScan) isLocal(address netip.Addr) bool {
 	return address.IsLoopback() || slices.Contains(s.local, address)
 }
 
-// askDomain sends at most 10 requests, one after another. Usually HTTP only
-// sends visitors to HTTPS, so HTTPS gets 9 of them: a random path and all files.
+// askDomain sends at most 10 requests, one after another. The first site gets 9
+// of them: a random path and all files. If it only sends visitors to HTTPS, the
+// next one gets them, and there is no request left for a third one.
 // The last one goes to the other server block of this name, asking for the most
 // important file. If that is no redirect to HTTPS, the block may give other
 // files, for which no requests are left, and a note says so.
@@ -385,17 +401,27 @@ func (s *secretScan) askDomain(ctx context.Context, domain *secretDomain) {
 		s.note("secret_no_answer", domain.name)
 		return
 	}
+	sites, moved := domain.sites, random.toHTTPS && len(domain.sites) > 1 && !domain.sites[0].tls
+	if moved {
+		sites = sites[1:]
+		if random, ok = s.ask(ctx, sites[0], domain.name, s.randomPath()); !ok {
+			s.note("secret_no_answer", domain.name)
+			return
+		}
+	}
 	found := map[string]bool{}
 	allAnswered := true
 	for _, file := range secretFiles {
-		answer, ok := s.ask(ctx, domain.sites[0], domain.name, file.path)
+		answer, ok := s.ask(ctx, sites[0], domain.name, file.path)
 		allAnswered = allAnswered && ok
 		found[file.path] = answer.has(file) && !random.has(file)
 	}
 	if !allAnswered {
 		s.note("secret_no_answer", domain.name)
 	}
-	if others := domain.sites[1:]; len(others) > 0 {
+	if others := sites[1:]; len(others) > 0 && moved {
+		s.note("secret_partly_checked", domain.name)
+	} else if len(others) > 0 {
 		answer, _ := s.ask(ctx, others[0], domain.name, secretFiles[0].path)
 		found[secretFiles[0].path] = found[secretFiles[0].path] || answer.has(secretFiles[0])
 		if !answer.toHTTPS || len(others) > 1 {

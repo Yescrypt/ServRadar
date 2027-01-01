@@ -347,6 +347,20 @@ func TestProjectsRunning(t *testing.T) {
 	}
 }
 
+// A program in a folder that only marks modules belongs to the project above.
+func TestProjectsRunningInMarkedFolder(t *testing.T) {
+	h := projectTestNew(t, procTestProcess{pid: 20, comm: "node", exe: "/usr/bin/node", cgroup: "/a.service"})
+	h.project("/data/app")
+	procTestFile(t, filepath.Join(h.root, "data/app/server/package.json"), `{"type":"module"}`)
+	h.process(20, "/data/app/server", 1)
+	if projects := h.expect(0, "/data/app"); len(projects) == 1 && projects[0].Running != "yes" {
+		t.Errorf("got %+v", projects[0])
+	}
+	// With another marker the folder is a project of its own.
+	procTestFile(t, filepath.Join(h.root, "data/app/server/requirements.txt"), "flask\n")
+	h.expect(2, "/data/app/server")
+}
+
 func TestProjectsLimits(t *testing.T) {
 	h := projectTestNew(t)
 	for i := range 300 {
@@ -542,6 +556,11 @@ func TestProjectsPythonEnvironment(t *testing.T) {
 	projectTestPython(t, filepath.Join(h.root, "home/u/.envs/api"), "flask")
 	projects := h.expect(0, "/srv/api")
 	if len(projects) == 1 && (projects[0].Source != model.SourceInstalled || len(projects[0].Packages) != 1 || projects[0].Running != "yes") {
+		t.Errorf("got %+v", projects[0])
+	}
+
+	procTestFile(t, filepath.Join(h.root, "srv/api/poetry.lock"), "")
+	if projects := h.expect(0, "/srv/api"); len(projects) == 1 && (projects[0].Manager != "poetry" || len(projects[0].Packages) != 1) {
 		t.Errorf("got %+v", projects[0])
 	}
 

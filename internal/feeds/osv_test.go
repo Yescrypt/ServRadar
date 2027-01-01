@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode"
 
 	"github.com/Yescrypt/servradar/internal/model"
@@ -260,6 +261,33 @@ func TestPackagesNotSent(t *testing.T) {
 		if strings.Contains(all, hidden) {
 			t.Errorf("%q was sent", hidden)
 		}
+	}
+}
+
+// A source that lost its data answers like one that knows no vulnerability.
+func TestPackagesSuddenlyClean(t *testing.T) {
+	o := &fakeOSV{batch: listing(map[string][]string{"a": {"GHSA-f82v-jwr5-mffw"}})}
+	f := testFeeds(t, o.ServeHTTP)
+	check(t, f, npm("a"))
+	lost := listing(nil)
+	for _, answer := range []string{`{"results":[{"code":13,"message":"internal"}]}`, `{"results":[null]}`, ""} {
+		testServer(t, f, (&fakeOSV{batch: func(q []osvQuestion) (int, string) {
+			if answer == "" {
+				return lost(q)
+			}
+			return 200, answer
+		}}).ServeHTTP)
+		testLater(f, 9*time.Hour)
+		if _, complete, err := f.Packages(t.Context(), []model.Package{npm("a")}); err != nil || complete {
+			t.Errorf("%q: complete %v, %v", answer, complete, err)
+		}
+		if r := check(t, f, npm("a")); len(r[0].Vulns) != 1 {
+			t.Errorf("%q solved it: %+v", answer, r[0])
+		}
+	}
+	testLater(f, 9*time.Hour) // it says so for more than a day: it was withdrawn
+	if r := check(t, f, npm("a")); len(r[0].Vulns) != 0 || r[0].Reason != "" {
+		t.Errorf("got %+v", r[0])
 	}
 }
 

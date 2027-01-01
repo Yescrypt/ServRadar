@@ -133,3 +133,41 @@ func TestRunPartWithKnown(t *testing.T) {
 		t.Error("nobody looked, so nothing is solved:", open, err)
 	}
 }
+
+// A database that restarts during the check of the ports is not solved, and
+// what the owner has decided about it stays. A full scan believes at once.
+func TestPortMissingForAMoment(t *testing.T) {
+	saved, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer saved.Close()
+	now := time.Now()
+	run := func(after time.Duration, checks config.Checks, ports string) int {
+		t.Helper()
+		now = now.Add(after)
+		_, err := Run(t.Context(), Input{Config: config.Config{Checks: checks}, Saved: saved, Now: now,
+			Socket: fakeCollector(t, map[string]string{"projects": answer("[]"), "ports": answer(ports), "containers": answer("[]"), "ssh_config": failed})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := saved.Findings(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	const redis = `[{"proto":"tcp","address":"0.0.0.0","port":6379,"process":"redis-server"}]`
+	only := config.Checks{Ports: true}
+	run(0, only, redis)
+	if run(5*time.Minute, only, "[]") != 1 {
+		t.Error("solved after one look")
+	}
+	if run(8*time.Minute, only, "[]") != 0 {
+		t.Error("never solved")
+	}
+	run(5*time.Minute, only, redis)
+	if run(time.Minute, config.Checks{Ports: true, SSH: true}, "[]") != 0 {
+		t.Error("the owner's own scan shows a closed port")
+	}
+}

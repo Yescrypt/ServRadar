@@ -28,3 +28,24 @@ check_user() {
 	others=$(getent passwd | awk -F: -v gid="$gid" '$4 == gid && $1 != "servradar" { print $1 }')
 	[ -z "$others" ] || refuse "other users have 'servradar' as their group: $others"
 }
+
+# Never follows a link: root would change whatever the link points to.
+check_folder() {
+	[ ! -L "$1" ] || refuse "$1 is a symbolic link."
+	[ ! -e "$1" ] || [ -d "$1" ] || refuse "$1 is not a folder."
+}
+
+check_folders() {
+	# The same rule as "servradar setup": owned by root, writable by nobody else.
+	dir=/etc/servradar
+	check_folder "$dir"
+	if [ -d "$dir" ]; then
+		[ "$(stat -c %u "$dir")" = 0 ] || refuse "$dir does not belong to root."
+		[ -z "$(find "$dir" -maxdepth 0 -perm /022)" ] || refuse "others can write into $dir."
+	fi
+	dir=/var/lib/servradar
+	check_folder "$dir"
+	if [ -d "$dir" ]; then
+		[ "$(stat -c %U "$dir")" = servradar ] || refuse "$dir does not belong to the user 'servradar'."
+	fi
+}

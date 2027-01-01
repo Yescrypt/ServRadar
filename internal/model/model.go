@@ -52,6 +52,9 @@ type Project struct {
 	// OnlyRunning: found only because a process runs there. When the process
 	// stops, the project is not in the list any more, but it still exists.
 	OnlyRunning bool `json:"only_running"`
+	// Owner is the user ID that the folder belongs to. He can invent any number
+	// of projects, and that must not hide those of others.
+	Owner string `json:"owner"`
 }
 
 // EveryContainer in Unchecked.Container stands for all containers, but not for
@@ -119,6 +122,9 @@ type Finding struct {
 	OnlyRunning bool   `json:"only_running"` // see Project
 	Stack       string `json:"stack"`        // see Project
 	Manager     string `json:"manager"`      // see Project
+	// Owner is the user ID behind a project or behind a port that was opened in
+	// a user's session. It is empty for the server itself.
+	Owner string `json:"owner,omitempty"`
 	// What the most urgent vulnerabilities are about. Summary is the English
 	// text of the database, for when no CWE is known.
 	CWEs    []string `json:"cwes,omitempty"`
@@ -126,6 +132,10 @@ type Finding struct {
 	// Fixes has one entry for every version in Current.
 	Fixes []Fix `json:"fixes"`
 }
+
+// ByUser tells that an ordinary user can make up such a finding, as often as he
+// likes.
+func (f Finding) ByUser() bool { return f.ProjectID != "" || f.Owner != "" }
 
 // Fix is the recommendation for one installed version.
 type Fix struct {

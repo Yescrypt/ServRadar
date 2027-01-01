@@ -3,6 +3,9 @@ Description=ServRadar collector (read-only, privileged)
 Documentation=https://github.com/Yescrypt/servradar
 Requires=servradar-collector.socket
 After=servradar-collector.socket
+# After a few crashes in a row systemd would close the socket until somebody
+# restarts it, and the bot would be blind.
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/bin/servradar collector

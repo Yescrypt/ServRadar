@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 )
@@ -68,7 +69,17 @@ func (b *Bot) loadState(ctx context.Context) error {
 	stoppedAt, _ := strconv.ParseInt(values["stopped_at"], 10, 64)
 	b.state.stoppedAt = time.Unix(stoppedAt, 0)
 	// Root has written the owner into the settings file, that counts more.
+	if b.Store.CorruptCopy == "" && owner == 0 {
+		// The program may have ended after the database was moved and before the
+		// owner was saved again.
+		if copies, _ := filepath.Glob(filepath.Join(filepath.Dir(b.Owner), "*.db.corrupt-*")); len(copies) > 0 {
+			b.Store.CorruptCopy = copies[len(copies)-1]
+		}
+	}
 	if configured := b.Config.OwnerID; configured != 0 && configured != owner {
+		if saved, err := b.readOwner(); b.Store.CorruptCopy != "" && err == nil && saved.Owner == configured && saved.Lang != "" {
+			return b.restoreOwner(ctx) // he need not choose a language again
+		}
 		if err := b.Store.ForgetTold(ctx); err != nil {
 			return err
 		}
@@ -90,17 +101,21 @@ type ownerCopy struct {
 // restoreOwner links the owner again after the database was damaged. Without
 // it nobody could be told that, nor about any urgent finding.
 func (b *Bot) restoreOwner(ctx context.Context) error {
-	raw, err := os.ReadFile(b.Owner)
-	saved := ownerCopy{}
-	if err == nil {
-		err = json.Unmarshal(raw, &saved)
-	}
+	saved, err := b.readOwner()
 	if err != nil || saved.Owner == 0 {
 		slog.Error("the database was damaged and the owner is not known any more, run: sudo servradar setup --new-code", "error", err)
 		return nil
 	}
 	b.state.owner, b.state.lang, b.state.step, b.state.due = saved.Owner, saved.Lang, stepDone, dueScan
 	return b.saveState(ctx)
+}
+
+func (b *Bot) readOwner() (saved ownerCopy, err error) {
+	raw, err := os.ReadFile(b.Owner)
+	if err == nil {
+		err = json.Unmarshal(raw, &saved)
+	}
+	return saved, err
 }
 
 // copyOwner replaces the file as a whole or not at all.
@@ -153,6 +168,13 @@ func (b *Bot) know(ctx context.Context, id int64) error {
 	if b.state.bot == id {
 		return nil
 	}
+	if b.state.bot != 0 {
+		if err := b.Store.ForgetMessages(ctx); err != nil {
+			return err
+		}
+		b.state.stoppedMessage = 0
+	}
 	b.state.bot, b.state.offset = id, 0
-	return b.Store.SaveSettings(ctx, map[string]string{"bot_id": strconv.FormatInt(id, 10), "update_offset": "0"})
+	return b.Store.SaveSettings(ctx, map[string]string{"bot_id": strconv.FormatInt(id, 10), "update_offset": "0",
+		"stopped_message": strconv.FormatInt(b.state.stoppedMessage, 10)})
 }

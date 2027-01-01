@@ -93,8 +93,10 @@ func composerUpdate(name, version string) []string {
 // Package managers run code of the project and of its packages. As root that
 // would give the server to everybody who can write into the folder, so they run
 // as its owner. He is read from the folder after "cd", not from its path, which
-// could be exchanged for a link in between.
-const asOwner = `sudo -u "$(stat -c %U .)" -H `
+// could be exchanged for a link in between. "setsid" takes the terminal away
+// from them: with it, a script of a package could type commands into the shell
+// of root. It comes after sudo, which may need the terminal for the password.
+const asOwner = `sudo -u "$(stat -c %U .)" -H setsid -w `
 
 // notRoot stops in a folder of root. Somebody could have exchanged the project
 // for a link to a place such as /tmp after the scan: that folder belongs to

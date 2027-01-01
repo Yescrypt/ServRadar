@@ -305,13 +305,35 @@ func (s *Store) Findings(ctx context.Context) ([]StoredFinding, error) {
 			a.FirstSeen.Compare(b.FirstSeen),
 			cmp.Compare(a.Fingerprint, b.Fingerprint))
 	})
+	takeTurns(list)
 	return list, nil
 }
 
+// takeTurns names one urgent finding of every user, then the second of each,
+// and so on. Otherwise a user with thousands of invented ones, which can look
+// worse than any real one, would keep those of the others from being told.
+func takeTurns(list []StoredFinding) {
+	turn, used := map[string]int{}, map[string]int{}
+	for _, f := range list {
+		if f.Severity == model.Red && f.ByUser() {
+			who := "user " + f.Owner
+			if f.Container != "" {
+				who = "container " + f.Container
+			}
+			turn[f.Fingerprint] = used[who]
+			used[who]++
+		}
+	}
+	slices.SortStableFunc(list, func(a, b StoredFinding) int {
+		return cmp.Or(cmp.Compare(b.Severity.Rank(), a.Severity.Rank()), ownRank(a.Finding)-ownRank(b.Finding),
+			turn[a.Fingerprint]-turn[b.Fingerprint])
+	})
+}
+
 // ownRank puts the urgent findings of the server itself first: every user can
-// invent projects, but not those.
+// invent projects and open ports, but not those.
 func ownRank(f model.Finding) int {
-	if f.Severity == model.Red && f.ProjectID != "" {
+	if f.Severity == model.Red && f.ByUser() {
 		return 1
 	}
 	return 0

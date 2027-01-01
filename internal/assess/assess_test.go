@@ -30,6 +30,7 @@ type fakeData struct {
 	reasons map[string]string
 	kev     map[string]bool
 	epss    map[string]float64
+	epssAt  time.Time                    // zero: the source never answered
 	dates   map[string]feeds.ReleaseDate // unknown versions are old
 	offline bool
 	age     time.Duration // of the saved answers
@@ -84,7 +85,7 @@ func (d *fakeData) EPSS(_ context.Context, cves []string) (map[string]feeds.Prob
 	found := map[string]feeds.Probability{}
 	for _, cve := range cves {
 		value, known := d.epss[cve]
-		found[cve] = feeds.Probability{Known: known, Value: value}
+		found[cve] = feeds.Probability{Known: known, Value: value, CheckedAt: d.epssAt}
 	}
 	return found, nil
 }
@@ -435,6 +436,7 @@ func TestTooManyFindings(t *testing.T) {
 		data.vulns[name+"@1.0.0"] = []feeds.Vulnerability{vuln("1", change)}
 		p.Packages = append(p.Packages, model.Package{Ecosystem: "npm", Name: name, Version: "1.0.0"})
 	}
+	data.epssAt = testNow
 	report := check(t, data, open(p))
 	if len(report.Findings) != projectFindings || report.Findings[0].Severity != model.Red {
 		t.Errorf("%d findings", len(report.Findings))
@@ -555,6 +557,16 @@ func TestFeedsUpdated(t *testing.T) {
 		}
 		if noted := slices.ContainsFunc(report.Notes, func(n Note) bool { return n.Code == "kev_unknown" }); noted != c.offline {
 			t.Errorf("notes %v", report.Notes)
+		}
+	}
+}
+
+func TestEPSSNeverAnswered(t *testing.T) {
+	for _, at := range []time.Time{{}, testNow} {
+		data := &fakeData{epssAt: at, vulns: map[string][]feeds.Vulnerability{"p@1.0.0": {vuln("1", minor, "1.0.1")}}}
+		report := check(t, data, open(project(npm("1.0.0"))))
+		if noted := slices.ContainsFunc(report.Notes, func(n Note) bool { return n.Code == "epss_unknown" }); noted != at.IsZero() {
+			t.Errorf("asked at %v: notes %v", at, report.Notes)
 		}
 	}
 }

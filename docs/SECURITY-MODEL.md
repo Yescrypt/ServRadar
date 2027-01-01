@@ -33,7 +33,7 @@ It does not get `CAP_DAC_OVERRIDE`, `CAP_SYS_ADMIN`, `CAP_NET_ADMIN` or any othe
 - Any local user can create thousands of processes, sockets or open files to slow the
   collector down. The answer then arrives incomplete, with a warning.
 - Errors say `internal error`. Details go only to the collector's log.
-- Command lines are never read. From a container's environment only eight version
+- Command lines are never read. From a container's environment only nine version
   variables are kept, the rest is dropped while decoding.
 
 ## Reading project folders
@@ -69,7 +69,7 @@ HTTPS, and follows a redirect only on the same host.
 | Source | What is sent |
 |---|---|
 | OSV | package name, version and ecosystem |
-| npm, PyPI, Packagist | name of the package whose new version is recommended |
+| npm, PyPI, Packagist | name of the package whose new version is recommended, PyPI also gets that version |
 | EPSS | CVE numbers |
 | CISA KEV, endoflife.date | nothing |
 | GitHub (releases of ServRadar, once a day) | nothing; `new_version = false` turns it off |
@@ -79,7 +79,8 @@ address), are never sent. Such packages are reported as not checked.
 
 Answers are not trusted: their size and number of elements are limited, IDs are checked before they
 go into an address, texts lose their control characters, and a broken or suddenly much shorter list
-does not replace the saved one.
+does not replace the saved one. When OSV suddenly knows no vulnerability of a version that had some,
+the saved list stays for 30 hours, and the report says that not everything could be checked.
 
 ## `sudo servradar scan`
 
@@ -119,7 +120,11 @@ the services that need a restart come from the collector.
   server's address, the domain of a site with an open secret file, passwords or file contents.
   If a project folder is named like a domain, that name is sent.
 - The commands to copy are built from checked names in quotes. With an unusual name there is no
-  command. They run the package manager as the owner of the folder and stop in a folder of root.
+  command. They run the package manager as the owner of the folder, without access to the terminal of
+  root, and stop in a folder of root.
+- Any user can invent projects and open ports. So the urgent findings of the server itself come first,
+  then one of every user in turn: nobody can push those of another user out of the messages.
+- Names that look like an address are shown as code, so that Telegram makes no link of them.
 - A message waits in the database until Telegram takes it. An urgent one is never dropped. If the
   disk is full and nothing can be saved, the bot says so directly.
 - When systemd stops the bot, it says so. After a crash or a power cut it says how long it was away.
@@ -131,7 +136,8 @@ the services that need a restart come from the collector.
 ## The package
 
 - The installation scripts download nothing and start nothing before `servradar setup`.
-- If a user `servradar` exists that is not ours, the installation stops, and `purge` leaves it alone.
+- If a user `servradar` exists that is not ours, or a folder of that name belongs to somebody else,
+  the installation stops before anything is unpacked, and `purge` leaves them alone.
 - `remove` keeps the settings and the database, `purge` deletes them.
 - `install.sh` does nothing if its download was cut. It checks the signature of the list, then the
   hash of the package. Root makes its own copy and checks it again, so the file cannot be swapped

@@ -43,6 +43,8 @@ type Input struct {
 	Known *Known
 }
 
+const portGone = 12 * time.Minute // longer than two checks of the ports
+
 // Known is the answer of the collector.
 type Known struct {
 	server      assess.Server
@@ -78,7 +80,13 @@ func Run(ctx context.Context, in Input) (*Result, error) {
 	if in.Config.Checks == (config.Checks{}) {
 		return seen.result, nil
 	}
-	if err := in.Saved.SyncFindings(ctx, in.Now, seen.result.Findings, seen.covers); err != nil {
+	covers := seen.covers
+	if in.Config.Checks == (config.Checks{Ports: true}) {
+		if covers, err = patient(ctx, in, covers); err != nil {
+			return nil, err
+		}
+	}
+	if err := in.Saved.SyncFindings(ctx, in.Now, seen.result.Findings, covers); err != nil {
 		return nil, err
 	}
 	if in.Config.Checks.Packages { // the ports are checked too often for this
@@ -90,6 +98,24 @@ func Run(ctx context.Context, in Input) (*Result, error) {
 		return seen.result, nil
 	}
 	return seen.result, seen.result.rate(ctx, in.Saved)
+}
+
+// patient is for the check of the ports that runs every few minutes. A port is
+// solved when it was missing for a while: a database that restarts just then
+// would come back as a new urgent finding, although the owner had ignored it, and
+// a user could raise an alarm every few minutes. A full scan does not wait.
+func patient(ctx context.Context, in Input, covers func(model.Finding) bool) (func(model.Finding) bool, error) {
+	saved, err := in.Saved.Findings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	recent := map[string]bool{}
+	for _, f := range saved {
+		if age := in.Now.Sub(f.LastSeen); age >= 0 && age < portGone {
+			recent[f.Fingerprint] = true
+		}
+	}
+	return func(f model.Finding) bool { return !recent[f.Fingerprint] && covers(f) }, nil
 }
 
 // RunPart is Run for some of the checks. Its notes are only about those.

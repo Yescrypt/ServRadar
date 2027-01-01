@@ -20,6 +20,7 @@ type Found struct {
 	Source     string // model.SourceInstalled, SourceLock or SourceNone
 	Packages   []model.Package
 	ManifestAt time.Time // change time of the file that was used
+	Owner      string    // see model.Project, set by the collector
 	// Warnings tell why packages may be missing in the list, Notes everything
 	// else that the owner should know. Both are without any file content.
 	Warnings []string

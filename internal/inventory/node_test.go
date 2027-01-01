@@ -169,6 +169,7 @@ func TestNodeModuleMarker(t *testing.T) {
 		"more fields":  {"package.json": `{"type":"module","dependencies":{"next":"1"}}`},
 		"no type":      {"package.json": "{}"},
 		"broken":       {"package.json": `{"type":`},
+		"huge":         {"package.json": `{"type":"module","x":"` + strings.Repeat("a", maxManifestSize) + `"}`},
 		"broken lock":  {"package.json": marker, "yarn.lock": "x"},
 		"node_modules": {"package.json": marker, "node_modules/next/package.json": `{"name":"next","version":"15.0.4"}`},
 	} {
@@ -183,6 +184,20 @@ func TestNodeModuleMarker(t *testing.T) {
 	}
 	if readNode(t.Context(), dir) == nil {
 		t.Error("a linked lock file: not a project")
+	}
+}
+
+func TestYarnLockWithoutContent(t *testing.T) {
+	const pnpm = "lockfileVersion: '9.0'\npackages:\n  a@1.0.0:\n    resolution: {}\n"
+	for _, yarn := range []string{"", "\n\n", "# nothing\n"} {
+		found := readNode(t.Context(), testFolder(t, map[string]string{"package.json": `{"name":"x"}`, "yarn.lock": yarn, "pnpm-lock.yaml": pnpm}))
+		if len(found.Packages) != 1 || len(found.Warnings) == 0 {
+			t.Errorf("%q hides the other lock file: %+v", yarn, found)
+		}
+	}
+	found := readNode(t.Context(), testFolder(t, map[string]string{"package.json": `{"name":"x"}`, "yarn.lock": "# yarn lockfile v1\n\n\n"}))
+	if found.Source != model.SourceLock || len(found.Warnings) != 0 {
+		t.Errorf("a project without packages: %+v", found)
 	}
 }
 
@@ -386,5 +401,26 @@ func TestNodeSlowDisk(t *testing.T) {
 	found := readNode(t.Context(), dir)
 	if !found.Incomplete() || len(found.Warnings) != 1 || !strings.Contains(found.Warnings[0], "reading is slow") {
 		t.Errorf("%+v", found)
+	}
+}
+
+// A text of 50 MB takes more memory to decode than the collector may use.
+func TestHugeJSONText(t *testing.T) {
+	huge := strings.Repeat("\xff", maxJSONText+1)
+	for name, content := range map[string]string{
+		"value":   `{"a":"` + huge + `"}`,
+		"escaped": `{"a":"` + strings.Repeat(`\"`, maxJSONText) + `"}`,
+		"cut off": `{"a":"b`,
+	} {
+		if _, err := jsonDecoder([]byte(content)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := jsonDecoder([]byte(`{"a\\":"b","c":"` + huge[:1000] + `"}`)); err != nil {
+		t.Error(err)
+	}
+	dir := testFolder(t, map[string]string{"package.json": `{"name":"x"}`, "package-lock.json": `{"lockfileVersion":3,"packages":{"node_modules/a":{"version":"` + huge + `"}}}`})
+	if found := readNode(t.Context(), dir); len(found.Warnings) == 0 || len(found.Packages) != 0 {
+		t.Errorf("no warning: %+v", found.Warnings)
 	}
 }

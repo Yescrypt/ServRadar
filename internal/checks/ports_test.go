@@ -155,6 +155,23 @@ func TestManyPorts(t *testing.T) {
 	}
 }
 
+// The same with ports that a service could have, and a real one that is unusual.
+func TestManyPortsOfUser(t *testing.T) {
+	server := assess.Server{NetworkRead: true, Ports: []model.Port{{Proto: "tcp", Address: "::", Port: 30000, Process: "mongod", Unit: "mongod.service"}}}
+	for port := range 3000 {
+		server.Ports = append(server.Ports, model.Port{Proto: "tcp", Address: "0.0.0.0", Port: 2000 + port, Process: "redis-server", Unit: "user-1000.slice"})
+	}
+	report := checkPorts(t, server, noNewPorts)
+	if !strings.Contains(describe(report.Findings), "mongodb 30000") {
+		t.Errorf("the service is hidden: %.300s", describe(report.Findings))
+	}
+	for _, f := range report.Findings {
+		if f.ByUser() != (f.Port != 30000) {
+			t.Errorf("owner of %+v", f)
+		}
+	}
+}
+
 func TestDatabaseOnPrivateAddress(t *testing.T) {
 	open := ListPorts([]model.Port{{Proto: "tcp", Address: "10.0.0.5", Port: 5432, Process: "postgres"},
 		{Proto: "tcp", Address: "127.0.0.1", Port: 6379, Process: "redis-server"}, {Proto: "tcp", Address: "10.0.0.5", Port: 80, Process: "nginx"}}, nil)

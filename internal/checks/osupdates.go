@@ -282,8 +282,9 @@ func (m machine) judgeLists(result *Result) {
 }
 
 // listsUpdated tells when "apt update" last worked, from what everybody may
-// read. The stamp is exact, but only some systems write it. The folder of the
-// lists changes when apt update replaces a file in it. The time of the files
+// read. The stamp is exact, but only some systems write it. Where it is missing,
+// the folder of the lists must do: it changes when apt update replaces a file
+// in it, which a partly failed update does too. The time of the files
 // is the time of the server that made them, and pkgcache.bin is also rewritten
 // by every installation, so both are of no use.
 func (m machine) listsUpdated() (at time.Time, known bool) {
@@ -293,10 +294,10 @@ func (m machine) listsUpdated() (at time.Time, known bool) {
 	if err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.Contains(e.Name(), "_Packages") }) {
 		return time.Time{}, false
 	}
-	for _, path := range []string{lists, filepath.Join(m.root, "var/lib/apt/periodic/update-success-stamp")} {
-		if info, err := os.Stat(path); err == nil && info.ModTime().After(at) {
-			at = info.ModTime()
+	for _, path := range []string{filepath.Join(m.root, "var/lib/apt/periodic/update-success-stamp"), lists} {
+		if info, err := os.Stat(path); err == nil {
+			return info.ModTime(), true
 		}
 	}
-	return at, !at.IsZero()
+	return time.Time{}, false
 }

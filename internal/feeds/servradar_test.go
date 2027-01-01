@@ -57,6 +57,9 @@ func TestOwnReleases(t *testing.T) {
 	body = `[{"tag_name":"v0.2.0"}]`
 	testLater(f, 24*time.Hour)
 	get(OwnRelease{Version: "0.2.0"})
+	body = "[]"
+	testLater(f, 24*time.Hour)
+	get(OwnRelease{Version: "0.2.0"}) // releases do not disappear
 	testServer(t, f, testOffline)
 	testLater(f, 24*time.Hour)
 	get(OwnRelease{Version: "0.2.0"}) // the old copy is better than nothing

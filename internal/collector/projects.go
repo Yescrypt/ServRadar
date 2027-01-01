@@ -826,7 +826,7 @@ func (s *projectScan) project(folder *projectFolder, found inventory.Found) mode
 	shown := s.shownPath(folder.place)
 	project := model.Project{
 		Name: container.Name, Path: shown, ContainerID: container.ID, Stack: found.Stack, Manager: found.Manager, Source: found.Source,
-		Packages: found.Packages, ManifestAt: found.ManifestAt, OnlyRunning: folder.source != nil && folder.source.processes,
+		Packages: found.Packages, ManifestAt: found.ManifestAt, Owner: found.Owner, OnlyRunning: folder.source != nil && folder.source.processes,
 	}
 	if container.ID == "" {
 		project.ID = projectID("host", "", shown, found.Stack)

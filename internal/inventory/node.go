@@ -62,7 +62,7 @@ func readNode(ctx context.Context, dir *os.Root) *Found {
 	if !exists(dir, "package.json") && !exists(dir, "node_modules") {
 		return nil
 	}
-	if onlyMarksModules(dir) {
+	if OnlyMarksModules(dir) {
 		return nil
 	}
 	found := readNodePackages(ctx, dir)
@@ -70,22 +70,22 @@ func readNode(ctx context.Context, dir *os.Root) *Found {
 	return found
 }
 
-// onlyMarksModules finds folders such as .next and .next/types of a built Next.js:
+// OnlyMarksModules finds folders such as .next and .next/types of a built Next.js:
 // their package.json only says how to read .js files. Without this every Next.js
 // server would be told that two "projects" could not be checked. When there is
 // anything else in the file or beside it, the folder stays a project.
-func onlyMarksModules(dir *os.Root) bool {
+func OnlyMarksModules(dir *os.Root) bool {
 	for _, name := range []string{"node_modules", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"} {
 		if _, err := dir.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
 			return false
 		}
 	}
-	content, _, err := readFile(dir, "package.json")
+	content, _, err := readFileUpTo(dir, "package.json", maxManifestSize)
 	if err != nil {
 		return false
 	}
-	var fields map[string]any
-	if json.Unmarshal(content, &fields) != nil || fields["type"] == nil {
+	var fields map[string]json.RawMessage // the values can be built to fill the memory
+	if json.Unmarshal(content, &fields) != nil || len(fields["type"]) == 0 {
 		return false
 	}
 	delete(fields, "type")

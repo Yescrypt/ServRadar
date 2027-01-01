@@ -29,9 +29,12 @@ type lockEntry struct {
 // parsePackageLock reads package-lock.json of version 1, 2 or 3, and
 // node_modules/.package-lock.json, which has the form of version 3.
 func parsePackageLock(s *nodeScan, content []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder, err := jsonDecoder(content)
+	if err != nil {
+		return err
+	}
 	known := false
-	err := readObject(decoder, func(key string) error {
+	err = readObject(decoder, func(key string) error {
 		switch key {
 		case "packages":
 			known = true
@@ -73,6 +76,30 @@ func readObject(decoder *json.Decoder, value func(key string) error) error {
 	}
 	_, err := decoder.Token() // the "}", missing in a cut file
 	return err
+}
+
+// maxJSONText is far above every name, version and description.
+const maxJSONText = 1 << 20
+
+// jsonDecoder refuses a file with a huge text. Decoding one of 50 MB takes more
+// memory than the collector may use, so a user could end every scan with it.
+func jsonDecoder(content []byte) (*json.Decoder, error) {
+	inText, start := false, 0
+	for i := 0; i < len(content); i++ {
+		switch {
+		case content[i] == '"':
+			if inText && i-start > maxJSONText {
+				return nil, errFormat
+			}
+			inText, start = !inText, i
+		case content[i] == '\\' && inText:
+			i++ // an escaped quote does not end the text
+		}
+	}
+	if inText { // cut off, and the decoder would collect all of the rest
+		return nil, errFormat
+	}
+	return json.NewDecoder(bytes.NewReader(content)), nil
 }
 
 // skipValue reads over one value without keeping it.
@@ -156,9 +183,11 @@ func (s *nodeScan) lockDependencies(decoder *json.Decoder, depth int) error {
 }
 
 // parseYarnLock reads the classic form (version "1.0.0") and the berry form
-// (version: 1.0.0). Neither says which packages are for development.
+// (version: 1.0.0). Neither says which packages are for development. An empty
+// file is not a list without packages: yarn writes a header even then.
 func parseYarnLock(s *nodeScan, content []byte) error {
 	name := "" // of the entry we are in, empty when it is skipped
+	isLock := false
 	for raw := range bytes.Lines(content) {
 		if s.ctx.Err() != nil {
 			return nil
@@ -166,11 +195,13 @@ func parseYarnLock(s *nodeScan, content []byte) error {
 		line := strings.TrimRight(string(raw), "\r\n")
 		switch {
 		case line == "" || line[0] == '#':
+			isLock = isLock || strings.HasPrefix(line, "# yarn lockfile v")
 		case line[0] != ' ':
 			key, ok := strings.CutSuffix(line, ":")
 			if !ok {
 				return errFormat
 			}
+			isLock = true
 			var outside bool
 			if name, outside = yarnName(key); outside {
 				s.outside++
@@ -182,6 +213,9 @@ func parseYarnLock(s *nodeScan, content []byte) error {
 			}
 			name = ""
 		}
+	}
+	if !isLock {
+		return errFormat
 	}
 	return nil
 }

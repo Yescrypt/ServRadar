@@ -43,7 +43,7 @@ Xabar shunday ko'rinadi:
 |---|---|
 | O'zingizning Telegram botingiz | serverga o'zingiz bergan nom, loyiha, paket va konteyner nomlari, papkalar, port raqamlari |
 | OSV (osv.dev) | paket nomi va versiyasi |
-| npm, PyPI, Packagist | yangilash kerak bo'lgan paketning nomi |
+| npm, PyPI, Packagist | yangilash kerak bo'lgan paketning nomi, PyPI'ga yangi versiyasi ham |
 | EPSS (first.org) | CVE raqamlari |
 | CISA KEV, endoflife.date, GitHub | hech narsa, tayyor ro'yxat yuklab olinadi |
 

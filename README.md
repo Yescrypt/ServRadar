@@ -58,7 +58,7 @@ A message looks like this:
 |---|---|
 | Your Telegram bot | the name you gave the server, names of projects, packages and containers, folders, port numbers |
 | OSV (osv.dev) | package names and versions |
-| npm, PyPI, Packagist | the name of a package that needs an update |
+| npm, PyPI, Packagist | the name of a package that needs an update, PyPI also its new version |
 | EPSS (first.org) | CVE numbers |
 | CISA KEV, endoflife.date, GitHub | nothing, a list is downloaded |
 

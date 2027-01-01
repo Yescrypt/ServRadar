@@ -108,11 +108,13 @@ func (b *Bot) due(p part) bool {
 
 // startDue starts one part. The next one has its turn when this one is ready.
 func (b *Bot) startDue(ctx context.Context) {
-	if b.state.step != stepDone || b.state.due == dueScan {
+	if b.state.step != stepDone {
 		return
 	}
 	for _, p := range b.active() {
-		if b.due(p) {
+		// A scan that the owner waits for can take hours when somebody has
+		// invented projects. The ports wait for nothing.
+		if b.due(p) && (b.state.due != dueScan || p.name == partPorts) {
 			b.runParts(ctx, []part{p}, func(bool) { b.deliver(ctx) })
 		}
 	}
@@ -280,10 +282,10 @@ func (b *Bot) queueNews(ctx context.Context, most int) error {
 		return err
 	}
 	if len(reds) > most {
-		// Somebody can invent projects with thousands of findings. They must not fill
+		// Somebody can invent thousands of findings. They must not fill
 		// the chat, and those of the server itself come first, see Store.Findings.
 		if age := b.Now().Sub(b.plan.FloodAt); age >= 0 && age < floodPause {
-			reds = slices.DeleteFunc(reds, func(f store.StoredFinding) bool { return f.ProjectID != "" })
+			reds = slices.DeleteFunc(reds, func(f store.StoredFinding) bool { return f.ByUser() })
 		} else {
 			b.plan.FloodAt = b.Now()
 			b.savePlan(ctx)

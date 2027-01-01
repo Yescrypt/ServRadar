@@ -213,7 +213,8 @@ func (w *projectWalk) above(turn *projectTurn, folder string, highest bool) (fou
 		turn.entries++
 		dir, err := w.space.open(folder)
 		if err == nil {
-			if w.space.has(dir, folder, projectMarkers...) {
+			// Such a folder belongs to the project above it.
+			if w.space.has(dir, folder, projectMarkers...) && !w.space.onlyMarksModules(dir, folder) {
 				found = folder
 			}
 			dir.Close()

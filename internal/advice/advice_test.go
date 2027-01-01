@@ -101,7 +101,7 @@ func TestLocales(t *testing.T) {
 }
 
 func TestLines(t *testing.T) {
-	const as = `sudo -u "$(stat -c %U .)" -H `
+	const as = `sudo -u "$(stat -c %U .)" -H setsid -w `
 	const composerLine = as + `composer update --with-dependencies --with 'vendor/package:1.2.3' -- 'vendor/package'`
 	override := func(field, manager string) []string {
 		return []string{as + `npm pkg set -- '` + field + `[@scope/na.me_x]=1.2.3'`, as + manager + ` install`}
