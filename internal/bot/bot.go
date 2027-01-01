@@ -83,6 +83,10 @@ type Bot struct {
 	portsBusy          bool // the check of the ports runs, it waits for nothing else
 	loginsBusy, ipBusy bool
 	loginsNext         time.Time
+	blockerBusy        bool
+	blockerNext        time.Time
+	blockerFailed      int            // checks, one after another
+	blockerTold        time.Time      // when the owner was told about it
 	sent               map[int64]bool // messages that are sent but could not be deleted from the queue
 	toldFull           time.Time      // when the owner was told that nothing can be saved
 	nextTry            time.Time      // after old messages could not be changed
@@ -151,6 +155,7 @@ func (b *Bot) turn(ctx context.Context) {
 	b.deliver(ctx)
 	b.startDue(ctx)
 	b.startLogins(ctx)
+	b.checkBlocker(ctx)
 }
 
 func (b *Bot) locked(do func()) {

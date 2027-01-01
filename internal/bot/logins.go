@@ -490,7 +490,7 @@ func (b *Bot) aboutIP(ctx context.Context, text string) error {
 	started := b.start(ctx, &b.ipBusy, ipTime, func(limited context.Context) func() {
 		info, infoErr := b.Server.IPInfo(limited, ip)
 		logins, warnings, loginsErr := b.Server.Logins(limited)
-		lists, blockErr := b.askBlocker(limited, blocker.Request{Op: blocker.OpList})
+		lists, blockErr := b.askBlocker(ctx, blocker.Request{Op: blocker.OpList})
 		return func() {
 			if infoErr != nil && !errors.Is(infoErr, feeds.ErrNotPublic) {
 				slog.Warn("nothing is known about an address", "error", infoErr)

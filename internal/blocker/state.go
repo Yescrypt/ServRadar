@@ -124,31 +124,34 @@ func (s *state) copied() state {
 	return old
 }
 
-// forget drops what has ended. No block can be longer than the longest one,
-// whatever the clock was when it was made.
-func (s *state) forget() {
+// clockSet is before this program was written: an earlier time means that the
+// clock of the server was not set yet, as happens for a moment after a start.
+var clockSet = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// forget drops what has ended. A block that is longer than the longest one was
+// made while the clock was wrong; then it returns true, to be saved, because
+// otherwise its time would begin again after every restart.
+func (s *state) forget() (shortened bool) {
 	now := s.now()
 	for ip, until := range s.Blocks {
 		if !until.After(now) {
 			delete(s.Blocks, ip)
-		} else if until.Sub(now) > longest {
+		} else if until.Sub(now) > longest && now.After(clockSet) {
 			s.Blocks[ip] = now.Add(longest)
+			shortened = true
 		}
 	}
 	s.Recent = slices.DeleteFunc(s.Recent, func(at time.Time) bool { return now.Sub(at).Abs() >= time.Hour })
+	return shortened
 }
 
 // change does one operation on the lists.
 func (s *state) change(r Request) error {
 	s.forget()
-	if (r.For != "") != (r.Op == OpBlock) || (r.IP == "") != (r.Op == OpList || r.Op == OpClear) {
+	if (r.For != "") != (r.Op == OpBlock) || (r.IP == "") != (r.Op == OpList) {
 		return BadRequest
 	}
 	if r.Op == OpList {
-		return nil
-	}
-	if r.Op == OpClear {
-		clear(s.Blocks)
 		return nil
 	}
 	ip, err := parseIP(strings.TrimSuffix(r.IP, "/64")) // so are they listed

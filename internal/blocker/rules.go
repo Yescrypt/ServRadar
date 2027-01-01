@@ -26,8 +26,8 @@ delete table inet serverqalqon
 // before Docker sends it on to a container (-100), so ports of containers are
 // closed too. What is already open stays open: neither the session of the owner
 // nor an answer of Telegram may be cut. Only on a server without any firewall the
-// kernel does not follow connections before the first block, so that one can cut
-// an open session of the address that it blocks. The neighbour messages keep IPv6 alive
+// kernel does not follow connections while nobody is blocked, so the next block
+// can cut an open session of the address that it blocks. The neighbour messages keep IPv6 alive
 // if the router itself is in a blocked network.
 const table = `table inet serverqalqon {
 	set v4 {
@@ -55,7 +55,7 @@ func script(blocks map[string]time.Time, now time.Time) string {
 	text.WriteString(noTable + table)
 	count := 0
 	for ip, until := range blocks {
-		left := int(until.Sub(now) / time.Second)
+		left := int(min(until.Sub(now), longest) / time.Second)
 		if left < 1 {
 			continue
 		}
@@ -88,16 +88,21 @@ func runNFT(ctx context.Context, script string) error {
 	return nil
 }
 
-// Remove opens the server again for everybody, without the help of the running
-// blocker, which must be stopped before. Root calls it.
-func Remove(ctx context.Context) error {
+// Remove opens the server again for everybody, without any help of the blocker:
+// that may be broken. Its service and socket must be stopped. Root calls it. all
+// also deletes the list of addresses that are never blocked.
+func Remove(ctx context.Context, all bool) error {
+	const folder = "/var/lib/private/serverqalqon-blocker/"
+	_, err := os.Lstat(folder + blocksFile)
+	hadBlocks := err == nil
+	if _, missing := os.Stat(NFT); missing == nil {
+		err = runNFT(ctx, noTable)
+	} else if err = nil; hadBlocks {
+		err = fmt.Errorf("%s is missing, so the rules stay until they end", NFT)
+	}
 	// Only deleted, never written: the folder belongs to another user.
-	err := os.Remove("/var/lib/private/serverqalqon-blocker/" + blocksFile)
-	if errors.Is(err, os.ErrNotExist) {
-		err = nil
+	if all {
+		return errors.Join(err, os.RemoveAll(folder))
 	}
-	if _, missing := os.Stat(NFT); missing != nil {
-		return err // without the program nothing was ever blocked
-	}
-	return errors.Join(err, runNFT(ctx, noTable))
+	return errors.Join(err, os.RemoveAll(folder+blocksFile), os.RemoveAll(folder+blocksFile+".new"))
 }

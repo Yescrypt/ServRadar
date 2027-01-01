@@ -9,6 +9,8 @@ SocketGroup=serverqalqon
 SocketMode=0660
 # Without the file the bot knows that blocking is off.
 RemoveOnStop=yes
+# A blocker that fails again and again must look broken, not switched off.
+TriggerLimitIntervalSec=0
 
 [Install]
 WantedBy=sockets.target

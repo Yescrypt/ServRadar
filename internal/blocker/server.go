@@ -75,7 +75,11 @@ func (s *server) serve(ctx context.Context, listener *net.UnixListener) error {
 	hadBlocks := true // perhaps before the start
 	for {
 		if age := time.Since(renewed); age >= renewEvery {
-			s.forget()
+			if s.forget() {
+				if err := s.save(); err != nil {
+					slog.Error("the lists could not be saved", "error", err)
+				}
+			}
 			if len(s.Blocks) > 0 || hadBlocks {
 				if err := s.apply(ctx, script(s.Blocks, s.now())); err != nil && ctx.Err() == nil {
 					slog.Error("the blocks could not be renewed", "error", err)
@@ -121,7 +125,7 @@ func (s *server) talk(ctx context.Context, conn *net.UnixConn) {
 		return
 	}
 	answer := Answer{V: protocolVersion}
-	if err := s.answer(ctx, data, uid); err != nil {
+	if err := s.answer(ctx, data); err != nil {
 		refusal := Failed
 		if !errors.As(err, &refusal) {
 			slog.Error("the request failed", "error", err)
@@ -143,13 +147,10 @@ func (s *server) talk(ctx context.Context, conn *net.UnixConn) {
 
 // answer does what was asked, completely or not at all. Even for a list the
 // rules are made again: what it shows is then true.
-func (s *server) answer(ctx context.Context, data []byte, uid uint32) error {
+func (s *server) answer(ctx context.Context, data []byte) error {
 	r, err := parseRequest(data)
 	if err != nil {
 		slog.Warn("bad request", "error", err)
-		return BadRequest
-	}
-	if r.Op == OpClear && uid != 0 {
 		return BadRequest
 	}
 	old := s.copied()
@@ -160,7 +161,12 @@ func (s *server) answer(ctx context.Context, data []byte, uid uint32) error {
 		return err
 	}
 	if r.Op != OpList {
-		err = s.save()
+		if err = s.save(); err != nil && r.Op == OpUnblock {
+			// A full disk must not keep anybody out. At worst the block is back after
+			// a restart, until its time ends.
+			slog.Error("the lists could not be saved", "error", err)
+			err = nil
+		}
 	}
 	if err == nil {
 		err = s.apply(ctx, script(s.Blocks, s.now()))

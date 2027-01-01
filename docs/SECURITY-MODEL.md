@@ -218,20 +218,26 @@ Off until root runs `serverqalqon setup --blocking on`; Telegram cannot switch i
 - It takes requests from root and from the user of the bot, and the kernel says who asks.
   A request has one address and one of three lengths. Nothing of its text reaches `nft`:
   the address is parsed and written again.
-- It refuses by itself, whatever the bot says: addresses that are not public, those of this
-  server, those that root has pinned, blocks longer than 7 days or made longer, more than
+- It refuses by itself, whatever the bot says: addresses that are not public, those on the
+  network interfaces of this server (behind the NAT of a cloud it does not know the public one), those that root has pinned, blocks longer than 7 days or made longer, more than
   1000 blocks, more than 20 new ones in an hour. IPv6 is blocked as a /64.
 - Open connections are not cut, and the server can still connect to a blocked address, so
-  the bot cannot be silenced by blocking Telegram or a DNS server. Before the very first
-  block on a server without a firewall the kernel does not follow connections, so that
-  block can cut open ones of the blocked address.
+  the bot cannot be silenced by blocking Telegram or a DNS server. On a server without any
+  firewall the kernel does not follow connections while nobody is blocked, so the next block
+  can cut open ones of the blocked address.
 - The rules are written again every minute while somebody is blocked: another program may
   have emptied them. A block ends in the kernel by itself, even when the blocker is dead.
+  The bot checks the blocker every 10 minutes and tells you when it does not work.
+- `serverqalqon blocking clear` and `--blocking off` need neither the blocker nor the bot.
+- `/blocks` sends both lists of addresses to your Telegram, also the pinned ones.
 
 What is left: whoever has taken over the bot or your Telegram can block 20 addresses an
 hour that you have not pinned, such as a customer or a proxy in front of your sites, and can
-unblock an attacker. Whoever has taken over the blocker itself can change all network rules
-of the server, but reads no files of others and is not root.
+unblock an attacker. By unblocking and blocking again they can keep an address closed for
+longer than a week, and they can put an attacker on the list of those that are never blocked:
+`clear` keeps that list, `--blocking off` deletes it. Whoever has taken over the blocker itself
+has all of `CAP_NET_ADMIN`: firewall rules in any table, routes, addresses of interfaces. Such
+changes stay after blocking is switched off. It reads no files of others and is not root.
 
 ## What we do not protect against
 

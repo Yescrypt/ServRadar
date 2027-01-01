@@ -135,3 +135,31 @@ func TestIPCommand(t *testing.T) {
 		t.Errorf("asked about %v", w.server.askedIPs)
 	}
 }
+
+func TestBrokenBlockerIsTold(t *testing.T) {
+	w := linked(t, "en")
+	check := func() {
+		w.now = w.now.Add(blockerCheck)
+		w.locked(func() { w.checkBlocker(t.Context()) })
+		w.work.Wait()
+		w.locked(func() { w.deliver(t.Context()) })
+	}
+	told := func() (count int) {
+		for _, m := range w.telegram.messages {
+			if strings.Contains(m.text, "blocking of addresses does not work") {
+				count++
+			}
+		}
+		return count
+	}
+	w.server.blockErr = blocker.Failed
+	check()
+	if told() != 0 {
+		t.Error("told after one failure")
+	}
+	check()
+	check()
+	if told() != 1 {
+		t.Errorf("told %d times", told())
+	}
+}

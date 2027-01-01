@@ -35,7 +35,6 @@ const (
 	OpUnblock  = "unblock"
 	OpAllow    = "allow" // never block it
 	OpDisallow = "disallow"
-	OpClear    = "clear" // unblock everybody, only for root
 )
 
 // Durations are the only ones that can be asked for: nothing is for ever.

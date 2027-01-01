@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Yescrypt/serverqalqon/internal/blocker"
+	"github.com/Yescrypt/serverqalqon/internal/setup"
 )
 
 const blockerTimeout = 30 * time.Second
@@ -39,12 +40,9 @@ func (t terminal) blocking(rest []string, stdout, stderr io.Writer) int {
 		t.say(stderr, "cli.need_root_clear", nil)
 		return exitError
 	}
-	_, err := askBlocker(context.Background(), blocker.OpClear)
-	switch {
-	case errors.Is(err, blocker.ErrOff):
-		t.say(stdout, "cli.blocking_is_off", nil)
-		return exitOK
-	case err != nil:
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	if err := clearBlocks(ctx); err != nil {
 		slog.Error("the blocks could not be removed", "error", err)
 		t.say(stderr, "cli.clear_failed", nil)
 		return exitError
@@ -53,13 +51,24 @@ func (t terminal) blocking(rest []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-func askBlocker(ctx context.Context, op string) (blocker.Lists, error) {
-	ctx, cancel := context.WithTimeout(ctx, blockerTimeout)
-	defer cancel()
-	return blocker.Ask(ctx, blocker.DefaultSocket, blocker.Request{Op: op})
+// clearBlocks does not ask the blocker: it must also help when that is broken,
+// or kept busy by a bot that was broken into.
+func clearBlocks(ctx context.Context) error {
+	units := []string{"serverqalqon-blocker.socket", "serverqalqon-blocker.service"}
+	isOn := setup.Systemctl(ctx, "is-enabled", "--quiet", units[0]) == nil
+	if err := setup.Systemctl(ctx, append([]string{"stop"}, units...)...); err != nil {
+		slog.Warn("the blocker could not be stopped", "error", err)
+	}
+	err := blocker.Remove(ctx, false)
+	if isOn {
+		err = errors.Join(err, setup.Systemctl(ctx, append([]string{"start"}, units...)...))
+	}
+	return err
 }
 
 func checkBlocking(ctx context.Context) error {
-	_, err := askBlocker(ctx, blocker.OpList)
+	ctx, cancel := context.WithTimeout(ctx, blockerTimeout)
+	defer cancel()
+	_, err := blocker.Ask(ctx, blocker.DefaultSocket, blocker.Request{Op: blocker.OpList})
 	return err
 }

@@ -11,8 +11,9 @@ if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
 		systemctl disable --now "$unit" >/dev/null 2>&1 || true
 	done
 	# Nobody could open the server again for a blocked address.
-	rm -f /var/lib/private/serverqalqon-blocker/blocks.json
 	if [ -x /usr/sbin/nft ]; then
 		/usr/sbin/nft delete table inet serverqalqon 2>/dev/null || true
 	fi
+	# What is in this folder is the work of another user, so it may be anything.
+	rm -rf /var/lib/private/serverqalqon-blocker/blocks.json || true
 fi

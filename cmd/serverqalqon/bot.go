@@ -112,7 +112,7 @@ func (t terminal) setup(rest []string, stdout, stderr io.Writer) int {
 	defer stop()
 	system := setup.System{Root: "/", In: os.Stdin, Out: stdout, ReadSecret: setup.SecretReader(ctx, os.Stdin),
 		GetMe: botName, ErrToken: telegram.ErrToken, Systemctl: setup.Systemctl, Now: time.Now, GroupID: group,
-		CheckBlocking: checkBlocking, RemoveBlocks: blocker.Remove}
+		CheckBlocking: checkBlocking, RemoveBlocks: func(ctx context.Context) error { return blocker.Remove(ctx, true) }}
 	setLang := func(lang string) { t.lang = lang }
 	// It explains every failure itself.
 	if setup.Run(ctx, system, func(key string, params map[string]string) string { return t.text(key, params) }, setLang, options) != nil {

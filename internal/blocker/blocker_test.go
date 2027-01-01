@@ -100,8 +100,17 @@ func TestBlockAndAllow(t *testing.T) {
 	}
 	// The clock was wrong when the block was made.
 	s.Blocks["203.0.113.5"] = testNow.Add(20 * 365 * 24 * time.Hour)
-	if s.forget(); s.Blocks["203.0.113.5"].Sub(s.now()) != longest {
+	if !s.forget() || s.Blocks["203.0.113.5"].Sub(s.now()) != longest {
 		t.Errorf("blocked until %v", s.Blocks["203.0.113.5"])
+	}
+	// The clock is not set yet after a start: the time of the block stays.
+	until := s.Blocks["203.0.113.5"]
+	s.now = func() time.Time { return time.Unix(60, 0) }
+	if s.forget() || !s.Blocks["203.0.113.5"].Equal(until) {
+		t.Errorf("blocked until %v, want %v", s.Blocks["203.0.113.5"], until)
+	}
+	if text := script(s.Blocks, s.now()); !strings.Contains(text, "203.0.113.5 timeout 604800s") {
+		t.Error(text)
 	}
 }
 
@@ -189,11 +198,6 @@ func TestServer(t *testing.T) {
 	if _, err := ask(block("198.51.100.7")); err != IsPinned {
 		t.Errorf("pinned: %v", err)
 	}
-	if os.Getuid() != 0 {
-		if _, err := ask(Request{Op: OpClear}); err != BadRequest {
-			t.Errorf("the bot can clear: %v", err)
-		}
-	}
 	broken = true
 	if _, err := ask(block("203.0.113.6")); err != Failed {
 		t.Errorf("broken rules: %v", err)
@@ -205,6 +209,16 @@ func TestServer(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(s.dir, blocksFile)); strings.Contains(string(data), "203.0.113.6") {
 		t.Errorf("saved: %s", data)
+	}
+	// As with a full disk: nobody new, but the way out stays open.
+	if err := os.Mkdir(filepath.Join(s.dir, blocksFile+".new"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask(block("203.0.113.7")); err != Failed {
+		t.Errorf("blocked without saving: %v", err)
+	}
+	if lists, err = ask(Request{Op: OpUnblock, IP: "203.0.113.5"}); err != nil || len(lists.Blocked) != 0 {
+		t.Errorf("%+v, %v", lists, err)
 	}
 }
 

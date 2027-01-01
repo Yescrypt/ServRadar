@@ -108,6 +108,7 @@ ask '{"v":1,"op":"list"}' | grep -q '203.0.113.5' || die "the upgrade lost the b
 blocked || die "the block is not back in the rules"
 serverqalqon blocking clear
 ! blocked || die "clear left the block"
+ask '{"v":1,"op":"list"}' | grep -q '"blocked":\[\]' || die "the blocker is not back after clear"
 ask '{"v":1,"op":"block","ip":"203.0.113.5","for":"hour"}' >/dev/null
 
 step "remove keeps the data"

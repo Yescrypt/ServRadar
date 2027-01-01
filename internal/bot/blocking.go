@@ -15,14 +15,42 @@ import (
 )
 
 const (
-	blockerTime = 15 * time.Second
-	blocksShown = 20 // in each list, with a button
+	blockerTime  = 15 * time.Second
+	blockerCheck = 10 * time.Minute
+	blocksShown  = 20 // in each list, with a button
 )
 
 func (b *Bot) askBlocker(ctx context.Context, r blocker.Request) (blocker.Lists, error) {
 	limited, cancel := context.WithTimeout(ctx, blockerTime)
 	defer cancel()
 	return b.Server.Blocker(limited, r)
+}
+
+// checkBlocker makes sure that what is shown as blocked really is: the blocker
+// sets its rules again for every answer. It tells after the second failure, one
+// alone can be an upgrade.
+func (b *Bot) checkBlocker(ctx context.Context) {
+	if wait := b.blockerNext.Sub(b.Now()); b.state.step != stepDone || wait > 0 && wait <= blockerCheck {
+		return
+	}
+	b.start(ctx, &b.blockerBusy, blockerTime, func(limited context.Context) func() {
+		_, err := b.askBlocker(limited, blocker.Request{Op: blocker.OpList})
+		return func() {
+			b.blockerNext = b.Now().Add(blockerCheck)
+			if err == nil || errors.Is(err, blocker.ErrOff) {
+				b.blockerFailed = 0
+				return
+			}
+			slog.Warn("the blocker does not answer", "error", err)
+			b.blockerFailed++
+			if age := b.Now().Sub(b.blockerTold); b.blockerFailed < 2 || age >= 0 && age < day {
+				return
+			}
+			if b.notify(ctx, "blocker", b.t("bot.block_broken", map[string]string{"server": b.Config.ServerName})) == nil {
+				b.blockerTold = b.Now()
+			}
+		}
+	})
 }
 
 // blockState tells in the card of an address whether it is blocked, and has the
@@ -76,7 +104,7 @@ func (b *Bot) changeBlock(ctx context.Context, action, value string) error {
 		return b.send(ctx, b.blockError(err), nil)
 	}
 	shown := model.Network(ip)
-	params := map[string]string{"ip": shown, "address": ip}
+	params := map[string]string{"ip": shown}
 	for _, block := range lists.Blocked {
 		if block.IP == shown {
 			params["until"] = b.clock(block.Until)
