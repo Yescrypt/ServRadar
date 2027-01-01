@@ -26,6 +26,8 @@ apt-get update -qq
 # Without recommended packages: npm alone would bring hundreds.
 apt-get install -y -qq --no-install-recommends nodejs npm composer php-cli php-xml php-curl php-mbstring unzip \
 	python3-venv redis-server postgresql docker.io nginx ufw unattended-upgrades curl git >/dev/null
+# On Debian 13 the command "docker" is a package of its own.
+command -v docker >/dev/null || apt-get install -y -qq --no-install-recommends docker-cli >/dev/null
 
 step "firewall: only SSH, the sites, the apps and Redis are open. 5432 is closed"
 for port in 22 80 3000 8000 8001 6379; do ufw allow "$port/tcp" >/dev/null; done

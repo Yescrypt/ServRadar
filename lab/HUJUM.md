@@ -117,7 +117,7 @@ sudo servradar scan
 sudo sed -i '/api.osv.dev/d' /etc/hosts; sudo pkill -f 'openssl s_server'
 ```
 
-**Kutiladi:** skan `lab-new` ni tekshira olmaganini aytadi, uni "toza" demaydi. Oldin topilganlar ro'yxatda qoladi. `/etc/hosts` tozalangach `minimist` zaifligi chiqadi.
+**Kutiladi:** skan `lab-new` ni tekshira olmaganini aytadi, uni "toza" demaydi. Botdagi oldingi topilmalar "hal bo'ldi" bo'lib qolmaydi. `/etc/hosts` tozalangach `minimist` zaifligi chiqadi.
 
 ## Zaiflik topsangiz
 
