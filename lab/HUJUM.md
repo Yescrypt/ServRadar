@@ -107,7 +107,7 @@ sudo -u serverqalqon sh -c 'echo x >>/usr/bin/serverqalqon; echo x >>/etc/server
 ## 13. Soxta OSV
 
 ```sh
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=api.osv.dev -keyout /tmp/k.pem -out /tmp/c.pem 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=api.osv.dev -addext subjectAltName=DNS:api.osv.dev -keyout /tmp/k.pem -out /tmp/c.pem 2>/dev/null
 echo '127.0.0.1 api.osv.dev' | sudo tee -a /etc/hosts
 # Keshda yo'q paket: aks holda bot bugungi javobni qayta so'ramaydi
 sudo mkdir -p /srv/lab-new
