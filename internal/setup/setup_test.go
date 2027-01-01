@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -15,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/Yescrypt/serverqalqon/internal/config"
 )
@@ -627,7 +630,7 @@ func TestProductionParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Close()
-	if _, err := SecretReader(context.Background(), file)(); err == nil {
+	if _, err := SecretReader(context.Background(), file, io.Discard)(); err == nil {
 		t.Error("read a secret from a plain file")
 	}
 }
@@ -662,5 +665,33 @@ func TestSpinner(t *testing.T) {
 	Spinner(&out)("working")()
 	if !strings.Contains(out.String(), "working") || !strings.HasSuffix(out.String(), "\r\033[K") {
 		t.Errorf("%q", out.String())
+	}
+}
+
+// The installer runs setup with "</dev/tty", which can only be read.
+func TestStarsOnAReadOnlyTerminal(t *testing.T) {
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Skip("no terminals here:", err)
+	}
+	defer master.Close()
+	if err := unix.IoctlSetPointerInt(int(master.Fd()), unix.TIOCSPTLCK, 0); err != nil {
+		t.Fatal(err)
+	}
+	number, err := unix.IoctlGetInt(int(master.Fd()), unix.TIOCGPTN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", number), os.O_RDONLY|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.Close()
+	if _, err := master.WriteString("abc\n"); err != nil {
+		t.Fatal(err)
+	}
+	stars := &strings.Builder{}
+	if got, err := SecretReader(t.Context(), terminal, stars)(); got != "abc" || err != nil || stars.String() != "***" {
+		t.Errorf("%q %q %v", got, stars, err)
 	}
 }

@@ -35,7 +35,7 @@ func systemctlCommand(ctx context.Context, args ...string) *exec.Cmd {
 // SecretReader is the production value of System.ReadSecret: typing on the
 // terminal that shows a star for every character. ctx should be cancelled by a
 // signal; Ctrl+C itself arrives here as a character.
-func SecretReader(ctx context.Context, terminal *os.File) func() (string, error) {
+func SecretReader(ctx context.Context, terminal *os.File, stars io.Writer) func() (string, error) {
 	return func() (string, error) {
 		fd := int(terminal.Fd())
 		state, err := term.MakeRaw(fd)
@@ -48,7 +48,7 @@ func SecretReader(ctx context.Context, terminal *os.File) func() (string, error)
 		}
 		done := make(chan result, 1)
 		go func() {
-			secret, err := readStars(terminal, terminal)
+			secret, err := readStars(terminal, stars) // "</dev/tty" cannot be written to
 			done <- result{secret, err}
 		}()
 		var res result

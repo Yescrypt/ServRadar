@@ -111,7 +111,7 @@ func (t terminal) setup(rest []string, stdout, stderr io.Writer, getenv func(str
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	system := setup.System{Root: "/", In: os.Stdin, Out: stdout, ReadSecret: setup.SecretReader(ctx, os.Stdin),
+	system := setup.System{Root: "/", In: os.Stdin, Out: stdout, ReadSecret: setup.SecretReader(ctx, os.Stdin, stdout),
 		GetMe: botName, ErrToken: telegram.ErrToken, Systemctl: setup.Systemctl, Now: time.Now, GroupID: group,
 		CheckBlocking: checkBlocking, RemoveBlocks: func(ctx context.Context) error { return blocker.Remove(ctx, true) }}
 	system.Prompt = "SQ> "
