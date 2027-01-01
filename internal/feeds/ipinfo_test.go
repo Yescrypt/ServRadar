@@ -22,7 +22,7 @@ func TestIPInfo(t *testing.T) {
 		_, _ = w.Write(testSample(t, file))
 	})
 	ip := netip.MustParseAddr("::ffff:193.0.6.139")
-	want := IPInfo{Country: "NL", City: "Amsterdam", Provider: "RIPE-NCC-AS Reseaux IP Europeens Network Coordination Centre (RIPE NCC)",
+	want := IPInfo{Country: "NL", City: "Amsterdam", Point: "52.37,4.89", Provider: "RIPE-NCC-AS Reseaux IP Europeens Network Coordination Centre (RIPE NCC)",
 		Network: "RIPE-NCC", Range: "193.0.0.0/21", Owner: "RIPE Network Coordination Centre", Abuse: "abuse@ripe.net"}
 	for range 2 { // the second time from the saved copy
 		if got, err := f.IPInfo(t.Context(), ip); err != nil || got != want {

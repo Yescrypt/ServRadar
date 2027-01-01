@@ -49,6 +49,7 @@ type OpenPort struct {
 	Service   string // "postgresql", ... or "" when it is nothing special
 	Guessed   bool   // only the number tells the service
 	Owner     string // user ID when a user's session opened it, "" for a service
+	SSH       bool   // set by MarkSSH: the owner may come in here
 
 	inside int // port in the container
 }
@@ -84,7 +85,11 @@ var services = []service{
 // the provider, so the texts say "may be open".
 func Ports(server assess.Server, memory func(ctx context.Context, open []store.KnownPort) ([]store.KnownPort, error)) Check {
 	return Check{Name: "ports", Kinds: []string{KindPort}, Run: func(ctx context.Context) (Result, error) {
-		open := ListPorts(server.Ports, server.Containers)
+		// What the owner has closed waits for nobody outside. When it is opened
+		// again it is told like a new one.
+		open := slices.DeleteFunc(ListPorts(server.Ports, server.Containers), func(p OpenPort) bool {
+			return slices.Contains(server.ClosedPorts, p.Closed())
+		})
 		result := Result{Covers: func(f model.Finding) bool { return portCovered(f, server) }}
 		for _, p := range open {
 			if f, bad := judgePort(p); bad {
@@ -289,6 +294,20 @@ func ListPorts(ports []model.Port, containers []model.Container) []OpenPort {
 			cmp.Compare(a.Process, b.Process), cmp.Compare(a.Scope, b.Scope))
 	})
 	return slices.Compact(list)
+}
+
+// Closed is this port as the blocker knows it.
+func (p OpenPort) Closed() model.ClosedPort { return model.ClosedPort{Port: p.Port, Proto: p.Proto} }
+
+// MarkSSH finds the ports that must stay open, so that the owner does not lock
+// himself out. When the settings of sshd are not known, that is every port of the host.
+func MarkSSH(open []OpenPort, ssh model.SSHConfig, err error) {
+	unknown := err != nil || ssh.Installed && !ssh.Known
+	for i, p := range open {
+		// systemd can listen for sshd, on a port that sshd itself does not know.
+		named := slices.Contains([]string{"sshd", "dropbear", "systemd"}, p.Process)
+		open[i].SSH = p.Proto == "tcp" && p.Container == "" && (unknown || named || slices.Contains(ssh.Ports, p.Port))
+	}
 }
 
 // recognize trusts the name first. The number is for programs like java, whose

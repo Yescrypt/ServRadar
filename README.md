@@ -104,8 +104,13 @@ To install by hand, to update or to remove it, see [More about the installation]
 - `/who` shows who got in during the last 3 days, and who tried and failed.
 - One button shows country, city, provider, network and whois data of an address.
 
+### 🚨 Who attacks it
+- A message while somebody is guessing SSH passwords: address, country, city, provider, number of tries, and whether they got in.
+- Buttons: map, whois, kind of device (Shodan), reports of others (AbuseIPDB), and block.
+
 ### ⛔ Blocking from Telegram
 - Block an address for an hour, a day or a week with one button, and unblock it the same way.
+- Close an open port with a button or by sending its number, and open it again. The program keeps running, and the port of SSH is never closed.
 - Your own addresses are on a list that can never be blocked.
 - Off until you switch it on at the server.
 
@@ -139,7 +144,7 @@ To install by hand, to update or to remove it, see [More about the installation]
 |---|---|
 | `/status` | score and open jobs |
 | `/scan` | check now |
-| `/ports` | open ports and who opened them |
+| `/ports` | open ports and who opened them, close and open them |
 | `/who` | who logged in with SSH, and who tried |
 | `/ip 203.0.113.5` | all about one address |
 | `/blocks` | blocked addresses, and those that never will be |
@@ -152,11 +157,11 @@ To install by hand, to update or to remove it, see [More about the installation]
 | `sudo serverqalqon setup --new-code` | a new code to link the owner |
 | `sudo serverqalqon setup --new-token` | another bot token |
 | `sudo serverqalqon setup --blocking on` | switch blocking on, or `off` |
-| `sudo serverqalqon blocking clear` | unblock everybody |
+| `sudo serverqalqon blocking clear` | unblock everybody and open all closed ports |
 
 <a id="blocking"></a>
 
-## Blocking an address
+## Blocking an address, closing a port
 
 Off at first. To switch it on, at the server (it needs `nftables`):
 
@@ -170,6 +175,9 @@ it, never block it. `/blocks` shows both lists, `/ip 203.0.113.5` opens any addr
 
 - A block closes all ports, also those of Docker, for new connections from there. Who is
   already inside stays inside; the message says how to throw them out.
+- `/ports` has a button for every port that is open to everybody. `/ports 6379`, or only the
+  number, asks about one. A closed port stays closed until you open it; the server itself,
+  its containers and your own addresses still get in.
 - It uses a table of its own in nftables and does not touch UFW, Docker or fail2ban.
 - If you locked somebody out by mistake: `sudo serverqalqon blocking clear`, or
   `--blocking off`. Without SSH, use the console of your provider.
@@ -207,7 +215,7 @@ it, never block it. `/blocks` shows both lists, `/ip 203.0.113.5` opens any addr
 | OSV (osv.dev) | package names and versions |
 | npm, PyPI, Packagist | the name of a package that needs an update, PyPI also its new version |
 | EPSS (first.org) | CVE numbers |
-| RIPEstat (ripe.net) | an address, only when you press its button |
+| RIPEstat (ripe.net) | an address, when you press its button or it is guessing your SSH passwords |
 | CISA KEV, endoflife.date, GitHub | nothing, a list is downloaded |
 
 Names of private packages can be kept at home with `private_scopes` in the settings.
@@ -233,7 +241,7 @@ Found a hole? See [SECURITY.md](SECURITY.md).
 
 **Can several people use one bot?** One bot belongs to one owner and one server. Strangers get no answer.
 
-**What if somebody steals my Telegram?** They see your findings and, if blocking is on, can block addresses that you have not pinned. They cannot run anything. Switch on two-step verification in Telegram.
+**What if somebody steals my Telegram?** They see your findings and, if blocking is on, can block addresses that you have not pinned and close ports other than 22. They cannot run anything. Switch on two-step verification in Telegram.
 
 ## More about the installation
 

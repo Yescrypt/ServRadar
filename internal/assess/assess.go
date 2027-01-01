@@ -43,9 +43,10 @@ type Server struct {
 	Unchecked    []model.Unchecked
 	Ports        []model.Port
 	Containers   []model.Container
-	ProjectsRead bool // false: the collector gave no list of projects
-	NetworkRead  bool // false: ports or containers may be missing
-	NoDocker     bool // Docker is not there, or is switched off completely
+	ProjectsRead bool               // false: the collector gave no list of projects
+	NetworkRead  bool               // false: ports or containers may be missing
+	NoDocker     bool               // Docker is not there, or is switched off completely
+	ClosedPorts  []model.ClosedPort // the owner closed them with the blocker
 }
 
 // Report is the result of one check of the packages.

@@ -1,6 +1,7 @@
 package blocker
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ const (
 	maxBlocks  = 1000
 	maxAllowed = 200
 	maxPerHour = 20
+	maxPorts   = 100
 	longest    = 7 * 24 * time.Hour
 
 	blocksFile  = "blocks.json"
@@ -31,7 +33,10 @@ const (
 type saved struct {
 	Blocks map[string]time.Time `json:"blocks"`
 	Recent []time.Time          `json:"recent"` // when blocks were made, for the limit
+	Ports  []model.ClosedPort   `json:"ports"`
 }
+
+func (s *saved) empty() bool { return len(s.Blocks) == 0 && len(s.Ports) == 0 }
 
 // state holds the lists. Its methods decide, they change no rules.
 type state struct {
@@ -121,6 +126,7 @@ func (s *state) save() error {
 func (s *state) copied() state {
 	old := *s
 	old.Blocks, old.Recent, old.allowed = maps.Clone(s.Blocks), slices.Clone(s.Recent), slices.Clone(s.allowed)
+	old.Ports = slices.Clone(s.Ports)
 	return old
 }
 
@@ -152,7 +158,10 @@ func (s *state) change(r Request) error {
 			return err
 		}
 	}
-	if (r.For != "") != (r.Op == OpBlock) || (r.IP == "") != (r.Op == OpList) {
+	if r.Op == OpClose || r.Op == OpOpen {
+		return s.changePort(r)
+	}
+	if r.ClosedPort != (model.ClosedPort{}) || (r.For != "") != (r.Op == OpBlock) || (r.IP == "") != (r.Op == OpList) {
 		return BadRequest
 	}
 	if r.Op == OpList {
@@ -184,6 +193,29 @@ func (s *state) change(r Request) error {
 	default:
 		return BadRequest
 	}
+	return nil
+}
+
+// changePort: a closed port has no end, because a database that opens by itself
+// after a week is worse than one that stays closed.
+func (s *state) changePort(r Request) error {
+	p := r.ClosedPort
+	if r.IP != "" || r.For != "" || p.Port < 1 || p.Port > 65535 || p.Proto != "tcp" && p.Proto != "udp" {
+		return BadRequest
+	}
+	if r.Op == OpOpen {
+		s.Ports = slices.DeleteFunc(s.Ports, func(other model.ClosedPort) bool { return other == p })
+		return nil
+	}
+	switch {
+	case p.Proto == "tcp" && p.Port == 22:
+		return IsSSH // the bot knows when SSH is on another port, this process does not
+	case slices.Contains(s.Ports, p):
+		return nil
+	case len(s.Ports) >= maxPorts:
+		return Full
+	}
+	s.Ports = append(s.Ports, p)
 	return nil
 }
 
@@ -234,10 +266,12 @@ func (s *state) isOwn(ip netip.Addr) (bool, error) {
 }
 
 func (s *state) lists() Lists {
-	l := Lists{Blocked: []Block{}, Allowed: append([]string{}, s.allowed...), Pinned: append([]string{}, s.pinned...)}
+	l := Lists{Blocked: []Block{}, Allowed: append([]string{}, s.allowed...), Pinned: append([]string{}, s.pinned...),
+		Ports: append([]model.ClosedPort{}, s.Ports...)}
 	for ip, until := range s.Blocks {
 		l.Blocked = append(l.Blocked, Block{ip, until})
 	}
+	slices.SortFunc(l.Ports, func(a, b model.ClosedPort) int { return cmp.Or(a.Port-b.Port, strings.Compare(a.Proto, b.Proto)) })
 	slices.SortFunc(l.Blocked, func(a, b Block) int {
 		if c := b.Until.Compare(a.Until); c != 0 {
 			return c

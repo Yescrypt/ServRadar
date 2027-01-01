@@ -165,6 +165,12 @@ type Port struct {
 	Unit    string `json:"unit"` // systemd unit, "user-1000.slice" for a user's session, or empty
 }
 
+// ClosedPort is a port that the owner has closed for the outside.
+type ClosedPort struct {
+	Port  int    `json:"port,omitempty"`
+	Proto string `json:"proto,omitempty"` // "tcp" or "udp"
+}
+
 // SSHConfig is the configuration that sshd really uses.
 type SSHConfig struct {
 	Installed bool `json:"installed"`

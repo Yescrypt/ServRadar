@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/Yescrypt/serverqalqon/internal/blocker"
+	"github.com/Yescrypt/serverqalqon/internal/checks"
 	"github.com/Yescrypt/serverqalqon/internal/collector"
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // lastBlock is what the blocker was asked to change last.
@@ -103,8 +105,10 @@ func TestBlockingIsOff(t *testing.T) {
 	w.write(owner, "/ip 203.0.113.5")
 	w.work.Wait()
 	w.contains(w.telegram.last(), "Bloklash o'chiq")
-	if len(w.telegram.last().rows) != 0 {
-		t.Error("there are buttons")
+	for _, row := range w.telegram.last().rows {
+		if row[0].URL == "" {
+			t.Errorf("there is a button to block: %+v", row)
+		}
 	}
 	w.write(stranger, "/blok")
 	if got := w.lastBlock(); got.Op != "" {
@@ -146,7 +150,7 @@ func TestBrokenBlockerIsTold(t *testing.T) {
 	}
 	told := func() (count int) {
 		for _, m := range w.telegram.messages {
-			if strings.Contains(m.text, "blocking of addresses does not work") {
+			if strings.Contains(m.text, "Blocking does not work") {
 				count++
 			}
 		}
@@ -161,5 +165,74 @@ func TestBrokenBlockerIsTold(t *testing.T) {
 	check()
 	if told() != 1 {
 		t.Errorf("told %d times", told())
+	}
+}
+
+func TestCloseAndOpenAPort(t *testing.T) {
+	w := linked(t, "en")
+	redis := model.ClosedPort{Port: 6379, Proto: "tcp"}
+	w.server.ports = []checks.OpenPort{{Proto: "tcp", Port: 22, Process: "sshd", Scope: checks.ScopePublic, SSH: true},
+		{Proto: "tcp", Port: 3000, Process: "next-server (v1", Scope: checks.ScopePublic},
+		{Proto: "tcp", Port: 6379, Process: "redis-server", Scope: checks.ScopePublic}, {Proto: "tcp", Port: 53, Scope: checks.ScopeLocal}}
+	labels := func() (all []string) {
+		for _, row := range w.telegram.last().rows {
+			for _, button := range row {
+				all = append(all, button.Text)
+			}
+		}
+		return all
+	}
+	w.write(owner, "/ports")
+	w.contains(w.telegram.last(), "- next-server\n", "send its number")
+	if got := labels(); !slices.Equal(got, []string{"🔒 3000/tcp", "🔒 6379/tcp"}) {
+		t.Errorf("buttons: %v", got)
+	}
+	w.tap(w.telegram.last(), "6379")
+	w.contains(w.telegram.last(), "Close this port?", "<b>6379</b>/tcp - redis-server")
+	w.write(owner, "6379") // the same by its number
+	question := w.telegram.last()
+	w.contains(question, "Close this port?")
+	if got := w.lastBlock(); got.Op != "" {
+		t.Fatalf("closed without a question: %+v", got)
+	}
+	w.tap(question, "Close 6379/tcp")
+	if got := w.lastBlock(); got != (blocker.Request{Op: "close", ClosedPort: redis}) {
+		t.Errorf("asked %+v", got)
+	}
+
+	w.server.lists.Ports = []model.ClosedPort{redis}
+	w.write(owner, "/ports")
+	w.contains(w.telegram.last(), "Closed by you:</b>\n<b>6379</b>/tcp - redis-server")
+	if got := labels(); !slices.Equal(got, []string{"🔓 6379/tcp", "🔒 3000/tcp"}) {
+		t.Errorf("buttons: %v", got)
+	}
+	w.write(owner, "/port 6379/tcp")
+	w.tap(w.telegram.last(), "Open 6379/tcp")
+	if got := w.lastBlock(); got != (blocker.Request{Op: "open", ClosedPort: redis}) {
+		t.Errorf("asked %+v", got)
+	}
+
+	for text, want := range map[string]string{"22": "lock yourself out", "53": "not open to the outside", "0": "between 1 and", "/port x": "between 1 and"} {
+		w.write(owner, text)
+		w.contains(w.telegram.last(), want)
+		if len(labels()) != 0 {
+			t.Errorf("%s: buttons %v", text, labels())
+		}
+	}
+	// SSH has moved to the port since the question.
+	w.server.lists.Ports = nil
+	w.server.ports[2].SSH = true
+	before := len(w.server.blockAsked)
+	w.tap(question, "Close 6379/tcp")
+	w.contains(w.telegram.last(), "lock yourself out")
+	if got := w.server.blockAsked[before:]; slices.ContainsFunc(got, func(r blocker.Request) bool { return r.Op == blocker.OpClose }) {
+		t.Errorf("SSH was closed: %+v", got)
+	}
+
+	w.server.blockErr = blocker.ErrOff
+	w.write(owner, "/ports")
+	w.contains(w.telegram.last(), "--blocking on")
+	if len(labels()) != 0 {
+		t.Errorf("buttons although blocking is off: %v", labels())
 	}
 }

@@ -83,6 +83,9 @@ func (b *Bot) startLogins(ctx context.Context) {
 			if err == nil {
 				err = b.newLogins(ctx, logins, slices.Contains(warnings, collector.WarnFailedUnknown))
 			}
+			if err == nil {
+				b.newAttack(ctx, logins, warnings)
+			}
 			if err != nil && ctx.Err() == nil {
 				slog.Warn("the logins are not known", "error", err)
 			}
@@ -514,6 +517,7 @@ func (b *Bot) aboutIP(ctx context.Context, text string) error {
 				if state, rows = b.blockState(ctx, ip.String(), lists, blockErr); state != "" {
 					text += "\n\n" + state
 				}
+				rows = append(b.linkButtons(ip.String(), info), rows...)
 			}
 			_ = b.send(ctx, text, rows)
 		}
@@ -525,23 +529,7 @@ func (b *Bot) aboutIP(ctx context.Context, text string) error {
 }
 
 func (b *Bot) ipText(ip string, info feeds.IPInfo, infoErr error, logins model.Logins, warnings []string, loginsErr error) string {
-	lines := []string{b.t("bot.ip_title", map[string]string{"ip": ip}), ""}
-	network := info.Network
-	if info.Range != "" {
-		network = strings.TrimSpace(network + " (" + info.Range + ")")
-	}
-	for _, fact := range []struct{ key, value string }{{"country", flag(info.Country)}, {"city", info.City}, {"provider", info.Provider},
-		{"network", network}, {"owner", info.Owner}, {"abuse", info.Abuse}} {
-		if fact.value != "" { // the values are written by strangers
-			lines = append(lines, codeTags.Replace(b.t("bot.ip_"+fact.key, map[string]string{"value": markLinks(fact.value)})))
-		}
-	}
-	switch {
-	case errors.Is(infoErr, feeds.ErrNotPublic):
-		lines = append(lines, b.t("bot.ip_inside", nil))
-	case infoErr != nil || info == feeds.IPInfo{}:
-		lines = append(lines, b.t("bot.ip_failed", nil))
-	}
+	lines := append([]string{b.t("bot.ip_title", map[string]string{"ip": ip}), ""}, b.placeLines(info, infoErr)...)
 	if loginsErr == nil {
 		// Nothing was found is not the same as nothing was there.
 		complete := len(slices.DeleteFunc(slices.Clone(warnings), func(w string) bool { return w == collector.WarnShellsUnknown })) == 0
@@ -571,6 +559,27 @@ func (b *Bot) ipText(ip string, info feeds.IPInfo, infoErr error, logins model.L
 		lines = append(lines, "", b.t("bot.ip_note", nil))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// placeLines tell who an address belongs to.
+func (b *Bot) placeLines(info feeds.IPInfo, infoErr error) []string {
+	lines, network := []string{}, info.Network
+	if info.Range != "" {
+		network = strings.TrimSpace(network + " (" + info.Range + ")")
+	}
+	for _, fact := range []struct{ key, value string }{{"country", flag(info.Country)}, {"city", info.City}, {"provider", info.Provider},
+		{"network", network}, {"owner", info.Owner}, {"abuse", info.Abuse}} {
+		if fact.value != "" { // the values are written by strangers
+			lines = append(lines, codeTags.Replace(b.t("bot.ip_"+fact.key, map[string]string{"value": markLinks(fact.value)})))
+		}
+	}
+	switch {
+	case errors.Is(infoErr, feeds.ErrNotPublic):
+		lines = append(lines, b.t("bot.ip_inside", nil))
+	case infoErr != nil || info == feeds.IPInfo{}:
+		lines = append(lines, b.t("bot.ip_failed", nil))
+	}
+	return lines
 }
 
 // flag: "NL" -> "🇳🇱 NL".

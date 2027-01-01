@@ -142,6 +142,7 @@ func (f *fakeTelegram) last() sent {
 
 // fakeServer finds what the test wants, and saves it as the real one does.
 type fakeServer struct {
+	asking   sync.Mutex
 	mu       sync.Mutex
 	b        *Bot
 	findings []model.Finding
@@ -206,6 +207,8 @@ func (s *fakeServer) IPInfo(_ context.Context, ip netip.Addr) (feeds.IPInfo, err
 }
 
 func (s *fakeServer) Blocker(_ context.Context, r blocker.Request) (blocker.Lists, error) {
+	s.asking.Lock() // checks run beside each other
+	defer s.asking.Unlock()
 	s.blockAsked = append(s.blockAsked, r)
 	return s.lists, s.blockErr
 }

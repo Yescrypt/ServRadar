@@ -72,7 +72,7 @@ func (s *server) serve(ctx context.Context, listener *net.UnixListener) error {
 	defer listener.Close()
 	defer context.AfterFunc(ctx, func() { listener.Close() })()
 	var renewed time.Time
-	hadBlocks := true // perhaps before the start
+	hadRules := true // perhaps before the start
 	for {
 		if age := time.Since(renewed); age >= renewEvery {
 			if s.forget() {
@@ -80,11 +80,11 @@ func (s *server) serve(ctx context.Context, listener *net.UnixListener) error {
 					slog.Error("the lists could not be saved", "error", err)
 				}
 			}
-			if len(s.Blocks) > 0 || hadBlocks {
-				if err := s.apply(ctx, script(s.Blocks, s.now())); err != nil && ctx.Err() == nil {
+			if !s.empty() || hadRules {
+				if err := s.apply(ctx, script(s.saved, s.pinned, s.now())); err != nil && ctx.Err() == nil {
 					slog.Error("the blocks could not be renewed", "error", err)
 				} else {
-					hadBlocks = len(s.Blocks) > 0
+					hadRules = !s.empty()
 				}
 			}
 			renewed = time.Now()
@@ -105,7 +105,7 @@ func (s *server) serve(ctx context.Context, listener *net.UnixListener) error {
 			return fmt.Errorf("accept connection: %w", err)
 		}
 		s.talk(ctx, conn)
-		hadBlocks = hadBlocks || len(s.Blocks) > 0
+		hadRules = hadRules || !s.empty()
 	}
 }
 
@@ -153,23 +153,29 @@ func (s *server) answer(ctx context.Context, data []byte) error {
 		slog.Warn("bad request", "error", err)
 		return BadRequest
 	}
+	if !r.Before.IsZero() && s.now().After(r.Before) {
+		slog.Warn("a request came too late", "op", r.Op)
+		return Failed
+	}
 	old := s.copied()
 	if err := s.change(r); err != nil {
 		if r.Op == OpBlock {
 			slog.Warn("not blocked", "ip", r.IP, "error", err)
+		} else if r.Op == OpClose {
+			slog.Warn("not closed", "port", r.Port, "proto", r.Proto, "error", err)
 		}
 		return err
 	}
 	if r.Op != OpList {
-		if err = s.save(); err != nil && r.Op == OpUnblock {
-			// A full disk must not keep anybody out. At worst the block is back after
-			// a restart, until its time ends.
+		if err = s.save(); err != nil && (r.Op == OpUnblock || r.Op == OpOpen) {
+			// A full disk must not keep anybody out. At worst it is closed again
+			// after a restart.
 			slog.Error("the lists could not be saved", "error", err)
 			err = nil
 		}
 	}
 	if err == nil {
-		err = s.apply(ctx, script(s.Blocks, s.now()))
+		err = s.apply(ctx, script(s.saved, s.pinned, s.now()))
 	}
 	if err != nil {
 		s.state = old
@@ -179,7 +185,7 @@ func (s *server) answer(ctx context.Context, data []byte) error {
 		return err
 	}
 	if r.Op != OpList {
-		slog.Info("the lists were changed", "op", r.Op, "ip", r.IP, "for", r.For, "blocked", len(s.Blocks))
+		slog.Info("the lists were changed", "op", r.Op, "ip", r.IP, "for", r.For, "port", r.Port, "proto", r.Proto, "blocked", len(s.Blocks), "closed", len(s.Ports))
 	}
 	return nil
 }

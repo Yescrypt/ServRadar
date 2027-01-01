@@ -73,7 +73,7 @@ HTTPS, and follows a redirect only on the same host.
 | npm, PyPI, Packagist | name of the package whose new version is recommended, PyPI also gets that version |
 | EPSS | CVE numbers |
 | CISA KEV, endoflife.date | nothing |
-| RIPEstat (stat.ripe.net) | the address whose button the owner pressed, never one of an inside network |
+| RIPEstat (stat.ripe.net) | the address whose button the owner pressed or who is guessing SSH passwords (at most 3 a day), never one of an inside network |
 | GitHub (releases of ServerQalqon, once a day) | nothing; `new_version = false` turns it off |
 
 Names that match `private_scopes`, and versions that are not plain versions (they can hold a git
@@ -216,7 +216,7 @@ Off until root runs `serverqalqon setup --blocking on`; Telegram cannot switch i
   it that exists only while it runs, with one capability, `CAP_NET_ADMIN`, and only unix and
   netlink sockets. It runs one program, `/usr/sbin/nft`, and writes only its own folder.
 - It takes requests from root and from the user of the bot, and the kernel says who asks.
-  A request has one address and one of three lengths. Nothing of its text reaches `nft`:
+  A request has one address and one of three lengths, or one port and tcp or udp. Nothing of its text reaches `nft`:
   the address is parsed and written again.
 - It refuses by itself, whatever the bot says: addresses that are not public, those on the
   network interfaces of this server (behind the NAT of a cloud it does not know the public one), those that root has pinned, blocks longer than 7 days or made longer, more than
@@ -225,13 +225,26 @@ Off until root runs `serverqalqon setup --blocking on`; Telegram cannot switch i
   the bot cannot be silenced by blocking Telegram or a DNS server. On a server without any
   firewall the kernel does not follow connections while nobody is blocked, so the next block
   can cut open ones of the blocked address.
+- A closed port stays closed until the owner opens it. The rules drop new connections to that
+  port of this server, before Docker passes them on. The server itself, private addresses on a
+  bridge (containers, and with a bridged network card also neighbours), pinned addresses and
+  answers of DHCP still get in. "Open" only takes back a close and opens nothing else.
+- The blocker never closes 22/tcp. The bot does not close the port that sshd really uses, a
+  port where systemd listens, or any port of the host when the settings of sshd are not known.
+- A closed port is no finding. For that the scan asks the blocker each time, which first
+  writes its rules again; without an answer the port counts as open.
+- From the start of the server until the blocker runs, and for up to a minute after another
+  program empties nftables, closed ports are open. With Docker before version 28 a neighbour in
+  the same network may reach the address of a container directly; we have not tested that.
 - The rules are written again every minute while somebody is blocked: another program may
   have emptied them. A block ends in the kernel by itself, even when the blocker is dead.
   The bot checks the blocker every 10 minutes and tells you when it does not work.
 - `serverqalqon blocking clear` and `--blocking off` need neither the blocker nor the bot.
 - `/blocks` sends both lists of addresses to your Telegram, also the pinned ones.
 
-What is left: whoever has taken over the bot or your Telegram can block 20 addresses an
+What is left: whoever has taken over the bot or your Telegram can close any port but 22 for
+everybody that is not pinned, which stops your sites, and with a taken-over bot also an SSH
+port other than 22. `blocking clear` undoes it. They can block 20 addresses an
 hour that you have not pinned, such as a customer or a proxy in front of your sites, and can
 unblock an attacker. By unblocking and blocking again they can keep an address closed for
 longer than a week, and they can put an attacker on the list of those that are never blocked:

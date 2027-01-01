@@ -1,13 +1,15 @@
 // This file asks RIPEstat, a free service of the RIPE NCC, who an address
-// belongs to and where it is about. It is asked only when the owner wants to
-// know it, and only about an address of somebody else.
+// belongs to and where it is about. It is asked when the owner wants to know it
+// or somebody is guessing passwords, and only about an address of somebody else.
 package feeds
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +27,7 @@ const (
 type IPInfo struct {
 	Country  string // two letters
 	City     string // often unknown, and never exact
+	Point    string // "52.37,4.89", the middle of the city
 	Provider string
 	Network  string // the name in the whois data
 	Range    string
@@ -95,8 +98,10 @@ func (f *Feeds) ipPlace(ctx context.Context, ip string, info *IPInfo) error {
 	var data struct {
 		Resources []struct {
 			Locations []struct {
-				Country string `json:"country"`
-				City    string `json:"city"`
+				Country   string  `json:"country"`
+				City      string  `json:"city"`
+				Latitude  float64 `json:"latitude"`
+				Longitude float64 `json:"longitude"`
 			} `json:"locations"`
 		} `json:"located_resources"`
 	}
@@ -109,6 +114,10 @@ func (f *Feeds) ipPlace(ctx context.Context, ip string, info *IPInfo) error {
 	place := data.Resources[0].Locations[0]
 	if code := place.Country; len(code) == 2 && strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "" { // "?" is not known
 		info.Country, info.City = code, model.CleanName(place.City)
+		// Without a city it is the middle of the country: a map would show a wrong house.
+		if info.City != "" && math.Abs(place.Latitude) <= 90 && math.Abs(place.Longitude) <= 180 {
+			info.Point = strconv.FormatFloat(place.Latitude, 'f', 2, 64) + "," + strconv.FormatFloat(place.Longitude, 'f', 2, 64)
+		}
 	}
 	return nil
 }

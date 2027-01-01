@@ -171,3 +171,19 @@ func TestPortMissingForAMoment(t *testing.T) {
 		t.Error("the owner's own scan shows a closed port")
 	}
 }
+
+// systemd keeps the socket of a blocker that does not start: nobody answers there.
+func TestBrokenBlockerStopsNoScan(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "b.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	old := blockerTime
+	blockerTime = 50 * time.Millisecond
+	defer func() { blockerTime = old }()
+	if known := readServer(t.Context(), filepath.Join(t.TempDir(), "none"), path, false); known.server.ClosedPorts != nil || t.Context().Err() != nil {
+		t.Errorf("%+v", known.server)
+	}
+}

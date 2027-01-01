@@ -32,7 +32,7 @@ type Local struct {
 }
 
 func (l *Local) input() scan.Input {
-	return scan.Input{Config: l.Config, Socket: l.Socket, Saved: l.Saved, Data: l.Data, Version: l.Version, Now: time.Now()}
+	return scan.Input{Config: l.Config, Socket: l.Socket, Blocker: blocker.DefaultSocket, Saved: l.Saved, Data: l.Data, Version: l.Version, Now: time.Now()}
 }
 
 // Scan is never called twice at the same time, nor beside Recheck.
@@ -121,5 +121,8 @@ func (l *Local) Ports(ctx context.Context) (open []checks.OpenPort, complete boo
 	more = slices.DeleteFunc(more, func(w string) bool {
 		return w == collector.WarnDockerMissing || w == collector.WarnDockerNotRunning
 	})
-	return checks.ListPorts(ports, containers), err == nil && len(warnings)+len(more) == 0, nil
+	open = checks.ListPorts(ports, containers)
+	ssh, _, sshErr := collectclient.SSHConfig(ctx, l.Socket)
+	checks.MarkSSH(open, ssh, sshErr)
+	return open, err == nil && len(warnings)+len(more) == 0, nil
 }

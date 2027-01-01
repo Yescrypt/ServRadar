@@ -7,8 +7,8 @@ This plan may change. Later versions depend on feedback from users.
 - Finds outdated packages in your projects and on the system.
 - Finds software that is no longer supported.
 - Finds open ports, unsafe SSH settings and secret files that others can read.
-- Tells about SSH logins from new places, logins after many wrong tries, and reverse shells.
-- Shows the country, provider and whois data of an address, and can block it when the owner has switched that on.
+- Tells about SSH logins from new places, logins after many wrong tries, password guessing and reverse shells.
+- Shows the country, provider and whois data of an address, and can block it or close a port when the owner has switched that on.
 - Explains each problem in Telegram, in Uzbek or English.
 - You fix the problem, press "done", and ServerQalqon checks again.
 - Changes nothing else on your server. No open port, no Telegram commands run.

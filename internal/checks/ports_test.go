@@ -209,3 +209,41 @@ func TestDatabaseOnPrivateAddress(t *testing.T) {
 		t.Errorf("with a public address: %+v", got)
 	}
 }
+
+func TestClosedPortIsNoFinding(t *testing.T) {
+	server := docker("postgres:16", "0.0.0.0", 15432, 5432)
+	server.ClosedPorts = []model.ClosedPort{{Port: 15432, Proto: "udp"}}
+	if report := checkPorts(t, server, noNewPorts); len(report.Findings) != 1 {
+		t.Errorf("only udp is closed: %s", describe(report.Findings))
+	}
+	server.ClosedPorts = []model.ClosedPort{{Port: 15432, Proto: "tcp"}}
+	if report := checkPorts(t, server, noNewPorts); len(report.Findings) != 0 {
+		t.Errorf("closed: %s", describe(report.Findings))
+	}
+}
+
+func TestMarkSSH(t *testing.T) {
+	known := model.SSHConfig{Installed: true, Known: true, Ports: []int{2222}}
+	for _, test := range []struct {
+		name string
+		p    OpenPort
+		ssh  model.SSHConfig
+		err  error
+		want bool
+	}{
+		{"its port", OpenPort{Proto: "tcp", Port: 2222}, known, nil, true},
+		{"its process", OpenPort{Proto: "tcp", Port: 2200, Process: "sshd"}, known, nil, true},
+		{"systemd waits for it", OpenPort{Proto: "tcp", Port: 2200, Process: "systemd"}, known, nil, true},
+		{"udp", OpenPort{Proto: "udp", Port: 2222}, known, nil, false},
+		{"another", OpenPort{Proto: "tcp", Port: 6379, Process: "redis-server"}, known, nil, false},
+		{"no sshd", OpenPort{Proto: "tcp", Port: 6379}, model.SSHConfig{}, nil, false},
+		{"settings not known", OpenPort{Proto: "tcp", Port: 6379}, model.SSHConfig{Installed: true}, nil, true},
+		{"no answer", OpenPort{Proto: "tcp", Port: 6379}, model.SSHConfig{}, errors.New("x"), true},
+		{"a container", OpenPort{Proto: "tcp", Port: 6379, Container: "c"}, model.SSHConfig{}, errors.New("x"), false},
+	} {
+		open := []OpenPort{test.p}
+		if MarkSSH(open, test.ssh, test.err); open[0].SSH != test.want {
+			t.Errorf("%s: %v", test.name, open[0].SSH)
+		}
+	}
+}

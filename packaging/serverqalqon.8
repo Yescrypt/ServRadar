@@ -32,7 +32,7 @@ serverqalqon \- find outdated and exposed things on a server
 ServerQalqon looks for outdated packages and exposed settings on a server and
 explains them to the owner in Telegram. It changes nothing on the server, and
 no command sent in Telegram is ever run. The one exception is off until root
-switches it on: the owner can then block single addresses with a button.
+switches it on: the owner can then block single addresses and close single ports with a button.
 .SH COMMANDS
 .TP
 .B setup
@@ -50,7 +50,7 @@ must never be blocked. It needs
 .BR nft (8).
 .TP
 .B blocking clear
-Unblock all addresses. Needs root.
+Unblock all addresses and open all closed ports. Needs root.
 .TP
 .B blocker
 The helper that blocks addresses. systemd starts it.

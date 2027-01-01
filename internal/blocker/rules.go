@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 // NFT is the program that changes the rules. Debian does not install it by
@@ -48,13 +50,45 @@ const table = `table inet serverqalqon {
 }
 `
 
-// script replaces the whole table at once. Without blocks the table is still
-// made and deleted again, which shows whether this kernel knows the rules.
-func script(blocks map[string]time.Time, now time.Time) string {
+const addRule = "add rule inet serverqalqon block "
+
+// portRules close ports for the outside. They are only there when they are
+// needed: a kernel that does not know them can still block addresses.
+func portRules(ports []model.ClosedPort, pinned []string) string {
+	if len(ports) == 0 {
+		return ""
+	}
 	var text strings.Builder
-	text.WriteString(noTable + table)
-	count := 0
-	for ip, until := range blocks {
+	// The server itself and its containers still get in. The address is looked at
+	// too, because on some servers the network card is part of a bridge.
+	text.WriteString(addRule + "iifname \"lo\" accept\n" +
+		addRule + "meta iifkind \"bridge\" ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept\n" +
+		addRule + "meta iifkind \"bridge\" ip6 saddr fc00::/7 accept\n" +
+		// The answers of DHCP belong to no connection. Without them the server
+		// would lose its own address.
+		addRule + "udp sport 67 udp dport 68 accept\n" +
+		addRule + "udp sport 547 udp dport 546 accept\n")
+	for _, p := range pinned {
+		family := "ip"
+		if strings.Contains(p, ":") {
+			family = "ip6"
+		}
+		fmt.Fprintf(&text, addRule+"%s saddr %s accept\n", family, model.Network(p))
+	}
+	for _, p := range ports {
+		// Without "local" a container could not reach this port of other servers.
+		fmt.Fprintf(&text, addRule+"fib daddr type local %s dport %d drop\n", p.Proto, p.Port)
+	}
+	return text.String()
+}
+
+// script replaces the whole table at once. When nothing is closed the table is
+// still made and deleted again, which shows whether this kernel knows the rules.
+func script(s saved, pinned []string, now time.Time) string {
+	var text strings.Builder
+	text.WriteString(noTable + table + portRules(s.Ports, pinned))
+	count := len(s.Ports)
+	for ip, until := range s.Blocks {
 		left := int(min(until.Sub(now), longest) / time.Second)
 		if left < 1 {
 			continue

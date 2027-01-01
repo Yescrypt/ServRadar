@@ -23,6 +23,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Yescrypt/serverqalqon/internal/blocker"
 	"github.com/Yescrypt/serverqalqon/internal/checks"
 	"github.com/Yescrypt/serverqalqon/internal/collectclient"
 	"github.com/Yescrypt/serverqalqon/internal/config"
@@ -217,7 +218,7 @@ func scanOnce(ctx context.Context, cfg config.Config, socket, database string,
 		return nil, err
 	}
 	defer saved.Close()
-	result, err := scan.Run(ctx, scan.Input{Config: cfg, Socket: socket, Saved: saved, Data: open(saved, cfg), Version: version, Now: time.Now()})
+	result, err := scan.Run(ctx, scan.Input{Config: cfg, Socket: socket, Blocker: blocker.DefaultSocket, Saved: saved, Data: open(saved, cfg), Version: version, Now: time.Now()})
 	if err != nil {
 		return nil, err
 	}

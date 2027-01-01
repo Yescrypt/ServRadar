@@ -4,12 +4,14 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"slices"
 	"time"
 
 	"github.com/Yescrypt/serverqalqon/internal/assess"
+	"github.com/Yescrypt/serverqalqon/internal/blocker"
 	"github.com/Yescrypt/serverqalqon/internal/checks"
 	"github.com/Yescrypt/serverqalqon/internal/collectclient"
 	"github.com/Yescrypt/serverqalqon/internal/collector"
@@ -33,15 +35,19 @@ type Databases interface {
 type Input struct {
 	Config config.Config
 	Socket string // of the collector
-	Saved  *store.Store
-	Data   Databases
-	Now    time.Time
+	// Blocker is the socket of the blocker, which knows what the owner has closed.
+	Blocker string
+	Saved   *store.Store
+	Data    Databases
+	Now     time.Time
 	// Version of this program, to look for a newer one.
 	Version string
 	// Known is what the collector told earlier. With it the projects are not read
 	// again, which is enough to judge them with new data from the internet.
 	Known *Known
 }
+
+var blockerTime = 15 * time.Second // the tests make it shorter
 
 const portGone = 12 * time.Minute // longer than two checks of the ports
 
@@ -146,7 +152,7 @@ func look(ctx context.Context, in Input, projectID string) (*sight, error) {
 	known := in.Known
 	if known == nil {
 		// Reading the projects is work for the disk, the ports do not need it.
-		known = readServer(ctx, in.Socket, in.Config.Checks.Packages || in.Config.Checks.EOL)
+		known = readServer(ctx, in.Socket, in.Blocker, in.Config.Checks.Packages || in.Config.Checks.EOL)
 	}
 	server, warnings, projectsErr := known.server, known.warnings, known.projectsErr
 	if ctx.Err() != nil {
@@ -286,7 +292,7 @@ func (r *Result) Count(severity model.Severity) int {
 
 // readServer asks the collector. Without the ports the checks go on and expect
 // the worst.
-func readServer(ctx context.Context, socket string, withProjects bool) *Known {
+func readServer(ctx context.Context, socket, blockerSocket string, withProjects bool) *Known {
 	var projects []model.Project
 	var unchecked []model.Unchecked
 	var warnings []string
@@ -309,6 +315,15 @@ func readServer(ctx context.Context, socket string, withProjects bool) *Known {
 		slog.Warn("cannot read the containers", "error", containersErr)
 	}
 	server.Ports, server.Containers = ports, containers
+	// It sets its rules again before it answers, so this is true now.
+	// Its socket takes questions also when it is broken, so the wait has an end.
+	limited, cancel := context.WithTimeout(ctx, blockerTime)
+	defer cancel()
+	lists, blockerErr := blocker.Ask(limited, blockerSocket, blocker.Request{Op: blocker.OpList})
+	if blockerErr != nil && !errors.Is(blockerErr, blocker.ErrOff) {
+		slog.Warn("cannot read which ports are closed", "error", blockerErr)
+	}
+	server.ClosedPorts = lists.Ports
 	server.NetworkRead = portsErr == nil && len(portWarnings) == 0 &&
 		containersErr == nil && !slices.ContainsFunc(containerWarnings, hidesContainers)
 	// From both answers: Docker can be restarted between them.

@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"slices"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Yescrypt/serverqalqon/internal/checks"
 	"github.com/Yescrypt/serverqalqon/internal/collectclient"
 	"github.com/Yescrypt/serverqalqon/internal/telegram"
 )
@@ -16,7 +15,6 @@ import (
 const (
 	scanEvery = 10 * time.Minute // how often the owner can ask for a scan
 	portsTime = 30 * time.Second
-	portsMost = 60 // shown lines
 )
 
 // commands: both names always work, the menu shows those of one language.
@@ -53,6 +51,10 @@ func (b *Bot) command(ctx context.Context, text string) {
 	case "/tekshir", "/scan":
 		b.scanNow(ctx)
 	case "/port", "/ports":
+		if rest = strings.TrimSpace(rest); rest != "" {
+			b.askPort(ctx, rest)
+			return
+		}
 		b.ports(ctx)
 	case "/kim", "/who":
 		b.who(ctx)
@@ -67,6 +69,10 @@ func (b *Bot) command(ctx context.Context, text string) {
 	case "/yordam", "/help":
 		_ = b.send(ctx, b.t("bot.help", nil), nil)
 	default:
+		if _, err := strconv.Atoi(name); err == nil {
+			b.askPort(ctx, name) // the list of ports asks for a number
+			return
+		}
 		_ = b.send(ctx, b.t("bot.unknown_command", nil), nil)
 	}
 }
@@ -84,51 +90,6 @@ func (b *Bot) scanNow(ctx context.Context) {
 		b.state.scanTries = 0
 		b.startScan(ctx)
 	}
-}
-
-func (b *Bot) ports(ctx context.Context) {
-	limited, cancel := context.WithTimeout(ctx, portsTime)
-	defer cancel()
-	open, complete, err := b.Server.Ports(limited)
-	if err != nil {
-		slog.Warn("cannot read the ports", "error", err)
-		_ = b.send(ctx, b.collectorError(err), nil)
-		return
-	}
-	lines := []string{b.t("bot.ports", nil)}
-	for _, scope := range []checks.Scope{checks.ScopePublic, checks.ScopeInternal, checks.ScopeLocal} {
-		some := slices.DeleteFunc(slices.Clone(open), func(p checks.OpenPort) bool { return p.Scope != scope })
-		if len(some) == 0 {
-			continue
-		}
-		lines = append(lines, "", b.t("bot.ports_"+string(scope), nil))
-		for i, p := range some {
-			if i == portsMost {
-				lines = append(lines, b.t("bot.more", map[string]string{"count": number(len(some) - i)}))
-				break
-			}
-			lines = append(lines, b.portLine(p))
-		}
-	}
-	if len(open) == 0 {
-		lines = append(lines, "", b.t("bot.ports_none", nil))
-	}
-	if !complete {
-		lines = append(lines, "", b.t("bot.ports_incomplete", nil))
-	}
-	_ = b.send(ctx, strings.Join(lines, "\n"), nil)
-}
-
-func (b *Bot) portLine(p checks.OpenPort) string {
-	params := map[string]string{"port": number(p.Port), "proto": p.Proto, "name": p.Process}
-	switch {
-	case p.Container != "":
-		params["name"] = p.Container
-		return b.t("bot.port_container", params)
-	case p.Process == "":
-		return b.t("bot.port_unknown", params)
-	}
-	return b.t("bot.port_process", params)
 }
 
 func (b *Bot) collectorError(err error) string {

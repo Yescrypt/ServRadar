@@ -2,18 +2,22 @@ package blocker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Yescrypt/serverqalqon/internal/model"
 )
 
 var testNow = time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -110,7 +114,7 @@ func TestBlockAndAllow(t *testing.T) {
 	if s.forget() || !s.Blocks["203.0.113.5"].Equal(until) {
 		t.Errorf("blocked until %v, want %v", s.Blocks["203.0.113.5"], until)
 	}
-	if text := script(s.Blocks, s.now()); !strings.Contains(text, "203.0.113.5 timeout 604800s") {
+	if text := script(s.saved, s.pinned, s.now()); !strings.Contains(text, "203.0.113.5 timeout 604800s") {
 		t.Error(text)
 	}
 }
@@ -132,6 +136,52 @@ func TestLimits(t *testing.T) {
 		s.Blocks[fmt.Sprintf("198.18.%d.%d", i/250, i%250)] = testNow.Add(3 * time.Hour)
 	}
 	if err := s.change(block("203.0.113.200")); err != Full {
+		t.Errorf("one more than the most: %v", err)
+	}
+}
+
+func TestClosePorts(t *testing.T) {
+	s := testState(t)
+	redis := model.ClosedPort{Port: 6379, Proto: "tcp"}
+	for _, test := range []struct {
+		r    Request
+		want error
+	}{
+		{Request{Op: OpClose, ClosedPort: redis}, nil}, {Request{Op: OpClose, ClosedPort: redis}, nil},
+		{Request{Op: OpClose, ClosedPort: model.ClosedPort{Port: 22, Proto: "tcp"}}, IsSSH},
+		{Request{Op: OpClose, ClosedPort: model.ClosedPort{Port: 0, Proto: "tcp"}}, BadRequest},
+		{Request{Op: OpClose, ClosedPort: model.ClosedPort{Port: 65536, Proto: "tcp"}}, BadRequest},
+		{Request{Op: OpClose, ClosedPort: model.ClosedPort{Port: 80, Proto: "tcp dport 1 accept\n"}}, BadRequest},
+		{Request{Op: OpClose, ClosedPort: redis, IP: "203.0.113.5"}, BadRequest},
+		{Request{Op: OpClose, ClosedPort: redis, For: "hour"}, BadRequest},
+		{Request{Op: OpBlock, ClosedPort: redis, IP: "203.0.113.5", For: "hour"}, BadRequest},
+		{Request{Op: OpList, ClosedPort: redis}, BadRequest},
+	} {
+		if err := s.change(test.r); !errors.Is(err, test.want) {
+			t.Errorf("%+v: %v, want %v", test.r, err, test.want)
+		}
+	}
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+	again := testState(t)
+	again.dir = s.dir
+	if err := again.load(); err != nil || !slices.Equal(again.lists().Ports, []model.ClosedPort{redis}) {
+		t.Errorf("after a restart: %+v, %v", again.lists().Ports, err)
+	}
+	text := script(again.saved, again.pinned, testNow)
+	for _, want := range []string{"fib daddr type local tcp dport 6379 drop\n", "ip saddr 198.51.100.7 accept\n", "ip6 saddr 2001:db8:77::/64 accept\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in %s", want, text)
+		}
+	}
+	if err := s.change(Request{Op: OpOpen, ClosedPort: redis}); err != nil || !s.empty() {
+		t.Errorf("still closed: %+v, %v", s.Ports, err)
+	}
+	for i := range maxPorts {
+		s.Ports = append(s.Ports, model.ClosedPort{Port: 1000 + i, Proto: "udp"})
+	}
+	if err := s.change(Request{Op: OpClose, ClosedPort: redis}); err != Full {
 		t.Errorf("one more than the most: %v", err)
 	}
 }
@@ -198,6 +248,11 @@ func TestServer(t *testing.T) {
 	}
 	if _, err := ask(block("198.51.100.7")); err != IsPinned {
 		t.Errorf("pinned: %v", err)
+	}
+	// As if it had waited in the queue until the client was gone.
+	late, _ := json.Marshal(Request{V: protocolVersion, Op: OpUnblock, IP: "203.0.113.5", Before: testNow.Add(-time.Second)})
+	if err := (&server{state: *testState(t)}).answer(t.Context(), late); err != Failed {
+		t.Errorf("a late request: %v", err)
 	}
 	broken = true
 	if _, err := ask(block("203.0.113.6")); err != Failed {
@@ -320,17 +375,17 @@ func realRules(t *testing.T) {
 		}
 	}
 	now := time.Now()
-	apply(script(nil, now))
+	apply(script(saved{}, nil, now))
 	expect("nothing blocked", "203.0.113.5", server4, true)
 	// From the first block on the kernel follows the connections, see table.
-	apply(script(map[string]time.Time{"203.0.113.6": now.Add(time.Hour)}, now))
+	apply(script(saved{Blocks: map[string]time.Time{"203.0.113.6": now.Add(time.Hour)}}, nil, now))
 	session, err := dial("203.0.113.5", server4)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer session.Close()
 
-	blocked := script(map[string]time.Time{"203.0.113.5": now.Add(time.Hour), "2001:db8:5:6::/64": now.Add(time.Hour), "203.0.113.6": now.Add(-time.Hour)}, now)
+	blocked := script(saved{Blocks: map[string]time.Time{"203.0.113.5": now.Add(time.Hour), "2001:db8:5:6::/64": now.Add(time.Hour), "203.0.113.6": now.Add(-time.Hour)}}, nil, now)
 	apply(blocked)
 	apply(blocked) // as every minute
 	expect("blocked", "203.0.113.5", server4, false)
@@ -347,7 +402,7 @@ func realRules(t *testing.T) {
 	}
 
 	// A list of the server itself ends: the kernel opens the address in time.
-	apply(script(map[string]time.Time{"203.0.113.5": now.Add(3 * time.Second)}, now))
+	apply(script(saved{Blocks: map[string]time.Time{"203.0.113.5": now.Add(3 * time.Second)}}, nil, now))
 	expect("short block", "203.0.113.5", server4, false)
 	time.Sleep(3 * time.Second)
 	expect("after the time", "203.0.113.5", server4, true)
@@ -357,12 +412,13 @@ func realRules(t *testing.T) {
 		full[fmt.Sprintf("198.18.%d.%d", i/250, i%250)] = now.Add(time.Hour)
 	}
 	full["203.0.113.5"] = now.Add(time.Hour)
-	apply(script(full, now))
+	apply(script(saved{Blocks: full}, nil, now))
 	expect("with many others", "203.0.113.5", server4, false)
-	if err := runNFT(context.Background(), script(nil, now)+"nonsense\n"); err == nil {
+	if err := runNFT(context.Background(), script(saved{}, nil, now)+"nonsense\n"); err == nil {
 		t.Error("nonsense was accepted")
 	}
 	expect("after a script that failed", "203.0.113.5", server4, false)
+	portsOfAnotherNetwork(t, apply)
 	apply(noTable)
 	expect("all removed", "203.0.113.5", server4, true)
 	if output, err := exec.Command(NFT, "list", "tables").CombinedOutput(); err != nil || len(output) > 0 {
@@ -371,6 +427,105 @@ func realRules(t *testing.T) {
 	if !t.Failed() {
 		t.Log("the rules work")
 	}
+}
+
+// portsOfAnotherNetwork closes ports for a second network behind a real cable:
+// what goes through "lo" is from the server itself and always gets in.
+func portsOfAnotherNetwork(t *testing.T, apply func(string)) {
+	t.Helper()
+	run := func(args string) {
+		t.Helper()
+		if output, err := exec.Command("ip", strings.Fields(args)...).CombinedOutput(); err != nil {
+			t.Fatalf("ip %s: %s", args, output)
+		}
+	}
+	type try struct {
+		from, to string
+		answer   chan error
+	}
+	tries, outside := make(chan try), make(chan string)
+	defer close(tries)
+	go func() {
+		// This thread moves to the other network, and ends with the goroutine.
+		runtime.LockOSThread()
+		if err := syscall.Unshare(syscall.CLONE_NEWNET); err != nil {
+			close(outside)
+			return
+		}
+		outside <- fmt.Sprintf("/proc/%d/task/%d/ns/net", os.Getpid(), syscall.Gettid())
+		for next := range tries {
+			if strings.HasPrefix(next.from, "ip ") { // a command for that network
+				output, err := exec.Command("ip", strings.Fields(next.from)[1:]...).CombinedOutput()
+				if err != nil {
+					err = fmt.Errorf("%s: %w: %s", next.from, err, output)
+				}
+				next.answer <- err
+				continue
+			}
+			dialer := net.Dialer{Timeout: 700 * time.Millisecond, LocalAddr: &net.TCPAddr{IP: net.ParseIP(next.from)}}
+			conn, err := dialer.Dial("tcp", next.to)
+			if err == nil {
+				conn.Close()
+			}
+			next.answer <- err
+		}
+	}()
+	path, ok := <-outside
+	if !ok {
+		t.Fatal("no second network")
+	}
+	there := func(from, to string) error {
+		answer := make(chan error)
+		tries <- try{from, to, answer}
+		return <-answer
+	}
+	run("link add name here type veth peer name there")
+	run("link set there netns " + path)
+	// The bridge stands for that of Docker.
+	for _, args := range []string{"link add name docker9 type bridge", "link set here master docker9", "link set here up", "link set docker9 up",
+		"addr add 203.0.113.129/25 dev docker9", "addr add 172.30.0.1/24 dev docker9", "-6 addr add 2001:db8:9::1/64 dev docker9 nodad"} {
+		run(args)
+	}
+	for _, args := range []string{"ip link set there up", "ip addr add 203.0.113.130/25 dev there", "ip addr add 203.0.113.131/25 dev there",
+		"ip addr add 172.30.0.2/24 dev there", "ip -6 addr add 2001:db8:9::2/64 dev there nodad"} {
+		if err := there(args, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listen := func(address string) (string, int) {
+		l, err := net.Listen("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		port := l.Addr().(*net.TCPAddr).Port
+		return strconv.Itoa(port), port
+	}
+	closed, number := listen(":0")
+	other, _ := listen(":0")
+	expect := func(when, from, to string, open bool) {
+		t.Helper()
+		if err := there(from, to); (err == nil) != open {
+			t.Errorf("%s: %s to %s: %v, want open: %v", when, from, to, err, open)
+		}
+	}
+	apply(script(saved{}, nil, time.Now()))
+	expect("nothing closed", "203.0.113.130", "203.0.113.129:"+closed, true)
+	expect("nothing closed", "2001:db8:9::2", "[2001:db8:9::1]:"+closed, true)
+	apply(script(saved{Ports: []model.ClosedPort{{Port: number, Proto: "tcp"}}}, []string{"203.0.113.131"}, time.Now()))
+	expect("closed", "203.0.113.130", "203.0.113.129:"+closed, false)
+	expect("closed", "2001:db8:9::2", "[2001:db8:9::1]:"+closed, false)
+	expect("another port", "203.0.113.130", "203.0.113.129:"+other, true)
+	expect("a pinned address", "203.0.113.131", "203.0.113.129:"+closed, true)
+	expect("a container", "172.30.0.2", "172.30.0.1:"+closed, true)
+	conn, err := net.DialTimeout("tcp", "203.0.113.129:"+closed, time.Second)
+	if err != nil {
+		t.Errorf("the server itself: %v", err)
+	} else {
+		conn.Close()
+	}
+	apply(script(saved{Ports: []model.ClosedPort{{Port: number, Proto: "udp"}}}, []string{"2001:db8:9::77"}, time.Now()))
+	expect("only udp is closed", "203.0.113.130", "203.0.113.129:"+closed, true)
 }
 
 // A block that a wrong clock made too long is shortened in the file too, even

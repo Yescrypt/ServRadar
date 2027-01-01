@@ -91,6 +91,11 @@ func (b *Bot) act(ctx context.Context, c telegram.Callback) error {
 		return b.aboutIP(ctx, value)
 	case "block", "block_for", "unblock", "allow", "disallow":
 		return b.changeBlock(ctx, action, value)
+	case "port":
+		b.askPort(ctx, value)
+		return nil
+	case "port_close", "port_open":
+		return b.changePort(ctx, action, value)
 	}
 	if action == "done" && b.busy {
 		return errBusy // it can be pressed again

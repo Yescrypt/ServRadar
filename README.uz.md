@@ -108,8 +108,13 @@ Yangilash va o'chirish [pastda](#update), qo'lda o'rnatish [inglizcha README](RE
 - `/kim` oxirgi 3 kunda kim kirganini va kim urinib, kira olmaganini ko'rsatadi.
 - Bitta tugma manzilning davlati, shahri, provayderi, tarmog'i va whois ma'lumotini ochadi.
 
+### 🚨 Kim hujum qilyapti
+- Kimdir SSH parolini terayotganida xabar: manzil, davlat, shahar, provayder, necha marta uringani va kira olgan-olmagani.
+- Tugmalar: xarita, whois, qurilma turi (Shodan), boshqalarning shikoyatlari (AbuseIPDB) va bloklash.
+
 ### ⛔ Telegram'dan bloklash
 - Manzilni bitta tugma bilan 1 soat, 1 kun yoki 7 kunga bloklaysiz, blokdan ham shunday chiqarasiz.
+- Ochiq portni tugma bilan yoki raqamini yuborib yopasiz va qayta ochasiz. Dastur to'xtamaydi, SSH porti hech qachon yopilmaydi.
 - O'z manzillaringiz alohida ro'yxatda turadi, ularni hech kim bloklay olmaydi.
 - Serverda o'zingiz yoqmaguningizcha o'chiq.
 
@@ -145,7 +150,7 @@ Yangilash va o'chirish [pastda](#update), qo'lda o'rnatish [inglizcha README](RE
 |---|---|
 | `/holat` | ball va ochiq ishlar |
 | `/tekshir` | hozir tekshirish |
-| `/port` | ochiq portlar va ularni kim ochgani |
+| `/port` | ochiq portlar va ularni kim ochgani, yopish va ochish |
 | `/kim` | SSH orqali kim kirgan, kim urinib ko'rgan |
 | `/ip 203.0.113.5` | bitta manzil haqida hammasi |
 | `/blok` | bloklangan va hech qachon bloklanmaydigan manzillar |
@@ -158,11 +163,11 @@ Yangilash va o'chirish [pastda](#update), qo'lda o'rnatish [inglizcha README](RE
 | `sudo serverqalqon setup --new-code` | egasini ulash uchun yangi kod |
 | `sudo serverqalqon setup --new-token` | boshqa bot tokeni |
 | `sudo serverqalqon setup --blocking on` | bloklashni yoqish yoki `off` bilan o'chirish |
-| `sudo serverqalqon blocking clear` | hammani blokdan chiqarish |
+| `sudo serverqalqon blocking clear` | hammani blokdan chiqarish, yopilgan portlarni ochish |
 
 <a id="blocking"></a>
 
-## Manzilni bloklash
+## Manzilni bloklash, portni yopish
 
 Boshida o'chiq. Yoqish uchun serverda (`nftables` kerak):
 
@@ -173,6 +178,7 @@ sudo serverqalqon setup --blocking on
 U siz ishlaydigan manzillarni so'raydi, ularni keyin bloklab bo'lmaydi. Shundan keyin Telegram'dagi manzil kartasida tugmalar chiqadi: 1 soat, 1 kun yoki 7 kunga bloklash, blokdan chiqarish, hech qachon bloklamaslik. `/blok` ikkala ro'yxatni ko'rsatadi, `/ip 203.0.113.5` istalgan manzilni ochadi.
 
 - Blok o'sha manzildan keladigan yangi ulanishlarga hamma portni yopadi, Docker portlarini ham. Ichkariga kirib bo'lgan odam ichkarida qoladi, uni chiqarish tartibi xabarda yoziladi.
+- `/port` da hammaga ochiq har bir portning tugmasi bor. `/port 6379` yoki faqat raqamning o'zi bitta port haqida so'raydi. Yopilgan port o'zingiz ochguningizcha yopiq turadi, serverning o'zi, konteynerlari va sizning manzillaringiz undan foydalanaveradi.
 - `nftables` da o'zining alohida jadvalini ishlatadi, UFW, Docker va fail2ban qoidalariga tegmaydi.
 - Xato bloklab qo'ysangiz: `sudo serverqalqon blocking clear` yoki `--blocking off`. SSH ochilmasa, provayder konsolidan kiring.
 
@@ -201,7 +207,7 @@ U siz ishlaydigan manzillarni so'raydi, ularni keyin bloklab bo'lmaydi. Shundan 
 | OSV (osv.dev) | paket nomi va versiyasi |
 | npm, PyPI, Packagist | yangilash kerak bo'lgan paketning nomi, PyPI'ga yangi versiyasi ham |
 | EPSS (first.org) | CVE raqamlari |
-| RIPEstat (ripe.net) | IP manzil, faqat siz tugmasini bossangiz yoki `/ip` yozsangiz |
+| RIPEstat (ripe.net) | IP manzil: siz tugmasini bossangiz, `/ip` yozsangiz yoki u SSH parolini terayotgan bo'lsa |
 | CISA KEV, endoflife.date, GitHub | hech narsa, tayyor ro'yxat yuklab olinadi |
 
 Ichki paketlaringiz nomi hech qayerga ketmasligi uchun sozlamada `private_scopes` bor. Xabar va so'rovlarga parol, fayl mazmuni va server manzili yozilmaydi. Lekin har qanday sayt kabi, bu xizmatlar ham so'rov qaysi manzildan kelganini ko'radi. Loyiha papkasi domeningiz nomi bilan atalgan bo'lsa, u nom Telegram'ingizga boradi.
@@ -222,7 +228,7 @@ Ikki jarayon bor. Internetga chiqadigani root emas. Root bo'lib ishlaydigani int
 
 **Bitta botdan bir necha kishi foydalana oladimi?** Bitta bot bitta egasi va bitta server uchun. Begonalarga javob bermaydi.
 
-**Telegram'imni o'g'irlashsa-chi?** Topilmalaringizni ko'radi, bloklash yoqilgan bo'lsa, siz himoyalamagan manzillarni bloklay oladi. Serverda hech narsa ishga tushira olmaydi. Telegram'da ikki bosqichli tekshiruvni yoqing.
+**Telegram'imni o'g'irlashsa-chi?** Topilmalaringizni ko'radi, bloklash yoqilgan bo'lsa, siz himoyalamagan manzillarni bloklay va 22 dan boshqa portlarni yopa oladi. Serverda hech narsa ishga tushira olmaydi. Telegram'da ikki bosqichli tekshiruvni yoqing.
 
 <a id="update"></a>
 

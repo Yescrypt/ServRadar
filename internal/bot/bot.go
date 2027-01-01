@@ -83,6 +83,7 @@ type Bot struct {
 	busy               bool // a scan or recheck runs
 	portsBusy          bool // the check of the ports runs, it waits for nothing else
 	loginsBusy, ipBusy bool
+	attackBusy         bool
 	loginsNext         time.Time
 	loginsFailed       int // one after another
 	blockerBusy        bool
