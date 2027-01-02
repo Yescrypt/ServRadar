@@ -25,6 +25,11 @@ const (
 	loginsMost = 1000
 	failedMost = 10000 // lines
 	failedIPs  = 50
+
+	loginsWindow = 3 * 24 * time.Hour
+	failedWindow = 24 * time.Hour
+	// The journal stamps a line a moment before it can be read.
+	journalOverlap = time.Minute
 )
 
 // The warnings of this operation, the bot knows them.
@@ -68,13 +73,97 @@ type journalLine struct {
 	message    string
 	at         time.Time
 	unverified bool
+	other      bool // another program has written it
 }
 
-func readLogins(ctx context.Context, procRoot string) (model.Logins, []string, error) {
-	logins, warnings, err := loginsFrom(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
-		return runJournal(ctx, journalProgram, args...)
-	},
-		func(ctx context.Context) ([]byte, error) { return sshRunTest(ctx, sshdProgram) })
+// keptLines is what the journal has said before, so that only newer lines have
+// to be read. On a server that is attacked, a whole day is thousands of lines.
+type keptLines struct {
+	pattern string
+	read    time.Time     // when the journal was asked the last time
+	lines   []journalLine // the newest first
+	lost    time.Time     // the newest time from which a line may be missing
+}
+
+// loginReader lives as long as the collector, which runs one request at a time.
+type loginReader struct {
+	journal  func(context.Context, ...string) ([]byte, error)
+	settings func(context.Context) ([]byte, error)
+	now      func() time.Time
+
+	accepted, tries, passwords, theirs keptLines
+}
+
+func newLoginReader() *loginReader {
+	return &loginReader{
+		journal: func(ctx context.Context, args ...string) ([]byte, error) {
+			return runJournal(ctx, journalProgram, args...)
+		},
+		settings: func(ctx context.Context) ([]byte, error) { return sshRunTest(ctx, sshdProgram) },
+		now:      time.Now,
+	}
+}
+
+// update asks for what is new since the last time, or for the whole window.
+func (r *loginReader) update(ctx context.Context, k *keptLines, pattern string, window time.Duration, most int) error {
+	now := r.now()
+	// Sub uses the clock that nobody can set, Round(0) leaves only the other one.
+	// When they disagree, the clock was set and the kept times mean nothing.
+	wall := now.Round(0).Sub(k.read.Round(0))
+	if k.pattern != pattern || wall < 0 || (wall-now.Sub(k.read)).Abs() > journalOverlap/2 {
+		*k = keptLines{pattern: pattern}
+	}
+	start := now.Add(-window)
+	since := start
+	if from := k.read.Add(-journalOverlap); from.After(since) {
+		since = from
+	}
+	since = since.Truncate(time.Second) // journalctl gets whole seconds
+	args := []string{"--since=@" + strconv.FormatInt(since.Unix(), 10), "--grep=" + pattern, "-n", strconv.Itoa(most)}
+	for i, name := range sshdNames {
+		if i > 0 {
+			args = append(args, "+")
+		}
+		args = append(args, "_UID=0", "_TRANSPORT=syslog", "SYSLOG_IDENTIFIER="+name)
+	}
+	output, err := r.journal(ctx, args...)
+	if err != nil && !errors.Is(err, errJournalCut) {
+		return err // the next time asks for the same again
+	}
+	lines := journalLines(output)
+	if err != nil || len(lines) >= most { // it began with the newest, so older ones are missing
+		k.lost = now
+		if len(lines) > 0 {
+			k.lost = lines[len(lines)-1].at
+		}
+	}
+	for _, line := range k.lines {
+		if line.at.Before(since) && !line.at.Before(start) {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) > most {
+		if at := lines[most].at; at.After(k.lost) {
+			k.lost = at
+		}
+		lines = slices.Clone(lines[:most])
+	}
+	k.lines, k.read = lines, now
+	return nil
+}
+
+// complete: nothing is missing in the window.
+func (k *keptLines) complete(now time.Time, window time.Duration) bool {
+	return k.lost.Before(now.Add(-window))
+}
+
+// ofSSHD leaves out what another program has written.
+func (k *keptLines) ofSSHD() []journalLine {
+	return slices.DeleteFunc(slices.Clone(k.lines), func(l journalLine) bool { return l.other })
+}
+
+func (r *loginReader) read(ctx context.Context, procRoot string) (model.Logins, []string, error) {
+	logins, warnings, err := r.fromJournal(ctx)
 	if err != nil {
 		return logins, warnings, err
 	}
@@ -85,53 +174,43 @@ func readLogins(ctx context.Context, procRoot string) (model.Logins, []string, e
 	return logins, warnings, ctx.Err()
 }
 
-func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([]byte, error), settings func(context.Context) ([]byte, error)) (model.Logins, []string, error) {
+func (r *loginReader) fromJournal(ctx context.Context) (model.Logins, []string, error) {
 	logins, warnings := model.Logins{Accepted: []model.Login{}, Failed: []model.FailedLogins{}, Shells: []model.RemoteShell{}}, []string{}
-	matches := []string{}
-	for i, name := range sshdNames {
-		if i > 0 {
-			matches = append(matches, "+")
-		}
-		matches = append(matches, "_UID=0", "_TRANSPORT=syslog", "SYSLOG_IDENTIFIER="+name)
-	}
 	// Asked apart from the failures: thousands of them must not hide a login.
-	output, err := journal(ctx, append([]string{"--since=-3d", "--grep=^Accepted ", "-n", strconv.Itoa(loginsMost)}, matches...)...)
-	cut := errors.Is(err, errJournalCut)
-	if err != nil && !cut {
+	if err := r.update(ctx, &r.accepted, "^Accepted ", loginsWindow, loginsMost); err != nil {
 		return logins, append(warnings, WarnLoginsUnknown), ctx.Err()
 	}
-	accepted, others := journalLines(output)
-	if others > 0 {
+	accepted := r.accepted.ofSSHD()
+	if len(accepted) < len(r.accepted.lines) {
 		warnings = append(warnings, WarnLoginsOther)
 	}
 	for _, line := range accepted {
 		logins.Accepted = append(logins.Accepted, parseLogin(line))
 	}
-	if cut || len(accepted)+others >= loginsMost {
+	cut := !r.accepted.complete(r.now(), loginsWindow)
+	if cut {
 		warnings = append(warnings, WarnLoginsCut)
 	}
-	if len(accepted)+others == 0 && !cut {
+	if len(r.accepted.lines) == 0 && !cut {
 		// journalctl says the same when nothing fits, when the journal is empty and
 		// when it cannot search. Any line at all shows that it can.
-		if output, err := journal(ctx, "--since=-3d", "--grep=.", "-n", "1"); err != nil || len(output) == 0 {
+		if output, err := r.journal(ctx, "--since=-3d", "--grep=.", "-n", "1"); err != nil || len(output) == 0 {
 			return logins, append(warnings, WarnLoginsUnknown), ctx.Err()
 		}
-		if output, err := settings(ctx); err == nil && sshdIsQuiet(output) {
+		if output, err := r.settings(ctx); err == nil && sshdIsQuiet(output) {
 			warnings = append(warnings, WarnLoginsQuiet)
 		}
 	}
-	failures := func(pattern string) (lines []journalLine, complete bool) {
-		output, err := journal(ctx, append([]string{"--since=-1d", "--grep=" + pattern, "-n", strconv.Itoa(failedMost)}, matches...)...)
-		if err != nil && !errors.Is(err, errJournalCut) {
+	failures := func(k *keptLines, pattern string) (lines []journalLine, complete bool) {
+		if r.update(ctx, k, pattern, failedWindow, failedMost) != nil {
 			return nil, false
 		}
-		lines, others := journalLines(output)
-		return lines, err == nil && len(lines)+others < failedMost
+		return k.ofSSHD(), k.complete(r.now(), failedWindow)
 	}
 	// Passwords are asked for apart: anybody can open thousands of connections
 	// without trying one, and that must not push the guesses out.
-	tries, allTries := failures(failedLines)
-	passwords, allPasswords := failures(passwordLines)
+	tries, allTries := failures(&r.tries, failedLines)
+	passwords, allPasswords := failures(&r.passwords, passwordLines)
 	if !allTries || !allPasswords {
 		warnings = append(warnings, WarnFailedCut)
 	}
@@ -139,7 +218,7 @@ func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([
 		// The noise of others must not hide that somebody guessed a password, so
 		// those who got in are counted once more, alone. Only the end of a line is
 		// from sshd: a user name can look like an address too.
-		theirs, complete := failures(passwordLines + ".* from (" + strings.Join(addresses, "|") + ")[0-9a-f:]*( port [0-9]+ ssh2)?$")
+		theirs, complete := failures(&r.theirs, passwordLines+".* from ("+strings.Join(addresses, "|")+")[0-9a-f:]*( port [0-9]+ ssh2)?$")
 		if !complete {
 			warnings = append(warnings, WarnFailedUnknown)
 		}
@@ -151,7 +230,7 @@ func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([
 	}
 	countFailed(&logins, tries, passwords)
 
-	output, err = journal(ctx, "--since=-1d", "-n", "100", "_TRANSPORT=driver", "MESSAGE_ID=a596d6fe7bfa4994828e72309e95d61e")
+	output, err := r.journal(ctx, "--since=-1d", "-n", "100", "_TRANSPORT=driver", "MESSAGE_ID=a596d6fe7bfa4994828e72309e95d61e")
 	if err != nil || bytes.Contains(output, []byte("messages from ssh")) {
 		warnings = append(warnings, WarnLoginsDropped)
 	}
@@ -219,9 +298,9 @@ func acceptedAddresses(accepted []model.Login) []string {
 	return patterns
 }
 
-// journalLines counts apart what another program has written.
-func journalLines(output []byte) (lines []journalLine, others int) {
-	lines = []journalLine{}
+// journalLines marks what another program has written.
+func journalLines(output []byte) []journalLine {
+	lines := []journalLine{}
 	for raw := range bytes.Lines(output) {
 		var entry struct {
 			Message any    `json:"MESSAGE"` // a list of numbers when it is not text
@@ -236,14 +315,13 @@ func journalLines(output []byte) (lines []journalLine, others int) {
 		if err != nil {
 			continue
 		}
-		if exe != "" && !slices.Contains(sshdFiles, exe) {
-			others++
-			continue
+		line := journalLine{at: time.UnixMicro(micros).UTC(), unverified: exe == "", other: exe != "" && !slices.Contains(sshdFiles, exe)}
+		if !line.other { // nobody needs the text of the others
+			line.message, _ = entry.Message.(string)
 		}
-		message, _ := entry.Message.(string)
-		lines = append(lines, journalLine{message, time.UnixMicro(micros).UTC(), exe == ""})
+		lines = append(lines, line)
 	}
-	return lines, others
+	return lines
 }
 
 // parseLogin never drops a login: one that is not understood has no name.

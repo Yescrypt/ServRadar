@@ -91,12 +91,13 @@ func serverExit(operation string) {
 }
 
 func serverOperations(configPath string) map[string]serverOperation {
+	logins := newLoginReader()
 	return map[string]serverOperation{
 		OpPorts:      func(ctx context.Context) (any, []string, error) { return readPorts(ctx, "/proc") },
 		OpSSHConfig:  func(ctx context.Context) (any, []string, error) { return readSSHConfig(ctx) },
 		OpContainers: func(ctx context.Context) (any, []string, error) { return readContainers(ctx) },
 		OpServices:   func(ctx context.Context) (any, []string, error) { return readServices(ctx, "/proc") },
-		OpLogins:     func(ctx context.Context) (any, []string, error) { return readLogins(ctx, "/proc") },
+		OpLogins:     func(ctx context.Context) (any, []string, error) { return logins.read(ctx, "/proc") },
 		OpProjects: func(ctx context.Context) (any, []string, error) {
 			projects, unchecked, warnings, err := readProjects(ctx, "/proc", configPath, dockerSocket)
 			return serverProjects{projects, unchecked}, warnings, err

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,12 @@ func journalOf(exe string, messages ...string) []byte {
 		lines = append(lines, string(line))
 	}
 	return []byte(strings.Join(lines, "\n") + "\n")
+}
+
+// loginsFrom reads once, at the time of the newest line of journalOf.
+func loginsFrom(ctx context.Context, journal func(context.Context, ...string) ([]byte, error), settings func(context.Context) ([]byte, error)) (model.Logins, []string, error) {
+	r := loginReader{journal: journal, settings: settings, now: func() time.Time { return time.Unix(1000, 0) }}
+	return r.fromJournal(ctx)
 }
 
 // loginsOf runs the reader with a journal that gives these answers.
@@ -231,5 +238,100 @@ func TestRunJournal(t *testing.T) {
 	}
 	if _, err := runJournal(t.Context(), program+"-missing"); err == nil {
 		t.Error("no journalctl, no error")
+	}
+}
+
+// journalSince is a journal that keeps its lines and answers as journalctl does.
+type journalSince struct {
+	lines []journalLine // the oldest first
+	asked []int64       // --since of the questions about wrong passwords
+}
+
+func (j *journalSince) read(_ context.Context, args ...string) ([]byte, error) {
+	if args[1] == "--grep=." {
+		return []byte("x"), nil
+	}
+	if args[1] != "--grep="+passwordLines {
+		return nil, nil
+	}
+	since, _ := strconv.ParseInt(strings.TrimPrefix(args[0], "--since=@"), 10, 64)
+	most, _ := strconv.Atoi(args[3])
+	j.asked = append(j.asked, since)
+	output := []string{}
+	for _, l := range slices.Backward(j.lines) {
+		if l.at.Unix() >= since && len(output) < most {
+			line, _ := json.Marshal(map[string]string{"MESSAGE": l.message, "__REALTIME_TIMESTAMP": fmt.Sprint(l.at.UnixMicro()), "_EXE": loginsExe})
+			output = append(output, string(line))
+		}
+	}
+	return []byte(strings.Join(output, "\n")), nil
+}
+
+// Only new lines are read again, and the counts are as if everything was.
+func TestLoginsReadsOnlyWhatIsNew(t *testing.T) {
+	now, j := time.Unix(1_800_000_000, 0), &journalSince{}
+	r := loginReader{journal: j.read, settings: func(context.Context) ([]byte, error) { return nil, nil }, now: func() time.Time { return now }}
+	try := func(count int, at time.Time) {
+		for range count {
+			j.lines = append(j.lines, journalLine{message: "Failed password for root from 192.0.2.1 port 1 ssh2", at: at})
+		}
+	}
+	check := func(name string, guesses int, since time.Time, want ...string) {
+		t.Helper()
+		logins, warnings, err := r.fromJournal(t.Context())
+		if asked := j.asked[len(j.asked)-1]; err != nil || logins.Guesses != guesses || asked != since.Unix() || !slices.Equal(warnings, want) {
+			t.Errorf("%s: %d guesses, since %d, %q %v; want %d since %d, %q", name, logins.Guesses, asked, warnings, err, guesses, since.Unix(), want)
+		}
+	}
+	try(3, now.Add(-time.Hour))
+	try(2, now.Add(-time.Second))
+	check("the first time", 5, now.Add(-failedWindow))
+	last := now
+	try(1, now.Add(-time.Second)) // the journal shows it a moment late
+	now = now.Add(2 * time.Minute)
+	try(4, now.Add(-time.Minute))
+	check("new ones", 10, last.Add(-journalOverlap))
+	last = now
+	now = now.Add(failedWindow - 30*time.Minute)
+	check("the oldest are over", 7, last.Add(-journalOverlap))
+	last = now
+	now = now.Add(2 * time.Minute)
+	j.lines = nil
+	try(failedMost+5, now.Add(-time.Second))
+	check("more than can be read", failedMost, last.Add(-journalOverlap), WarnFailedCut)
+	last = now
+	now = now.Add(2 * time.Minute)
+	check("some are still missing", failedMost, last.Add(-journalOverlap), WarnFailedCut)
+	now = now.Add(-time.Hour)
+	j.lines = nil
+	try(1, now)
+	check("the clock was set back", 1, now.Add(-failedWindow))
+	now = now.Add(2 * failedWindow)
+	check("nothing for a long time", 0, now.Add(-failedWindow))
+}
+
+// After an error nothing is skipped.
+func TestLoginsReadsAgainAfterAnError(t *testing.T) {
+	now, asked, fails := time.Unix(1_800_000_000, 0), "", false
+	r := loginReader{now: func() time.Time { return now }, journal: func(_ context.Context, args ...string) ([]byte, error) {
+		if args[1] == "--grep=^Accepted " {
+			asked = args[0]
+			if fails {
+				return nil, errors.New("x")
+			}
+		}
+		return []byte("x"), nil
+	}, settings: func(context.Context) ([]byte, error) { return nil, nil }}
+	_, _, _ = r.fromJournal(t.Context())
+	first := now
+	fails = true
+	for range 3 {
+		now = now.Add(2 * time.Minute)
+		if _, warnings, _ := r.fromJournal(t.Context()); !slices.Equal(warnings, []string{WarnLoginsUnknown}) {
+			t.Errorf("%q", warnings)
+		}
+	}
+	if want := fmt.Sprintf("--since=@%d", first.Add(-journalOverlap).Unix()); asked != want {
+		t.Errorf("asked %s, want %s", asked, want)
 	}
 }
