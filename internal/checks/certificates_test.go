@@ -82,7 +82,7 @@ func TestCertificates(t *testing.T) {
 	for _, name := range []string{"old.example", "new.example"} {
 		conf += fmt.Sprintf(" server { listen %s ssl; server_name %s; }", s.port(), name)
 	}
-	conf += " server { listen 1 ssl; server_name silent.example; } server { listen 203.0.113.9:443 ssl; server_name moved.example; } }"
+	conf += " server { listen 1 ssl; server_name silent.example; } server { listen 203.0.113.9:443 ssl; server_name moved.example; } server { listen 80; listen 203.0.113.9:443 ssl; server_name half.example; } server { listen 80; server_name plain.example; } }"
 	if err := errors.Join(os.MkdirAll(filepath.Join(root, "etc/nginx"), 0o755), os.WriteFile(filepath.Join(root, "etc/nginx/nginx.conf"), []byte(conf), 0o644)); err != nil {
 		t.Fatal(err)
 	}
@@ -90,10 +90,10 @@ func TestCertificates(t *testing.T) {
 	if err != nil || len(result.Findings) != 1 || result.Findings[0].Subject != "old.example" {
 		t.Fatalf("%+v %v", result.Findings, err)
 	}
-	if len(result.Notes) != 1 || result.Notes[0].Params["count"] != "2" {
-		t.Errorf("two gave no answer: %+v", result.Notes)
+	if len(result.Notes) != 1 || result.Notes[0].Params["count"] != "3" {
+		t.Errorf("three gave no answer: %+v", result.Notes)
 	}
-	for name, want := range map[string]bool{"new.example": true, "gone.example": true, "silent.example": false, "moved.example": false} {
+	for name, want := range map[string]bool{"new.example": true, "gone.example": true, "silent.example": false, "moved.example": false, "half.example": false, "plain.example": true} {
 		if result.Covers(model.Finding{Subject: name}) != want {
 			t.Errorf("%s: is an older finding over? want %v", name, want)
 		}

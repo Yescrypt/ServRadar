@@ -202,6 +202,8 @@ type secretSite struct {
 type secretDomain struct {
 	name  string // safe for a header and a message, see plainDomain
 	sites []secretSite
+	// It has an address with TLS that cannot be reached from here.
+	hiddenTLS bool
 }
 
 // secretScan is the state of one run.
@@ -266,6 +268,9 @@ func (s *secretScan) findDomains() {
 			}
 			if reachable {
 				byName[name].addSite(site)
+			}
+			if slices.ContainsFunc(listens, func(l nginxListen) bool { return l.tls }) && !(reachable && site.tls) {
+				byName[name].hiddenTLS = true
 			}
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os/exec"
 	"regexp"
@@ -22,9 +23,10 @@ const (
 	journalTimeout   = 20 * time.Second
 	journalMaxOutput = 16 << 20
 
-	loginsMost = 1000
-	failedMost = 10000 // lines
-	failedIPs  = 50
+	loginsMost  = 1000
+	failedMost  = 10000 // lines
+	failedIPs   = 50
+	longestLine = 2048 // sshd itself writes at most 1024
 
 	loginsWindow = 3 * 24 * time.Hour
 	failedWindow = 24 * time.Hour
@@ -83,6 +85,8 @@ type keptLines struct {
 	read    time.Time     // when the journal was asked the last time
 	lines   []journalLine // the newest first
 	lost    time.Time     // the newest time from which a line may be missing
+	fresh   int           // lines in the last answer
+	again   bool          // the last answer was cut by time, so everything is asked again
 }
 
 // loginReader lives as long as the collector, which runs one request at a time.
@@ -110,7 +114,7 @@ func (r *loginReader) update(ctx context.Context, k *keptLines, pattern string, 
 	// Sub uses the clock that nobody can set, Round(0) leaves only the other one.
 	// When they disagree, the clock was set and the kept times mean nothing.
 	wall := now.Round(0).Sub(k.read.Round(0))
-	if k.pattern != pattern || wall < 0 || (wall-now.Sub(k.read)).Abs() > journalOverlap/2 {
+	if k.again || k.pattern != pattern || wall < 0 || (wall-now.Sub(k.read)).Abs() > journalOverlap/2 {
 		*k = keptLines{pattern: pattern}
 	}
 	start := now.Add(-window)
@@ -131,6 +135,7 @@ func (r *loginReader) update(ctx context.Context, k *keptLines, pattern string, 
 		return err // the next time asks for the same again
 	}
 	lines := journalLines(output)
+	k.fresh, k.again = len(lines), errors.Is(err, errJournalSlow)
 	if err != nil || len(lines) >= most { // it began with the newest, so older ones are missing
 		k.lost = now
 		if len(lines) > 0 {
@@ -191,14 +196,16 @@ func (r *loginReader) fromJournal(ctx context.Context) (model.Logins, []string, 
 	if cut {
 		warnings = append(warnings, WarnLoginsCut)
 	}
-	if len(r.accepted.lines) == 0 && !cut {
+	if r.accepted.fresh == 0 {
 		// journalctl says the same when nothing fits, when the journal is empty and
 		// when it cannot search. Any line at all shows that it can.
 		if output, err := r.journal(ctx, "--since=-3d", "--grep=.", "-n", "1"); err != nil || len(output) == 0 {
 			return logins, append(warnings, WarnLoginsUnknown), ctx.Err()
 		}
-		if output, err := r.settings(ctx); err == nil && sshdIsQuiet(output) {
-			warnings = append(warnings, WarnLoginsQuiet)
+		if len(r.accepted.lines) == 0 && !cut {
+			if output, err := r.settings(ctx); err == nil && sshdIsQuiet(output) {
+				warnings = append(warnings, WarnLoginsQuiet)
+			}
 		}
 	}
 	failures := func(k *keptLines, pattern string) (lines []journalLine, complete bool) {
@@ -257,13 +264,19 @@ func runJournal(ctx context.Context, program string, args ...string) ([]byte, er
 	if errors.As(err, &exit) && exit.ExitCode() == 1 && output.data.Len() == 0 && slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--grep=") }) {
 		return nil, nil
 	}
-	if output.data.Len() > 0 && (output.full || ctx.Err() != nil) {
+	if output.data.Len() > 0 && output.full {
 		return output.data.Bytes(), errJournalCut // the newest lines come first
+	}
+	if output.data.Len() > 0 && ctx.Err() != nil {
+		return output.data.Bytes(), errJournalSlow
 	}
 	return output.data.Bytes(), err
 }
 
-var errJournalCut = errors.New("the journal is too long")
+var (
+	errJournalCut  = errors.New("the journal is too long")
+	errJournalSlow = fmt.Errorf("%w: it took too long", errJournalCut)
+)
 
 // limitedOutput refuses to grow over most.
 type limitedOutput struct {
@@ -317,7 +330,9 @@ func journalLines(output []byte) []journalLine {
 		}
 		line := journalLine{at: time.UnixMicro(micros).UTC(), unverified: exe == "", other: exe != "" && !slices.Contains(sshdFiles, exe)}
 		if !line.other { // nobody needs the text of the others
-			line.message, _ = entry.Message.(string)
+			if line.message, _ = entry.Message.(string); len(line.message) > longestLine {
+				line.message = "" // these lines stay in memory
+			}
 		}
 		lines = append(lines, line)
 	}

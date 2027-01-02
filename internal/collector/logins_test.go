@@ -310,6 +310,41 @@ func TestLoginsReadsOnlyWhatIsNew(t *testing.T) {
 	check("nothing for a long time", 0, now.Add(-failedWindow))
 }
 
+// What was not read in time is asked for again, and nothing old hides that the
+// journal is gone.
+func TestLoginsAfterASlowJournal(t *testing.T) {
+	now, asked := time.Unix(1_800_000_000, 0), ""
+	var answer error
+	lines := []byte(nil)
+	r := loginReader{now: func() time.Time { return now }, journal: func(_ context.Context, args ...string) ([]byte, error) {
+		if args[1] == "--grep=^Accepted " {
+			asked = args[0]
+			return lines, answer
+		}
+		return nil, nil
+	}}
+	line, _ := json.Marshal(map[string]string{"MESSAGE": "Accepted password for root from 192.0.2.1 port 1 ssh2", "__REALTIME_TIMESTAMP": fmt.Sprint(now.UnixMicro())})
+	lines, answer = line, errJournalSlow
+	if logins, warnings, _ := r.fromJournal(t.Context()); len(logins.Accepted) != 1 || !slices.Contains(warnings, WarnLoginsCut) {
+		t.Errorf("slow: %+v %q", logins.Accepted, warnings)
+	}
+	now, answer = now.Add(2*time.Minute), nil
+	_, warnings, _ := r.fromJournal(t.Context())
+	if want := fmt.Sprintf("--since=@%d", now.Add(-loginsWindow).Unix()); asked != want || len(warnings) != 0 {
+		t.Errorf("asked %s, want %s; %q", asked, want, warnings)
+	}
+	now, lines = now.Add(2*time.Minute), nil
+	if logins, warnings, _ := r.fromJournal(t.Context()); len(logins.Accepted) != 1 || !slices.Equal(warnings, []string{WarnLoginsUnknown}) {
+		t.Errorf("the journal is gone: %+v %q", logins.Accepted, warnings)
+	}
+}
+
+func TestLongLinesAreNotKept(t *testing.T) {
+	if got := journalLines(journalOf(loginsExe, strings.Repeat("x", longestLine+1))); len(got) != 1 || got[0].message != "" {
+		t.Errorf("%d lines", len(got))
+	}
+}
+
 // After an error nothing is skipped.
 func TestLoginsReadsAgainAfterAnError(t *testing.T) {
 	now, asked, fails := time.Unix(1_800_000_000, 0), "", false
